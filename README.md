@@ -30,15 +30,17 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :app:assembleDebug
 ```
 
-`assembleRelease` produces an unsigned, minified APK at `app/build/outputs/apk/release/app-release-unsigned.apk`. A built copy is kept in the repo at [`dist/app-release-unsigned.apk`](dist/app-release-unsigned.apk). Add your own signing config to install it on a device.
+`assembleRelease` produces a signed, minified APK at `app/build/outputs/apk/release/app-release.apk`. A built copy is kept in the repo at [`dist/app-release.apk`](dist/app-release.apk). To install it, open the file on the device or run `adb install dist/app-release.apk`.
 
-Measured output of this revision: **1,284,513 bytes (~1.22 MiB)**, 37 entries, with `classes.dex` at 2,393,044 bytes and `resources.arsc` at 10,672 bytes. The only native library is `lib/arm64-v8a/libandroidx.graphics.path.so` (9,952 bytes).
+The release build signs with the keystore in `signing/aperture-release.jks` (alias `aperture`; store and key password `aperture123`; certificate SHA-256 `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`). Keep this keystore for future updates, because Android only installs an update when it is signed with the same key. This is a self-signed app key for personal use, not a Play Store key.
+
+Measured output of this revision: **1,301,418 bytes (~1.24 MiB)**, 38 entries, with `classes.dex` at 2,393,044 bytes and `resources.arsc` at 10,672 bytes. Native libraries are the four small `libandroidx.graphics.path.so` files: arm64-v8a (9,952 bytes), armeabi-v7a (7,224), x86 (8,312) and x86_64 (10,104).
 
 ## APK size settings
 
 - `isMinifyEnabled = true` and `isShrinkResources = true` in the release build type
 - R8 full mode: `android.enableR8.fullMode=true`
-- `abiFilters += "arm64-v8a"` (the only native library kept is androidx's 9.5 KB path helper)
+- No ABI filter: all four `libandroidx.graphics.path.so` variants are kept, so the APK installs on ARM and x86 devices, including 32-bit ones
 - `androidResources.localeFilters += arrayOf("en")` (the AGP 9 form of `resConfigs "en"`)
 - No unused fonts, assets, mipmaps or XML menus; the launcher icon is a vector adaptive icon
 - Icons are 20 small vector drawables, not an icon library

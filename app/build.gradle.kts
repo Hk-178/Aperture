@@ -22,14 +22,22 @@ android {
         // Equivalent to resConfigs "en": keep English resources only.
         androidResources.localeFilters += arrayOf("en")
 
-        ndk {
-            // Only 64-bit ARM. None of the dependencies ship native code.
-            abiFilters += "arm64-v8a"
+        // No ABI filter: keep every ABI the dependencies ship so the APK
+        // installs on 32-bit, 64-bit and x86 devices alike.
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("signing/aperture-release.jks")
+            storePassword = "aperture123"
+            keyAlias = "aperture"
+            keyPassword = "aperture123"
         }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
