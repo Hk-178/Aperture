@@ -44,11 +44,16 @@ private const val KEY_PINNED = "pinned_albums"
 private const val KEY_HIDDEN = "hidden_items"
 private const val KEY_FAVOURITES = "local_favourites"
 private const val KEY_EDITED = "local_edited"
+private const val KEY_DISPLAY_MODE = "display_mode"
+private const val KEY_ERASE_EXIF = "erase_exif_on_share"
+private const val KEY_COMPAT_SHARE = "compat_share"
+private const val KEY_EDIT_SAVING = "edit_saving"
+private const val KEY_UNPINNED = "unpinned_albums"
 
 private val SYSTEM_BUCKETS = setOf(
     "camera", "screenshots", "screenshot", "screen recordings", "screen recordings",
     "screenrecordings", "screen records", "videos", "movies", "download", "downloads",
-    "pictures", "dcim", "recent", "favourites", "favorites", "private"
+    "dcim", "recent", "favourites", "favorites", "private"
 )
 
 enum class MediaFilter(val label: String) {
@@ -60,6 +65,26 @@ enum class MediaFilter(val label: String) {
     FAVOURITES("Favourites"),
     EDITED("Edited"),
     HIDE_CUSTOM_ALBUMS("Hide custom albums")
+}
+
+enum class DisplayMode(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light"),
+    SYSTEM("System")
+}
+
+enum class EditSaving(val label: String) {
+    ASK("Always ask"),
+    COPY("Save as copy"),
+    REPLACE("Replace original")
+}
+
+enum class QuickType(val label: String, val icon: Int) {
+    MOTION_PHOTO("Motion Photo", R.drawable.ic_motion_photo),
+    GIF("GIF", R.drawable.ic_gif),
+    PANORAMA("Panorama", R.drawable.ic_panorama),
+    SCREEN_RECORDINGS("Screen recordings", R.drawable.ic_screen_record),
+    HDR("Dolby Vision/HDR", R.drawable.ic_hdr)
 }
 
 data class MediaItem(
@@ -88,6 +113,30 @@ data class MediaItem(
 
     val isCustomAlbum: Boolean =
         bucket.isNotBlank() && bucket.lowercase(Locale.ROOT) !in SYSTEM_BUCKETS
+
+    private val hay: String = "$name $bucket $mime $path".lowercase(Locale.ROOT)
+
+    val isGif: Boolean = mime.equals("image/gif", ignoreCase = true) || name.endsWith(".gif", ignoreCase = true)
+
+    val isHeicAvif: Boolean =
+        mime.contains("heic", true) || mime.contains("heif", true) || mime.contains("avif", true) ||
+            name.endsWith(".heic", true) || name.endsWith(".heif", true) || name.endsWith(".avif", true)
+
+    val isHdr: Boolean = "hdr" in hay || "dolby" in hay || "hlg" in hay
+
+    val isPanorama: Boolean = !isVideo && (
+        "pano" in hay || (width > 0 && height > 0 && width.toFloat() / height >= 2.4f)
+    )
+
+    val isScreenRecording: Boolean = isVideo && (
+        "screen record" in hay || "screen_record" in hay || "screenrecord" in hay || "screen rec" in hay
+    )
+
+    val isShortVideo: Boolean = isVideo && durationMs in 1..5000
+
+    val isCompatibleCandidate: Boolean = isHeicAvif || isHdr
+
+    val isContactAvatarSource: Boolean = !isVideo
 }
 
 data class Album(
@@ -138,6 +187,23 @@ class GalleryState(
         private set
     var localEdited by mutableStateOf(readLongSet(prefs, KEY_EDITED))
         private set
+    var displayMode by mutableStateOf(
+        DisplayMode.entries.firstOrNull { it.name == prefs.getString(KEY_DISPLAY_MODE, null) } ?: DisplayMode.DARK
+    )
+        private set
+    var eraseExifOnShare by mutableStateOf(prefs.getBoolean(KEY_ERASE_EXIF, false))
+        private set
+    var compatShare by mutableStateOf(prefs.getBoolean(KEY_COMPAT_SHARE, false))
+        private set
+    var editSaving by mutableStateOf(
+        EditSaving.entries.firstOrNull { it.name == prefs.getString(KEY_EDIT_SAVING, null) } ?: EditSaving.ASK
+    )
+        private set
+    var unpinnedAlbums by mutableStateOf(prefs.getStringSet(KEY_UNPINNED, emptySet()).orEmpty().toSet())
+        private set
+    var trashed by mutableStateOf<List<MediaItem>>(emptyList())
+        private set
+    var quickType by mutableStateOf<QuickType?>(null)
 
     var filter by mutableStateOf(MediaFilter.ALL)
     var query by mutableStateOf("")
@@ -149,9 +215,14 @@ class GalleryState(
         refreshJob?.cancel()
         refreshJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                runCatching { queryMedia(context, localFavourites) }.getOrDefault(emptyList())
+                val list = runCatching { queryMedia(context, localFavourites) }.getOrDefault(emptyList())
+                val trash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching { queryTrashed(context) }.getOrDefault(emptyList())
+                } else emptyList()
+                list to trash
             }
-            items = loaded
+            items = loaded.first
+            trashed = loaded.second
             loadedOnce = true
             loading = false
             refreshTick++
@@ -185,10 +256,42 @@ class GalleryState(
         prefs.edit().putInt(KEY_COLUMNS, safe).apply()
     }
 
+    fun updateDisplayMode(value: DisplayMode) {
+        displayMode = value
+        prefs.edit().putString(KEY_DISPLAY_MODE, value.name).apply()
+    }
+
+    fun updateEraseExifOnShare(value: Boolean) {
+        eraseExifOnShare = value
+        prefs.edit().putBoolean(KEY_ERASE_EXIF, value).apply()
+    }
+
+    fun updateCompatShare(value: Boolean) {
+        compatShare = value
+        prefs.edit().putBoolean(KEY_COMPAT_SHARE, value).apply()
+    }
+
+    fun updateEditSaving(value: EditSaving) {
+        editSaving = value
+        prefs.edit().putString(KEY_EDIT_SAVING, value.name).apply()
+    }
+
+    fun isPinned(key: String): Boolean =
+        key in pinnedAlbums ||
+            (key.startsWith(BUCKET_PREFIX) && appNamedBucket(key.removePrefix(BUCKET_PREFIX)) && key !in unpinnedAlbums)
+
     fun setPinned(key: String, pinned: Boolean) {
-        val updated = if (pinned) pinnedAlbums + key else pinnedAlbums - key
-        pinnedAlbums = updated
-        prefs.edit().putStringSet(KEY_PINNED, updated.toSet()).apply()
+        if (pinned) {
+            pinnedAlbums = pinnedAlbums + key
+            unpinnedAlbums = unpinnedAlbums - key
+        } else {
+            pinnedAlbums = pinnedAlbums - key
+            unpinnedAlbums = unpinnedAlbums + key
+        }
+        prefs.edit()
+            .putStringSet(KEY_PINNED, pinnedAlbums.toSet())
+            .putStringSet(KEY_UNPINNED, unpinnedAlbums.toSet())
+            .apply()
     }
 
     fun toggleFavourite(item: MediaItem) {
@@ -368,6 +471,66 @@ private fun queryMedia(context: Context, localFavourites: Set<Long>): List<Media
     return result.sortedWith(compareBy<MediaItem> { it.dateMillis }.thenBy { it.id })
 }
 
+private fun queryTrashed(context: Context): List<MediaItem> {
+    val collection = MediaStore.Files.getContentUri("external")
+    val projection = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.MIME_TYPE,
+        MediaStore.MediaColumns.DATE_ADDED,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.WIDTH,
+        MediaStore.MediaColumns.HEIGHT,
+        MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+        MediaStore.Files.FileColumns.MEDIA_TYPE,
+        MediaStore.Video.VideoColumns.DURATION
+    )
+    val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?) AND ${MediaStore.MediaColumns.IS_TRASHED} = 1"
+    val args = arrayOf(
+        MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+    )
+    val result = ArrayList<MediaItem>()
+    val cursor = context.contentResolver.query(
+        collection, projection, selection, args,
+        "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+    ) ?: return emptyList()
+    cursor.use { c ->
+        val idIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+        val nameIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+        val mimeIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+        val dateIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+        val sizeIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+        val widthIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)
+        val heightIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.HEIGHT)
+        val bucketIdx = c.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+        val typeIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+        val durationIdx = c.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
+        while (c.moveToNext()) {
+            val id = c.getLong(idIdx)
+            val isVideo = c.getInt(typeIdx) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+            val name = c.getString(nameIdx) ?: "Untitled"
+            val mime = c.getString(mimeIdx) ?: if (isVideo) "video/*" else "image/*"
+            val bucket = c.getString(bucketIdx)?.takeIf { it.isNotBlank() } ?: "Other"
+            val uri = ContentUris.withAppendedId(
+                if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                else MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                id
+            )
+            result += MediaItem(
+                id = id, uri = uri, name = name, mime = mime, isVideo = isVideo,
+                dateMillis = c.getLong(dateIdx) * 1000L,
+                durationMs = if (durationIdx >= 0 && isVideo) c.getLong(durationIdx).coerceAtLeast(0L) else 0L,
+                width = if (widthIdx >= 0) c.getInt(widthIdx) else 0,
+                height = if (heightIdx >= 0) c.getInt(heightIdx) else 0,
+                size = if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L,
+                bucket = bucket, path = name, isFavourite = false, isMotionPhoto = false
+            )
+        }
+    }
+    return result
+}
+
 fun requiredMediaPermissions(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
         Manifest.permission.READ_MEDIA_IMAGES,
@@ -452,31 +615,64 @@ fun albumTitle(key: String?): String = when {
     else -> "Album"
 }
 
+private val APP_NAMES = listOf(
+    "whatsapp", "instagram", "facebook", "messenger", "telegram", "snapchat", "twitter", "tiktok",
+    "linkedin", "discord", "signal", "wechat", "viber", "pinterest", "reddit", "tumblr",
+    "nextdoor", "threads", "bluesky", "sharechat", "truecaller", "zoom", "teams", "skype",
+    "vsco", "snapseed", "lightroom", "canva", "picsart", "capcut", "inshot"
+)
+
+fun appNamedBucket(name: String): Boolean {
+    val n = name.lowercase(Locale.ROOT)
+    return APP_NAMES.any { it in n }
+}
+
 fun buildAlbums(
     allItems: List<MediaItem>,
     hiddenIds: Set<Long>,
     showPrivate: Boolean,
-    pinnedKeys: Set<String>
+    pinnedKeys: Set<String>,
+    unpinnedKeys: Set<String> = emptySet()
 ): AlbumsResult {
     val base = if (showPrivate) allItems else allItems.filter { it.id !in hiddenIds }
-    val pinned = mutableListOf(
-        Album(ALBUM_RECENT, "Recent", base),
-        Album(ALBUM_CAMERA, "Camera", base.filter { it.isCameraBucket() }),
-        Album(ALBUM_VIDEOS, "Videos", base.filter { it.isVideo }),
-        Album(ALBUM_SCREENSHOTS, "Screenshots", base.filter { it.isScreenshot }),
-        Album(ALBUM_FAVOURITES, "Favourites", base.filter { it.isFavourite })
-    )
-    if (showPrivate) {
-        pinned += Album(ALBUM_PRIVATE, "Private", allItems.filter { it.id in hiddenIds })
-    }
     val custom = base
         .filter { it.isCustomAlbum }
         .groupBy { it.bucket }
         .map { (bucket, list) -> Album(BUCKET_PREFIX + bucket, bucket, list) }
         .sortedBy { it.name.lowercase(Locale.ROOT) }
-    pinned += custom.filter { it.key in pinnedKeys }
-    val more = custom.filter { it.key !in pinnedKeys }
+    fun isPinned(album: Album): Boolean =
+        album.key in pinnedKeys || (appNamedBucket(album.name) && album.key !in unpinnedKeys)
+    val pinned = buildList {
+        add(Album(ALBUM_RECENT, "Recent", base))
+        add(Album(ALBUM_CAMERA, "Camera", base.filter { it.isCameraBucket() }))
+        add(Album(ALBUM_VIDEOS, "Videos", base.filter { it.isVideo }))
+        add(Album(ALBUM_SCREENSHOTS, "Screenshots", base.filter { it.isScreenshot }))
+        addAll(custom.filter(::isPinned))
+        add(Album(ALBUM_FAVOURITES, "Favourites", base.filter { it.isFavourite }))
+    }
+    val more = custom.filter { !isPinned(it) }
     return AlbumsResult(pinned, more)
+}
+
+fun matchesQuickType(item: MediaItem, type: QuickType): Boolean = when (type) {
+    QuickType.MOTION_PHOTO -> item.isMotionPhoto
+    QuickType.GIF -> item.isGif
+    QuickType.PANORAMA -> item.isPanorama
+    QuickType.SCREEN_RECORDINGS -> item.isScreenRecording
+    QuickType.HDR -> item.isHdr
+}
+
+fun mediaTypeCounts(items: List<MediaItem>): List<Pair<QuickType, Int>> =
+    QuickType.entries.map { type -> type to items.count { matchesQuickType(it, type) } }
+
+fun cleanupSuggestions(items: List<MediaItem>): List<MediaItem> {
+    val duplicates = items
+        .groupBy { "${it.name.lowercase(Locale.ROOT)}|${it.size}" }
+        .values
+        .filter { it.size > 1 }
+        .flatMap { it.drop(1) }
+    val large = items.filter { it.isVideo && it.size > 200L * 1024L * 1024L }
+    return (duplicates + large).distinctBy { it.id }.take(30)
 }
 
 fun customAlbumNames(

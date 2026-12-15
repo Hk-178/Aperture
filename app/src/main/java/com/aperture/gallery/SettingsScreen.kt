@@ -1,5 +1,7 @@
 package com.aperture.gallery
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,36 +29,55 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
+private enum class SettingsMenu { SORT, MODE, EDIT }
+
 @Composable
 fun SettingsScreen(
     state: GalleryState,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenGooglePhotos: () -> Unit,
+    onOpenPermissions: () -> Unit
 ) {
+    val pal = LocalPalette.current
+    val context = LocalContext.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
+    val density = LocalDensity.current
     var aboutOpen by remember { mutableStateOf(false) }
+    var helpOpen by remember { mutableStateOf(false) }
+    var openMenu by remember { mutableStateOf<SettingsMenu?>(null) }
+    var sortRect by remember { mutableStateOf(Rect.Zero) }
+    var modeRect by remember { mutableStateOf(Rect.Zero) }
+    var editRect by remember { mutableStateOf(Rect.Zero) }
     val scrollState = rememberScrollState()
 
     BackHandler(enabled = true) {
-        if (aboutOpen) {
-            aboutOpen = false
-        } else {
-            onBack()
+        when {
+            openMenu != null -> openMenu = null
+            aboutOpen -> aboutOpen = false
+            helpOpen -> helpOpen = false
+            else -> onBack()
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
+            drawRect(pal.bg)
             drawContent()
         }
 
@@ -72,39 +92,35 @@ fun SettingsScreen(
                     .verticalScroll(scrollState)
                     .padding(start = 16.dp, end = 16.dp, top = statusTop + 88.dp, bottom = navBottom + 32.dp)
             ) {
+                SectionLabel("Backup")
+                SettingsCard(pal) {
+                    SettingsNavRow(
+                        title = "Back up to Google Photos",
+                        icon = R.drawable.ic_google_photos,
+                        untintedIcon = true,
+                        onClick = onOpenGooglePhotos
+                    )
+                }
+
+                Spacer(Modifier.height(22.dp))
                 SectionLabel("Browsing")
-                SettingsCard {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Sort",
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0xFF0C0C0E))
-                                .padding(3.dp)
-                        ) {
-                            SortOption(
-                                label = "Newest at bottom",
-                                selected = state.sortAtBottom,
-                                modifier = Modifier.weight(1f),
-                                onClick = { state.updateSortAtBottom(true) }
-                            )
-                            SortOption(
-                                label = "Newest at top",
-                                selected = !state.sortAtBottom,
-                                modifier = Modifier.weight(1f),
-                                onClick = { state.updateSortAtBottom(false) }
-                            )
-                        }
-                    }
-                    CardDivider()
+                SettingsCard(pal) {
+                    SettingsNavRow(
+                        title = "Sort",
+                        value = if (state.sortAtBottom) "Newest at bottom" else "Newest at top",
+                        trailingIcon = R.drawable.ic_chevron_up_down,
+                        modifier = Modifier.onGloballyPositioned { sortRect = it.boundsInRoot() },
+                        onClick = { openMenu = SettingsMenu.SORT }
+                    )
+                    CardDivider(pal)
+                    SettingsNavRow(
+                        title = "Photo display mode",
+                        value = state.displayMode.label,
+                        trailingIcon = R.drawable.ic_chevron_up_down,
+                        modifier = Modifier.onGloballyPositioned { modeRect = it.boundsInRoot() },
+                        onClick = { openMenu = SettingsMenu.MODE }
+                    )
+                    CardDivider(pal)
                     ToggleRow(
                         title = "Autoplay videos without sound",
                         checked = state.autoplayMuted,
@@ -112,43 +128,65 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(22.dp))
+                SectionLabel("Sharing")
+                SettingsCard(pal) {
+                    ToggleRow(
+                        title = "Erase personal information",
+                        subtitle = "Remove location and hidden data when you share",
+                        checked = state.eraseExifOnShare,
+                        onCheckedChange = { state.updateEraseExifOnShare(it) }
+                    )
+                    CardDivider(pal)
+                    ToggleRow(
+                        title = "Compatibility",
+                        subtitle = "Share photos as JPEG so more apps can open them",
+                        checked = state.compatShare,
+                        onCheckedChange = { state.updateCompatShare(it) }
+                    )
+                }
+
+                Spacer(Modifier.height(22.dp))
                 SectionLabel("More")
-                SettingsCard {
+                SettingsCard(pal) {
+                    SettingsNavRow(
+                        title = "Edited-file saving behaviour",
+                        value = state.editSaving.label,
+                        trailingIcon = R.drawable.ic_chevron_up_down,
+                        modifier = Modifier.onGloballyPositioned { editRect = it.boundsInRoot() },
+                        onClick = { openMenu = SettingsMenu.EDIT }
+                    )
+                    CardDivider(pal)
                     ToggleRow(
                         title = "Show Private album",
+                        subtitle = "Add a Private album and hide items there",
                         checked = state.showPrivateAlbum,
                         onCheckedChange = { state.updateShowPrivateAlbum(it) }
                     )
-                    CardDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .tap(role = Role.Button) { aboutOpen = true }
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "About",
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "›",
-                            color = MutedText,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Light
-                        )
-                    }
+                    CardDivider(pal)
+                    SettingsNavRow(
+                        title = "Permissions",
+                        onClick = onOpenPermissions
+                    )
+                }
+
+                Spacer(Modifier.height(22.dp))
+                SettingsCard(pal) {
+                    SettingsNavRow(
+                        title = "About Photos",
+                        onClick = { aboutOpen = true }
+                    )
+                    CardDivider(pal)
+                    SettingsNavRow(
+                        title = "Help and feedback",
+                        onClick = { helpOpen = true }
+                    )
                 }
 
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text = "Aperture 1.0",
-                    color = Color.White.copy(alpha = 0.35f),
+                    color = pal.text.copy(alpha = 0.35f),
                     fontSize = 12.sp,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
@@ -163,8 +201,8 @@ fun SettingsScreen(
                     .height(statusTop + 96.dp)
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black,
-                            0.72f to Color.Black.copy(alpha = 0.9f),
+                            0f to pal.bg,
+                            0.72f to pal.bg.copy(alpha = 0.9f),
                             1f to Color.Transparent
                         )
                     )
@@ -188,11 +226,69 @@ fun SettingsScreen(
             Spacer(Modifier.width(12.dp))
             Text(
                 text = "Settings",
-                color = Color.White,
+                color = pal.text,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
+        }
+
+        fun menuModifier(rect: Rect): Modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(
+                top = with(density) { rect.bottom.toDp() } + 6.dp,
+                end = 16.dp
+            )
+
+        when (openMenu) {
+            SettingsMenu.SORT -> GlassMenu(
+                backdrop = backdrop,
+                entries = listOf(
+                    MenuEntry(
+                        label = "Newest at bottom",
+                        checked = state.sortAtBottom,
+                        onClick = { state.updateSortAtBottom(true) }
+                    ),
+                    MenuEntry(
+                        label = "Newest at top",
+                        checked = !state.sortAtBottom,
+                        onClick = { state.updateSortAtBottom(false) }
+                    )
+                ),
+                onDismiss = { openMenu = null },
+                modifier = menuModifier(sortRect),
+                width = 244.dp
+            )
+
+            SettingsMenu.MODE -> GlassMenu(
+                backdrop = backdrop,
+                entries = DisplayMode.entries.map { mode ->
+                    MenuEntry(
+                        label = mode.label,
+                        checked = state.displayMode == mode,
+                        onClick = { state.updateDisplayMode(mode) }
+                    )
+                },
+                onDismiss = { openMenu = null },
+                modifier = menuModifier(modeRect),
+                width = 220.dp
+            )
+
+            SettingsMenu.EDIT -> GlassMenu(
+                backdrop = backdrop,
+                entries = EditSaving.entries.map { option ->
+                    MenuEntry(
+                        label = option.label,
+                        checked = state.editSaving == option,
+                        onClick = { state.updateEditSaving(option) }
+                    )
+                },
+                onDismiss = { openMenu = null },
+                modifier = menuModifier(editRect),
+                width = 244.dp
+            )
+
+            null -> Unit
         }
 
         if (aboutOpen) {
@@ -218,13 +314,13 @@ fun SettingsScreen(
                     Column {
                         Text(
                             text = "Aperture",
-                            color = Color.White,
+                            color = pal.text,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Version 1.0",
-                            color = MutedText,
+                            color = pal.muted,
                             fontSize = 12.sp
                         )
                     }
@@ -232,14 +328,14 @@ fun SettingsScreen(
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "A small gallery for your local photos and videos. No account, no cloud, no ads.",
-                    color = Color.White.copy(alpha = 0.86f),
+                    color = pal.text.copy(alpha = 0.86f),
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "CREDITS",
-                    color = MutedText,
+                    color = pal.muted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
@@ -247,7 +343,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "Icons: SF Symbol templates from OrchardKit/open-symbols — Lucide (ISC) and Font Awesome (CC BY 4.0).\nLiquid glass: Backdrop by Kyant0 (Apache 2.0).",
-                    color = MutedText,
+                    color = pal.muted,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp
                 )
@@ -260,14 +356,61 @@ fun SettingsScreen(
                 )
             }
         }
+
+        if (helpOpen) {
+            GlassDialog(
+                backdrop = backdrop,
+                onDismiss = { helpOpen = false }
+            ) {
+                Text(
+                    text = "Help and feedback",
+                    color = pal.text,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Aperture reads photos and videos from this device. Tap a photo to open it, use the layout button to change the grid, and use the filter button to show one type of item. Hidden items move to the Private album when Show Private album is on.",
+                    color = pal.text.copy(alpha = 0.86f),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlassPillButton(
+                        text = "Email feedback",
+                        backdrop = backdrop,
+                        primary = false,
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_SENDTO,
+                                Uri.parse("mailto:feedback@aperture.app")
+                            ).putExtra(Intent.EXTRA_SUBJECT, "Aperture feedback")
+                            runCatching { context.startActivity(intent) }
+                        }
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    GlassPillButton(
+                        text = "Close",
+                        backdrop = backdrop,
+                        onClick = { helpOpen = false }
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
+    val pal = LocalPalette.current
     Text(
-        text = text.uppercase(),
-        color = MutedText,
+        text = text,
+        color = pal.muted,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.9.sp,
@@ -276,50 +419,80 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsCard(pal: AppPalette, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(CardColor)
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(24.dp)),
+            .clip(shape)
+            .background(pal.card)
+            .border(1.dp, pal.divider, shape),
         content = content
     )
 }
 
 @Composable
-private fun CardDivider() {
+private fun CardDivider(pal: AppPalette) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .height(1.dp)
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(pal.divider)
     )
 }
 
 @Composable
-private fun RowScope.SortOption(
-    label: String,
-    selected: Boolean,
+private fun SettingsNavRow(
+    title: String,
+    value: String? = null,
+    icon: Int? = null,
+    untintedIcon: Boolean = false,
+    trailingIcon: Int = R.drawable.ic_chevron_right,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(50)
-    Box(
+    val pal = LocalPalette.current
+    Row(
         modifier = modifier
-            .fillMaxSize()
-            .clip(shape)
-            .background(if (selected) Color(0xFF303034) else Color.Transparent)
-            .tap(role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .height(if (value == null && icon != null) 58.dp else 56.dp)
+            .pressTap(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) {
+            Glyph(
+                id = icon,
+                modifier = Modifier.size(24.dp),
+                tint = if (untintedIcon) Color.Unspecified else pal.text
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Text(
-            text = label,
-            color = if (selected) Color.White else MutedText,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
+            text = title,
+            color = pal.text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (value != null) {
+            Text(
+                text = value,
+                color = pal.muted,
+                fontSize = 14.sp,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 10.dp)
+            )
+        }
+        Glyph(
+            id = trailingIcon,
+            modifier = Modifier
+                .padding(start = 6.dp)
+                .size(18.dp),
+            tint = pal.muted.copy(alpha = 0.75f)
         )
     }
 }
@@ -328,22 +501,34 @@ private fun RowScope.SortOption(
 private fun ToggleRow(
     title: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null
 ) {
+    val pal = LocalPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(if (subtitle == null) 56.dp else 68.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = pal.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = pal.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
         Spacer(Modifier.width(12.dp))
         ToggleSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }

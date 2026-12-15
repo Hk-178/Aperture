@@ -1,6 +1,8 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,12 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -83,13 +89,16 @@ fun PhotosScreen(
     baseItems: List<MediaItem>,
     title: String,
     activeAlbumKey: String?,
+    viewerOpen: Boolean,
     onBackFromAlbum: () -> Unit,
-    onOpenViewer: (List<MediaItem>, Int) -> Unit,
+    onOpenViewer: (List<MediaItem>, Int, Rect?) -> Unit,
     onOpenSettings: () -> Unit,
     onSelectTab: (MainTab) -> Unit,
     onShareSelected: (List<MediaItem>) -> Unit,
     onTrashSelected: (List<MediaItem>) -> Unit
 ) {
+    val pal = LocalPalette.current
+    val animations = LocalAnimationsEnabled.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
     val topPad = statusTop + 96.dp
@@ -100,11 +109,13 @@ fun PhotosScreen(
     var bubbleText by remember { mutableStateOf<String?>(null) }
     var bubbleSticky by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val tileBounds = remember { HashMap<Long, Rect>() }
 
     val normalizedQuery = state.query.trim().lowercase(Locale.ROOT)
-    val filtered = remember(baseItems, state.filter, state.localEdited, normalizedQuery) {
+    val filtered = remember(baseItems, state.filter, state.localEdited, normalizedQuery, state.quickType) {
         baseItems.filter { item ->
             matchesFilter(item, state.filter, state.localEdited) &&
+                (state.quickType == null || matchesQuickType(item, state.quickType!!)) &&
                 (normalizedQuery.isEmpty() || item.searchKey.contains(normalizedQuery))
         }
     }
@@ -146,6 +157,29 @@ fun PhotosScreen(
         }
     }
 
+    // Columns change with a soft crossfade instead of a jump.
+    val columnFade = remember { Animatable(1f) }
+    LaunchedEffect(state.columns, animations) {
+        if (animations) {
+            columnFade.snapTo(0.35f)
+            columnFade.animateTo(1f, appSpringSpec(true))
+        } else {
+            columnFade.snapTo(1f)
+        }
+    }
+
+    val scrolling = gridState.isScrollInProgress
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (scrolling) 0.35f else 1f,
+        animationSpec = appSpringSpec(animations),
+        label = "header-fade"
+    )
+    val dim by animateFloatAsState(
+        targetValue = if (viewerOpen) 1f else 0f,
+        animationSpec = appSpringSpec(animations),
+        label = "viewer-dim"
+    )
+
     BackHandler(
         enabled = openMenu != null || state.selecting || state.searchOpen || activeAlbumKey != null
     ) {
@@ -159,7 +193,7 @@ fun PhotosScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
+            drawRect(pal.bg)
             drawContent()
         }
 
@@ -219,7 +253,7 @@ fun PhotosScreen(
                 if (flatRows.isEmpty()) {
                     EmptyGrid(
                         loading = state.loading || !state.loadedOnce,
-                        searchOrFilterActive = normalizedQuery.isNotEmpty() || state.filter != MediaFilter.ALL,
+                        searchOrFilterActive = normalizedQuery.isNotEmpty() || state.filter != MediaFilter.ALL || state.quickType != null,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = topPad, bottom = bottomPad)
@@ -228,7 +262,9 @@ fun PhotosScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(state.columns),
                         state = gridState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = columnFade.value },
                         contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
                         horizontalArrangement = Arrangement.spacedBy(1.dp),
                         verticalArrangement = Arrangement.spacedBy(1.dp)
@@ -239,11 +275,12 @@ fun PhotosScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(PureBlack)
+                                            .graphicsLayer { alpha = headerAlpha }
+                                            .background(pal.bg)
                                     ) {
                                         Text(
                                             text = formatDateHeader(date, today),
-                                            color = Color.White,
+                                            color = pal.text,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(
@@ -265,11 +302,12 @@ fun PhotosScreen(
                                     selecting = state.selecting,
                                     selected = isSelected,
                                     modifier = Modifier.fillMaxWidth(),
+                                    onBounds = { rect -> tileBounds[item.id] = rect },
                                     onClick = {
                                         if (state.selecting) {
                                             state.toggleSelected(item.id)
                                         } else if (index >= 0) {
-                                            onOpenViewer(displayItems, index)
+                                            onOpenViewer(displayItems, index, tileBounds[item.id])
                                         }
                                     }
                                 )
@@ -279,7 +317,7 @@ fun PhotosScreen(
                 }
             }
 
-            // Soft black fades keep the title and glass bars readable over thumbnails.
+            // Soft fades keep the title and glass bars readable over thumbnails.
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -287,8 +325,8 @@ fun PhotosScreen(
                     .height(statusTop + 118.dp)
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black,
-                            0.72f to Color.Black.copy(alpha = 0.9f),
+                            0f to pal.bg,
+                            0.72f to pal.bg.copy(alpha = 0.9f),
                             1f to Color.Transparent
                         )
                     )
@@ -301,10 +339,17 @@ fun PhotosScreen(
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            0.55f to Color.Black.copy(alpha = 0.62f),
-                            1f to Color.Black.copy(alpha = 0.88f)
+                            0.55f to pal.bg.copy(alpha = 0.62f),
+                            1f to pal.bg.copy(alpha = 0.88f)
                         )
                     )
+            )
+
+            // The grid dims slightly while a photo is open.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.4f * dim))
             )
         }
 
@@ -334,7 +379,7 @@ fun PhotosScreen(
                     .width(3.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = if (bubbleSticky) 0.4f else 0.14f))
+                    .background(pal.text.copy(alpha = if (bubbleSticky) 0.4f else 0.14f))
             )
             Box(
                 modifier = Modifier
@@ -381,7 +426,7 @@ fun PhotosScreen(
                     .glass(
                         backdrop = backdrop,
                         shape = shape,
-                        tint = Color(0xA6000000),
+                        tint = pal.panelTint,
                         blurRadius = 18.dp,
                         lensHeight = 8.dp,
                         lensAmount = 18.dp
@@ -391,7 +436,7 @@ fun PhotosScreen(
             ) {
                 Text(
                     text = bubbleText.orEmpty(),
-                    color = Color.White,
+                    color = pal.text,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
@@ -455,7 +500,8 @@ fun PhotosScreen(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 16.dp, bottom = navBottom + 78.dp),
-                width = 224.dp
+                width = 224.dp,
+                origin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
             )
 
             PhotoMenu.FILTER -> GlassMenu(
@@ -466,6 +512,7 @@ fun PhotosScreen(
                         checked = state.filter == filter,
                         onClick = {
                             state.filter = filter
+                            state.quickType = null
                             state.clearSelection()
                         }
                     )
@@ -474,7 +521,8 @@ fun PhotosScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = navBottom + 78.dp),
-                width = 292.dp
+                width = 292.dp,
+                origin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)
             )
 
             null -> Unit
@@ -489,6 +537,7 @@ private fun PhotoTile(
     selecting: Boolean,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    onBounds: (Rect) -> Unit,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -500,6 +549,7 @@ private fun PhotoTile(
     }
     Box(
         modifier = modifier
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .aspectRatio(1f)
             .background(Color(0xFF141416))
             .tap(role = Role.Button, onClick = onClick)
@@ -570,6 +620,7 @@ private fun EmptyGrid(
     searchOrFilterActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val pal = LocalPalette.current
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Text(
             text = when {
@@ -577,7 +628,7 @@ private fun EmptyGrid(
                 searchOrFilterActive -> "No matching photos"
                 else -> "No photos yet"
             },
-            color = MutedText,
+            color = pal.muted,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium
         )
@@ -591,6 +642,7 @@ private fun SelectionTopBar(
     count: Int,
     onClose: () -> Unit
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -604,7 +656,7 @@ private fun SelectionTopBar(
         ) {
             Text(
                 text = if (count == 0) "Select items" else "$count selected",
-                color = Color.White,
+                color = pal.text,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -630,6 +682,7 @@ private fun BoxScope.SelectionBottomBar(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -638,6 +691,7 @@ private fun BoxScope.SelectionBottomBar(
             .padding(horizontal = 16.dp)
     ) {
         val shape = RoundedCornerShape(50)
+        val fg = pal.text.copy(alpha = if (count > 0) 1f else 0.35f)
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -647,7 +701,7 @@ private fun BoxScope.SelectionBottomBar(
                 .glass(
                     backdrop = backdrop,
                     shape = shape,
-                    tint = GlassTint,
+                    tint = pal.glassTint,
                     blurRadius = 14.dp,
                     lensHeight = 10.dp,
                     lensAmount = 22.dp
@@ -659,19 +713,19 @@ private fun BoxScope.SelectionBottomBar(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .tap(enabled = count > 0, onClick = onShare),
+                    .pressTap(enabled = count > 0, onClick = onShare),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Glyph(
                     id = R.drawable.ic_share,
                     modifier = Modifier.size(18.dp),
-                    tint = Color.White.copy(alpha = if (count > 0) 1f else 0.35f)
+                    tint = fg
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Share",
-                    color = Color.White.copy(alpha = if (count > 0) 1f else 0.35f),
+                    color = fg,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -680,25 +734,25 @@ private fun BoxScope.SelectionBottomBar(
                 modifier = Modifier
                     .width(1.dp)
                     .height(24.dp)
-                    .background(Color.White.copy(alpha = 0.14f))
+                    .background(pal.divider)
             )
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .tap(enabled = count > 0, onClick = onDelete),
+                    .pressTap(enabled = count > 0, onClick = onDelete),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Glyph(
                     id = R.drawable.ic_delete,
                     modifier = Modifier.size(18.dp),
-                    tint = Color.White.copy(alpha = if (count > 0) 1f else 0.35f)
+                    tint = fg
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Delete",
-                    color = Color.White.copy(alpha = if (count > 0) 1f else 0.35f),
+                    color = fg,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -706,4 +760,3 @@ private fun BoxScope.SelectionBottomBar(
         }
     }
 }
-

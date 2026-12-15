@@ -1,13 +1,20 @@
 package com.aperture.gallery
 
+import android.content.Context
+import android.provider.Settings
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -40,8 +47,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -53,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -77,6 +88,71 @@ val CardColor = Color(0xFF161618)
 val FieldColor = Color(0x66000000)
 val MutedText = Color(0xFF9C9CA2)
 val HeartRed = Color(0xFFFF3B5C)
+val Blue = Color(0xFF0A84FF)
+val SwitchOff = Color(0xFF39393D)
+
+data class AppPalette(
+    val bg: Color,
+    val text: Color,
+    val muted: Color,
+    val card: Color,
+    val cardAlt: Color,
+    val divider: Color,
+    val field: Color,
+    val glassTint: Color,
+    val panelTint: Color,
+    val pillTint: Color,
+    val isLight: Boolean
+)
+
+val DarkPalette = AppPalette(
+    bg = Color.Black,
+    text = Color.White,
+    muted = MutedText,
+    card = Color(0xFF1C1C1E),
+    cardAlt = CardColor,
+    divider = Color.White.copy(alpha = 0.07f),
+    field = Color(0xFF0C0C0E),
+    glassTint = GlassTint,
+    panelTint = PanelTint,
+    pillTint = Color(0x3DFFFFFF),
+    isLight = false
+)
+
+val LightPalette = AppPalette(
+    bg = Color(0xFFF5F5F7),
+    text = Color(0xFF111113),
+    muted = Color(0xFF6E6E73),
+    card = Color.White,
+    cardAlt = Color(0xFFF0F0F2),
+    divider = Color.Black.copy(alpha = 0.08f),
+    field = Color(0xFFE9E9EC),
+    glassTint = Color(0x8CFFFFFF),
+    panelTint = Color(0xF2FFFFFF),
+    pillTint = Color(0xCCFFFFFF),
+    isLight = true
+)
+
+val LocalPalette = compositionLocalOf { DarkPalette }
+val LocalAnimationsEnabled = compositionLocalOf { true }
+
+fun systemAnimationsEnabled(context: Context): Boolean {
+    val resolver = context.contentResolver
+    val animator = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    val transition = Settings.Global.getFloat(resolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f)
+    val window = Settings.Global.getFloat(resolver, Settings.Global.WINDOW_ANIMATION_SCALE, 1f)
+    return animator != 0f && transition != 0f && window != 0f
+}
+
+fun appSpringSpec(animations: Boolean): AnimationSpec<Float> =
+    if (animations) spring(dampingRatio = 0.82f, stiffness = 300f) else snap()
+
+@Composable
+fun appSpring(): AnimationSpec<Float> = appSpringSpec(LocalAnimationsEnabled.current)
+
+@Composable
+fun appSpringDp(): AnimationSpec<Dp> =
+    if (LocalAnimationsEnabled.current) spring(dampingRatio = 0.82f, stiffness = 300f) else snap()
 
 enum class MainTab(val label: String, @DrawableRes val icon: Int) {
     PHOTOS("Photos", R.drawable.ic_photos),
@@ -121,17 +197,44 @@ fun Modifier.tap(
 )
 
 @Composable
+fun Modifier.pressTap(
+    enabled: Boolean = true,
+    role: Role? = Role.Button,
+    onClick: () -> Unit
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = appSpring(),
+        label = "press-scale"
+    )
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick
+        )
+}
+
+@Composable
 fun Glyph(
     @DrawableRes id: Int,
     modifier: Modifier = Modifier,
-    tint: Color = Color.White,
+    tint: Color = LocalPalette.current.text,
     contentDescription: String? = null
 ) {
     Image(
         painter = painterResource(id),
         contentDescription = contentDescription,
         modifier = modifier,
-        colorFilter = ColorFilter.tint(tint)
+        colorFilter = if (tint == Color.Unspecified) null else ColorFilter.tint(tint)
     )
 }
 
@@ -142,16 +245,27 @@ fun statusTopPadding(): Dp = WindowInsets.statusBars.asPaddingValues().calculate
 fun navBottomPadding(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 @Composable
-fun ApertureTheme(content: @Composable () -> Unit) {
+fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color.White,
-            onPrimary = Color.Black,
-            background = PureBlack,
-            onBackground = Color.White,
-            surface = CardColor,
-            onSurface = Color.White
-        ),
+        colorScheme = if (palette.isLight) {
+            lightColorScheme(
+                primary = Color(0xFF111113),
+                onPrimary = Color.White,
+                background = palette.bg,
+                onBackground = palette.text,
+                surface = palette.card,
+                onSurface = palette.text
+            )
+        } else {
+            darkColorScheme(
+                primary = Color.White,
+                onPrimary = Color.Black,
+                background = PureBlack,
+                onBackground = Color.White,
+                surface = CardColor,
+                onSurface = Color.White
+            )
+        },
         content = content
     )
 }
@@ -165,28 +279,30 @@ fun GlassCircleButton(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     iconSize: Dp = 20.dp,
-    tint: Color = Color.White,
+    tint: Color = Color.Unspecified,
     enabled: Boolean = true
 ) {
+    val pal = LocalPalette.current
+    val resolved = if (tint == Color.Unspecified) pal.text else tint
     Box(
         modifier = modifier
             .size(size)
+            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
             .glass(
                 backdrop = backdrop,
                 shape = CircleShape,
-                tint = if (enabled) GlassTint else Color(0x33000000),
+                tint = if (enabled) pal.glassTint else pal.glassTint.copy(alpha = 0.25f),
                 blurRadius = 8.dp,
                 lensHeight = 6.dp,
                 lensAmount = 14.dp
             )
-            .clip(CircleShape)
-            .tap(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clip(CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Glyph(
             id = icon,
             modifier = Modifier.size(iconSize),
-            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+            tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
             contentDescription = contentDescription
         )
     }
@@ -201,26 +317,32 @@ fun GlassPillButton(
     primary: Boolean = true,
     enabled: Boolean = true
 ) {
+    val pal = LocalPalette.current
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .height(44.dp)
+            .pressTap(enabled = enabled, onClick = onClick)
             .glass(
                 backdrop = backdrop,
                 shape = shape,
-                tint = if (primary) Color(0x52FFFFFF) else GlassTint,
+                tint = if (primary) (if (pal.isLight) Color(0xE6111113) else Color(0x52FFFFFF)) else pal.glassTint,
                 blurRadius = 12.dp,
                 lensHeight = 8.dp,
                 lensAmount = 16.dp
             )
             .clip(shape)
-            .tap(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
+            color = when {
+                !enabled -> pal.text.copy(alpha = 0.4f)
+                primary && pal.isLight -> Color.White
+                primary && !pal.isLight -> Color.White
+                else -> pal.text
+            },
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
@@ -240,6 +362,7 @@ fun MainTopBar(
     leadingBack: (() -> Unit)? = null,
     titleSize: TextUnit = 34.sp
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -271,7 +394,7 @@ fun MainTopBar(
                 }
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = pal.text,
                     fontSize = if (leadingBack != null) 28.sp else titleSize,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -308,6 +431,7 @@ private fun SearchField(
     onClose: () -> Unit,
     placeholder: String
 ) {
+    val pal = LocalPalette.current
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(50)
@@ -322,7 +446,7 @@ private fun SearchField(
             .glass(
                 backdrop = backdrop,
                 shape = shape,
-                tint = Color(0x990A0A0C),
+                tint = if (pal.isLight) Color(0xD9FFFFFF) else Color(0x990A0A0C),
                 blurRadius = 16.dp,
                 lensHeight = 8.dp,
                 lensAmount = 18.dp
@@ -334,7 +458,7 @@ private fun SearchField(
         Glyph(
             id = R.drawable.ic_search,
             modifier = Modifier.size(18.dp),
-            tint = Color.White.copy(alpha = 0.75f)
+            tint = pal.text.copy(alpha = 0.75f)
         )
         Spacer(Modifier.width(9.dp))
         Box(
@@ -344,7 +468,7 @@ private fun SearchField(
             if (query.isEmpty()) {
                 Text(
                     text = placeholder,
-                    color = Color.White.copy(alpha = 0.48f),
+                    color = pal.text.copy(alpha = 0.48f),
                     fontSize = 15.sp,
                     maxLines = 1
                 )
@@ -353,8 +477,8 @@ private fun SearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                cursorBrush = SolidColor(Color.White),
+                textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
+                cursorBrush = SolidColor(pal.text),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier
@@ -372,7 +496,7 @@ private fun SearchField(
             Glyph(
                 id = R.drawable.ic_close,
                 modifier = Modifier.size(16.dp),
-                tint = Color.White.copy(alpha = 0.85f),
+                tint = pal.text.copy(alpha = 0.85f),
                 contentDescription = "Close search"
             )
         }
@@ -388,6 +512,7 @@ fun AppBottomBar(
     left: NavSideButton? = null,
     right: NavSideButton? = null
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -448,12 +573,13 @@ private fun NavPill(
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pal = LocalPalette.current
     BoxWithConstraints(
         modifier = modifier
             .glass(
                 backdrop = backdrop,
                 shape = RoundedCornerShape(50),
-                tint = GlassTint,
+                tint = pal.glassTint,
                 blurRadius = 14.dp,
                 lensHeight = 10.dp,
                 lensAmount = 22.dp
@@ -462,7 +588,7 @@ private fun NavPill(
     ) {
         val progress by animateFloatAsState(
             targetValue = selected.ordinal.toFloat(),
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+            animationSpec = appSpring(),
             label = "main-tab"
         )
         val tabWidth = maxWidth / 3
@@ -475,7 +601,7 @@ private fun NavPill(
                 .glass(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(50),
-                    tint = Color(0x3DFFFFFF),
+                    tint = if (pal.isLight) Color(0xFF111113) else Color(0x3DFFFFFF),
                     blurRadius = 8.dp,
                     lensHeight = 6.dp,
                     lensAmount = 14.dp
@@ -484,24 +610,29 @@ private fun NavPill(
         Row(modifier = Modifier.matchParentSize()) {
             MainTab.entries.forEach { tab ->
                 val isSelected = tab == selected
+                val textColor = when {
+                    pal.isLight && isSelected -> Color.White
+                    pal.isLight -> Color(0xFF111113).copy(alpha = 0.62f)
+                    else -> Color.White.copy(alpha = if (isSelected) 1f else 0.66f)
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(50))
-                        .tap(role = Role.Tab) { onSelect(tab) },
+                        .pressTap(role = Role.Tab) { onSelect(tab) },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Glyph(
                         id = tab.icon,
                         modifier = Modifier.size(17.dp),
-                        tint = Color.White.copy(alpha = if (isSelected) 1f else 0.66f)
+                        tint = textColor
                     )
                     Spacer(Modifier.width(3.dp))
                     Text(
                         text = tab.label,
-                        color = Color.White.copy(alpha = if (isSelected) 1f else 0.66f),
+                        color = textColor,
                         fontSize = 11.5.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1
@@ -527,21 +658,37 @@ fun BoxScope.GlassMenu(
     entries: List<MenuEntry>,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 236.dp
+    width: Dp = 236.dp,
+    rowHeight: Dp = 46.dp,
+    corner: Dp = 22.dp,
+    origin: TransformOrigin = TransformOrigin(1f, 0f)
 ) {
+    val pal = LocalPalette.current
+    val animations = LocalAnimationsEnabled.current
+    val progress = remember { Animatable(if (animations) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (animations) progress.animateTo(1f, appSpringSpec(true))
+    }
     Box(
         modifier = Modifier
             .matchParentSize()
             .tap(role = null) { onDismiss() }
     )
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(corner)
     Column(
         modifier = modifier
             .width(width)
+            .graphicsLayer {
+                val p = progress.value
+                scaleX = 0.85f + 0.15f * p
+                scaleY = 0.85f + 0.15f * p
+                alpha = p.coerceIn(0f, 1f)
+                transformOrigin = origin
+            }
             .glass(
                 backdrop = backdrop,
                 shape = shape,
-                tint = PanelTint,
+                tint = pal.panelTint,
                 blurRadius = 20.dp,
                 lensHeight = 10.dp,
                 lensAmount = 22.dp
@@ -554,7 +701,7 @@ fun BoxScope.GlassMenu(
             if (entry.header) {
                 Text(
                     text = entry.label,
-                    color = MutedText,
+                    color = pal.muted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 4.dp)
@@ -563,25 +710,25 @@ fun BoxScope.GlassMenu(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
-                        .tap(enabled = entry.enabled, role = Role.Button) {
+                        .height(rowHeight)
+                        .pressTap(enabled = entry.enabled, role = Role.Button) {
                             entry.onClick?.invoke()
                             onDismiss()
                         }
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (entry.icon != null) {
                         Glyph(
                             id = entry.icon,
                             modifier = Modifier.size(18.dp),
-                            tint = if (entry.enabled) Color.White else Color.White.copy(alpha = 0.35f)
+                            tint = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f)
                         )
                         Spacer(Modifier.width(12.dp))
                     }
                     Text(
                         text = entry.label,
-                        color = if (entry.enabled) Color.White else Color.White.copy(alpha = 0.35f),
+                        color = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -594,7 +741,7 @@ fun BoxScope.GlassMenu(
                             Glyph(
                                 id = R.drawable.ic_check,
                                 modifier = Modifier.size(18.dp),
-                                tint = Color.White
+                                tint = pal.text
                             )
                         } else {
                             Spacer(Modifier.size(18.dp))
@@ -613,6 +760,7 @@ fun BoxScope.GlassBottomSheet(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -626,7 +774,7 @@ fun BoxScope.GlassBottomSheet(
             .glass(
                 backdrop = backdrop,
                 shape = shape,
-                tint = PanelTint,
+                tint = pal.panelTint,
                 blurRadius = 22.dp,
                 lensHeight = 12.dp,
                 lensAmount = 26.dp
@@ -644,6 +792,7 @@ fun BoxScope.GlassDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -664,7 +813,7 @@ fun BoxScope.GlassDialog(
                 .glass(
                     backdrop = backdrop,
                     shape = shape,
-                    tint = PanelTint,
+                    tint = pal.panelTint,
                     blurRadius = 24.dp,
                     lensHeight = 12.dp,
                     lensAmount = 26.dp
@@ -685,6 +834,7 @@ fun ToggleSwitch(
 ) {
     val knobOffset by animateDpAsState(
         targetValue = if (checked) 23.dp else 3.dp,
+        animationSpec = appSpringDp(),
         label = "switch-knob"
     )
     Box(
@@ -692,7 +842,7 @@ fun ToggleSwitch(
             .width(48.dp)
             .height(28.dp)
             .clip(CircleShape)
-            .background(if (checked) Color.White else Color(0xFF3A3A3D))
+            .background(if (checked) Blue else SwitchOff)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
     ) {
         Box(
@@ -701,7 +851,7 @@ fun ToggleSwitch(
                 .align(Alignment.CenterStart)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (checked) Color.Black else Color.White)
+                .background(Color.White)
         )
     }
 }
@@ -713,25 +863,26 @@ fun DarkInputField(
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(46.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(FieldColor)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .background(pal.field)
+            .border(1.dp, pal.divider, RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         if (value.isEmpty()) {
-            Text(text = placeholder, color = Color.White.copy(alpha = 0.42f), fontSize = 15.sp)
+            Text(text = placeholder, color = pal.text.copy(alpha = 0.42f), fontSize = 15.sp)
         }
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-            cursorBrush = SolidColor(Color.White),
+            textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
+            cursorBrush = SolidColor(pal.text),
             modifier = Modifier.fillMaxWidth()
         )
     }
