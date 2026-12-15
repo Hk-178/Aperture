@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SF Symbol source: Open Symbols (lucide/x), see README.md for licenses. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <group android:scaleX="0.3948" android:scaleY="0.3948" android:translateX="-2.0136" android:translateY="25.9173">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M54.954 -59.909L10.842 -15.797L16.041 -10.599L60.153 -54.711ZM10.842 -15.797C9.407 -14.362 9.407 -12.034 10.842 -10.599C12.278 -9.163 14.605 -9.163 16.041 -10.599ZM60.153 -54.711C61.589 -56.146 61.589 -58.474 60.153 -59.909C58.717 -61.345 56.39 -61.345 54.954 -59.909ZM10.842 -54.711L54.954 -10.599L60.153 -15.797L16.041 -59.909ZM54.954 -10.599C56.39 -9.163 58.717 -9.163 60.153 -10.599C61.589 -12.034 61.589 -14.362 60.153 -15.797ZM16.041 -59.909C14.605 -61.345 12.278 -61.345 10.842 -59.909C9.407 -58.474 9.407 -56.146 10.842 -54.711Z" />
+    </group>
+</vector>
