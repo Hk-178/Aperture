@@ -75,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -931,10 +932,19 @@ private fun AppContent(
         }
     }
 
-    // While the viewer is open or animating its transition, the pages underneath skip backdrop
-    // glass blur (they are covered); the viewer provides its own value for its top bar.
+    // Skip the underlying glass blur only while the viewer completely covers the screen. During
+    // the open/close transitions the pages are visible around the morphing clip, so their glass
+    // must keep the exact same rendering instead of flipping to the flat fallback.
     val viewerActive = viewerIds != null || viewerTransition.phase != ViewerPhase.Closed
-    CompositionLocalProvider(LocalGlassEnabled provides !viewerActive) {
+    val backgroundCovered by remember {
+        derivedStateOf {
+            viewerIds != null &&
+                viewerTransition.phase == ViewerPhase.Open &&
+                viewerTransition.dragProgress <= 0f &&
+                viewerTransition.clipProgress.value >= 0.999f
+        }
+    }
+    CompositionLocalProvider(LocalGlassEnabled provides !backgroundCovered) {
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)

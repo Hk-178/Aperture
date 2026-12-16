@@ -510,7 +510,7 @@ fun ViewerScreen(
 
     CompositionLocalProvider(
         LocalPalette provides DarkPalette,
-        LocalGlassEnabled provides !overlayActive
+        LocalGlassEnabled provides true
     ) {
         Box(
             modifier = Modifier
