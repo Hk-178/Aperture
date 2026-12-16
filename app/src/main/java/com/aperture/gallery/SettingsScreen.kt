@@ -1,8 +1,6 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,8 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 private enum class SettingsMenu { SORT, EDIT }
 
@@ -72,72 +67,17 @@ fun SettingsScreen(
     onOpenPermissions: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
-    val animations = LocalAnimationsEnabled.current
-    val scope = rememberCoroutineScope()
     var aboutOpen by remember { mutableStateOf(false) }
     var aboutSub by remember { mutableStateOf<AboutSubPage?>(null) }
-    // Previous pages stay composed underneath. These values scrub their open transition.
-    val aboutProgress = remember { Animatable(if (animations) 0f else 1f) }
-    val subProgress = remember { Animatable(if (animations) 0f else 1f) }
 
-    LaunchedEffect(aboutOpen) {
-        if (aboutOpen) {
-            if (animations) aboutProgress.animateTo(1f, appSpringSpec(true)) else aboutProgress.snapTo(1f)
-        }
-    }
-    LaunchedEffect(aboutSub) {
-        if (aboutSub != null) {
-            if (animations) subProgress.animateTo(1f, appSpringSpec(true)) else subProgress.snapTo(1f)
-        }
+    BackHandler(enabled = aboutSub != null || aboutOpen) {
+        if (aboutSub != null) aboutSub = null else aboutOpen = false
     }
 
-    fun closeSub() {
-        scope.launch {
-            if (animations) subProgress.animateTo(0f, appSpringSpec(true)) else subProgress.snapTo(0f)
-            aboutSub = null
-            subProgress.snapTo(0f)
-        }
-    }
-
-    fun closeAbout() {
-        scope.launch {
-            if (animations) aboutProgress.animateTo(0f, appSpringSpec(true)) else aboutProgress.snapTo(0f)
-            aboutOpen = false
-            aboutProgress.snapTo(0f)
-        }
-    }
-
-    /* Predictive back: scrub the top page's open transition, then close it. */
-    val topSub = aboutSub
-    PredictiveBackHandler(enabled = topSub != null || aboutOpen) { flow ->
-        val anim = if (topSub != null) subProgress else aboutProgress
-        var committed = false
-        try {
-            flow.collect { event ->
-                val q = event.progress.coerceIn(0f, 1f)
-                anim.snapTo((1f - q).coerceIn(0f, 1f))
-            }
-            committed = true
-        } catch (e: CancellationException) {
-            scope.launch {
-                if (animations) anim.animateTo(1f, appSpringSpec(true)) else anim.snapTo(1f)
-            }
-            throw e
-        }
-        if (committed) {
-            if (animations) anim.animateTo(0f, appSpringSpec(true)) else anim.snapTo(0f)
-            if (topSub != null) {
-                aboutSub = null
-                subProgress.snapTo(0f)
-            } else {
-                aboutOpen = false
-                aboutProgress.snapTo(0f)
-            }
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        SettingsMain(
+    when {
+        aboutSub != null -> AboutSubScreen(page = aboutSub!!, onBack = { aboutSub = null })
+        aboutOpen -> AboutScreen(onBack = { aboutOpen = false }, onOpenSub = { aboutSub = it })
+        else -> SettingsMain(
             state = state,
             onBack = onBack,
             onOpenGooglePhotos = onOpenGooglePhotos,
@@ -145,41 +85,6 @@ fun SettingsScreen(
             onOpenAbout = { aboutOpen = true },
             onOpenUrl = onOpenUrl
         )
-
-        if (aboutOpen || aboutProgress.value > 0.001f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .graphicsLayer {
-                        val p = aboutProgress.value.coerceIn(0f, 1f)
-                        alpha = p
-                        scaleX = 0.94f + 0.06f * p
-                        scaleY = 0.94f + 0.06f * p
-                    }
-            ) {
-                AboutScreen(
-                    onBack = { closeAbout() },
-                    onOpenSub = { aboutSub = it }
-                )
-            }
-        }
-
-        if (aboutSub != null || subProgress.value > 0.001f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .graphicsLayer {
-                        val p = subProgress.value.coerceIn(0f, 1f)
-                        alpha = p
-                        scaleX = 0.94f + 0.06f * p
-                        scaleY = 0.94f + 0.06f * p
-                    }
-            ) {
-                AboutSubScreen(page = aboutSub ?: AboutSubPage.AGREEMENT, onBack = { closeSub() })
-            }
-        }
     }
 }
 

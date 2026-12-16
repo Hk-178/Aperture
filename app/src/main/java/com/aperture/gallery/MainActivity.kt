@@ -29,7 +29,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -38,7 +37,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -104,7 +102,6 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -294,7 +291,6 @@ private fun AppContent(
     // Only the open item id survives rotation / process death; gesture values are never saved.
     var savedViewerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingDeleteOrigin by remember { mutableStateOf<Offset?>(null) }
-    val pageProgress = remember { Animatable(1f) }
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -831,42 +827,18 @@ private fun AppContent(
         }
     }
 
-    // Predictive back for Settings, More albums, Cleanup, Recently deleted, album pages and picker.
-    PredictiveBackHandler(enabled = topPageOpen && !dialogOpen) { flow ->
-        var committed = false
-        try {
-            pageProgress.snapTo(1f)
-            flow.collect { event ->
-                pageProgress.snapTo((1f - event.progress.coerceIn(0f, 1f)).coerceIn(0f, 1f))
+    // Simple back action for More albums, Cleanup, Recently deleted, album pages and picker.
+    BackHandler(enabled = topPageOpen && !dialogOpen && overlay != OverlayPage.Settings) {
+        when {
+            pickerAlbum != null -> {
+                pickerAlbum = null
+                state.clearSelection()
             }
-            committed = true
-        } catch (e: CancellationException) {
-            scope.launch {
-                if (animations) pageProgress.animateTo(1f, appSpringSpec(true)) else pageProgress.snapTo(1f)
+            overlay != OverlayPage.None -> overlay = OverlayPage.None
+            albumPage != null -> {
+                albumPage = null
+                tab = MainTab.ALBUMS
             }
-            throw e
-        }
-        if (committed) {
-            if (animations) pageProgress.animateTo(0f, appSpringSpec(true)) else pageProgress.snapTo(0f)
-            when {
-                pickerAlbum != null -> {
-                    pickerAlbum = null
-                    state.clearSelection()
-                }
-                overlay != OverlayPage.None -> {
-                    val wasSettings = overlay == OverlayPage.Settings
-                    overlay = OverlayPage.None
-                    if (wasSettings) {
-                        albumPage = null
-                        tab = MainTab.PHOTOS
-                    }
-                }
-                albumPage != null -> {
-                    albumPage = null
-                    tab = MainTab.ALBUMS
-                }
-            }
-            pageProgress.snapTo(1f)
         }
     }
 
@@ -1054,11 +1026,10 @@ private fun AppContent(
             )
         }
 
-        // Album page (shared element expand/shrink), wrapped for predictive-back scrub.
+        // Album page (shared element expand/shrink).
         val page = albumPage
         if (page != null) {
-            PredictivePage(pageProgress) {
-                AlbumPageHost(
+            AlbumPageHost(
                     state = state,
                     imageLoader = imageLoader,
                     page = page,
@@ -1078,14 +1049,12 @@ private fun AppContent(
                     onOpenViewer = { list, index, origin -> openViewer(list, index, origin) },
                     onOpenSettings = { openSettings() }
                 )
-            }
         }
 
         // Picker mode: pick photos to add to an empty album.
         val pickingFor = pickerAlbum
         if (pickingFor != null) {
-            PredictivePage(pageProgress) {
-                PhotosScreen(
+            PhotosScreen(
                     state = state,
                     imageLoader = imageLoader,
                     baseItems = state.items.filter { it.id !in hiddenIds },
@@ -1108,12 +1077,11 @@ private fun AppContent(
                     onOpenViewer = { _, _, _ -> },
                     onOpenSettings = {}
                 )
-            }
         }
 
         // Overlay pages
         when (overlay) {
-            OverlayPage.Settings -> PredictivePage(pageProgress) { SettingsScreen(
+            OverlayPage.Settings -> SettingsScreen(
                 state = state,
                 onBack = {
                     overlay = OverlayPage.None
@@ -1141,9 +1109,9 @@ private fun AppContent(
                     runCatching { context.startActivity(intent) }
                         .onFailure { toast("No browser found") }
                 }
-            ) }
+            )
 
-            OverlayPage.MoreAlbums -> PredictivePage(pageProgress) { MoreAlbumsScreen(
+            OverlayPage.MoreAlbums -> MoreAlbumsScreen(
                 state = state,
                 imageLoader = imageLoader,
                 onBack = { overlay = OverlayPage.None },
@@ -1155,9 +1123,9 @@ private fun AppContent(
                     overlay = OverlayPage.None
                     albumPage = AlbumPageState(album.key, origin)
                 }
-            ) }
+            )
 
-            OverlayPage.Cleanup -> PredictivePage(pageProgress) { CleanupScreen(
+            OverlayPage.Cleanup -> CleanupScreen(
                 state = state,
                 imageLoader = imageLoader,
                 onBack = { overlay = OverlayPage.None },
@@ -1165,9 +1133,9 @@ private fun AppContent(
                     pendingDeleteOrigin = null
                     pendingDeleteConfirm = items
                 }
-            ) }
+            )
 
-            OverlayPage.Trash -> PredictivePage(pageProgress) { TrashScreen(
+            OverlayPage.Trash -> TrashScreen(
                 state = state,
                 imageLoader = imageLoader,
                 onBack = { overlay = OverlayPage.None },
@@ -1185,7 +1153,7 @@ private fun AppContent(
                     }
                 },
                 onDeletePermanently = { item -> permanentDelete(item) }
-            ) }
+            )
 
             OverlayPage.None -> Unit
         }
@@ -1316,32 +1284,6 @@ private fun AppContent(
                 }
             )
         }
-    }
-}
-
-/** Opaque page wrapper whose scale and alpha scrub with predictive back progress. */
-@Composable
-private fun PredictivePage(
-    progress: Animatable<Float, AnimationVector1D>,
-    content: @Composable () -> Unit
-) {
-    val animations = LocalAnimationsEnabled.current
-    LaunchedEffect(Unit) {
-        progress.snapTo(0f)
-        if (animations) progress.animateTo(1f, appSpringSpec(true)) else progress.snapTo(1f)
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .graphicsLayer {
-                val p = progress.value.coerceIn(0f, 1f)
-                alpha = p
-                scaleX = 0.94f + 0.06f * p
-                scaleY = 0.94f + 0.06f * p
-            }
-    ) {
-        content()
     }
 }
 

@@ -6,10 +6,10 @@ It reads photos and videos directly from `MediaStore`. It does not use a databas
 ## Features
 
 - **Dark only**: one dark palette. No light or system theme.
-- **Navigation**: round glass back button top-left on every non-root page with the title beside it. Photos is the root; Settings goes back to Photos, Settings sub-pages to Settings, About sub-pages to About; album page, More albums, Cleanup suggestions and Recently deleted go back to Albums. System back follows the same rules and uses predictive back: the gesture scrubs the reverse transition while the previous screen stays composed underneath.
+- **Navigation**: round glass back button top-left on every non-root page with the title beside it. Photos is the root; Settings goes back to Photos, Settings sub-pages to Settings, About sub-pages to About; album page, More albums, Cleanup suggestions and Recently deleted go back to Albums. System back follows the same rules.
 - **Photos**: 4-column square grid (1dp gaps), newest at bottom, sticky date headers, video duration badges, pinch to change 2–6 columns, fast-scroll date bubble, compact layout/sort popup (Select, View → Immersive / By date), compact filter popup, search button that expands into a full-width field (MediaStore name/album LIKE plus year and month DATE_TAKEN ranges, 250ms debounce), long-press to select.
 - **Bottom bar**: icon-only tabs with a sliding pill, a side button that morphs and pops (layout/sort on Photos, Customize on Albums), filter on Photos and "+" (new album) on Albums. Pages slide horizontally between tabs with a light crossfade. In selection mode the nav bar slides down and a dark icon-only selection bar slides up (Share, Delete, Move to album).
-- **Viewer**: container-transform open and close (clip rectangle morphs between the grid thumbnail and the image bounds with a fit-to-crop crossfade), swipe down to close (1:1 x/y drag, scale 1.0 to 0.85, shared progress fades background, overlays and filmstrip, fling or 25% threshold, spring back with release velocity), predictive back drives the same values, pinch and double-tap zoom (2.5x at tap point), 200ms overlay fade, transparent filmstrip with only the active thumbnail outlined.
+- **Viewer**: container-transform open and close (clip rectangle morphs between the grid thumbnail and the image bounds with a fit-to-crop crossfade), swipe down to close (1:1 x/y drag, scale 1.0 to 0.85, shared progress fades background, overlays and filmstrip, fling or 25% threshold, spring back with release velocity), predictive back drives the same values, pinch and double-tap zoom (2.5x at tap point), 200ms overlay fade, dark filmstrip with only the active thumbnail outlined; drag the filmstrip or tap a thumbnail to change photos.
 - **Video viewer**: TextureView + MediaPlayer, one player for the current page, released on page change, speed via PlaybackParams (2.0x to 0.25x), draggable seek bar, 200ms position polling, capture-frame button, no filmstrip and no centre play button.
 - **Info panel**: tap (i) or swipe up for the date line, file name, location/camera EXIF details, resolution/size/type line, path row and album row. The photo shrinks into the top 45%.
 - **Compact glass popups**: about 200dp wide, wrap content height, 44dp rows, 15sp text, 20dp radius, scaling from the button.
@@ -44,7 +44,7 @@ export ANDROID_HOME=/path/to/android-sdk
 
 The release build signs with the keystore in `signing/aperture-release.jks` (alias `aperture`; store and key password `aperture123`; certificate SHA-256 `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`). Keep this keystore for future updates, because Android only installs an update when it is signed with the same key. This is a self-signed app key for personal use, not a Play Store key.
 
-Measured output of this revision: **1,463,350 bytes (~1.40 MiB)**, SHA-256 `09f40cb0988dc0ab468eafb9e913ef6e731343237e4820437e9f5ed37ba6bf2c`. Native libraries are the four small `libandroidx.graphics.path.so` files (arm64-v8a, armeabi-v7a, x86 and x86_64).
+Measured output of this revision: **1,454,986 bytes (~1.39 MiB)**, SHA-256 `0aacd01923be5b92e50c8ee0d9e5ff192731f766d504ae3a1e99d721c2f1183a`. Native libraries are the four small `libandroidx.graphics.path.so` files (arm64-v8a, armeabi-v7a, x86 and x86_64).
 
 ## Permissions
 

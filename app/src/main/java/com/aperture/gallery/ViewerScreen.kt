@@ -8,7 +8,6 @@ import android.util.Log
 import android.view.Surface
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -23,8 +22,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -105,7 +104,6 @@ import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -460,8 +458,7 @@ fun ViewerScreen(
         infoOpen = false
     }
 
-    val overlayDialogOpen = deleteOpen || wallpaperOpen || renameOpen || albumDialog != null || menuOpen || speedOpen || infoOpen
-    BackHandler(enabled = overlayDialogOpen) {
+    BackHandler(enabled = true) {
         when {
             deleteOpen -> deleteOpen = false
             wallpaperOpen -> wallpaperOpen = false
@@ -470,46 +467,7 @@ fun ViewerScreen(
             menuOpen -> menuOpen = false
             speedOpen -> speedOpen = false
             infoOpen -> infoOpen = false
-        }
-    }
-
-    // Predictive back drives the same translation/scale/dragProgress as a finger drag.
-    PredictiveBackHandler(enabled = !overlayDialogOpen) { flow ->
-        var committed = false
-        try {
-            transitionState.mutex.withLock {
-                try {
-                    flow.collect { event ->
-                        val q = event.progress.coerceIn(0f, 1f)
-                        val h = containerSize.height.toFloat().coerceAtLeast(1f)
-                        if (transitionState.phase != ViewerPhase.Dragging) {
-                            transitionState.translation.stop()
-                            transitionState.scale.stop()
-                            transitionState.phase = ViewerPhase.Dragging
-                            uiVisible = false
-                        }
-                        transitionState.translation.snapTo(Offset(0f, q * h / 2f))
-                        transitionState.scale.snapTo(1f + (0.85f - 1f) * q)
-                        transitionState.dragProgress = q
-                    }
-                    committed = true
-                } finally {
-                    if (!committed && !uiVisible) uiVisible = true
-                }
-                if (committed) {
-                    runClosing(Offset.Zero)
-                }
-            }
-        } catch (e: CancellationException) {
-            if (!committed) {
-                scope.launch {
-                    transitionState.mutex.withLock {
-                        settleBack(Offset.Zero)
-                        uiVisible = true
-                    }
-                }
-            }
-            throw e
+            else -> requestClose()
         }
     }
 
@@ -1314,6 +1272,9 @@ private fun Filmstrip(
     val start = (current - halfWindow).coerceAtLeast(0)
     val end = (current + halfWindow + 1).coerceAtMost(items.size)
     val window = items.subList(start, end)
+    val dragThreshold = with(LocalDensity.current) { 28.dp.toPx() }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+    var dragSwitched by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -1322,7 +1283,40 @@ private fun Filmstrip(
                 scaleX = bounce.value
                 scaleY = bounce.value
             }
-            .clipToBounds(),
+            .padding(horizontal = 16.dp)
+            .background(Color.Black.copy(alpha = 0.42f), RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .pointerInput(items.size) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragAccum = 0f
+                        dragSwitched = false
+                    },
+                    onDragCancel = {
+                        dragAccum = 0f
+                        dragSwitched = false
+                    },
+                    onDragEnd = {
+                        dragAccum = 0f
+                        dragSwitched = false
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        if (!dragSwitched) {
+                            dragAccum += dragAmount
+                            if (dragAccum <= -dragThreshold) {
+                                dragSwitched = true
+                                val next = (pagerState.currentPage + 1).coerceAtMost(items.lastIndex)
+                                if (next != pagerState.currentPage) scope.launch { pagerState.animateScrollToPage(next) }
+                            } else if (dragAccum >= dragThreshold) {
+                                dragSwitched = true
+                                val next = (pagerState.currentPage - 1).coerceAtLeast(0)
+                                if (next != pagerState.currentPage) scope.launch { pagerState.animateScrollToPage(next) }
+                            }
+                        }
+                    }
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         Row(

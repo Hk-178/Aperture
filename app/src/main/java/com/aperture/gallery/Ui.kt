@@ -208,15 +208,17 @@ fun Modifier.glass(
 private const val PROGRESSIVE_BLUR_SHADER = """
 uniform shader content;
 uniform float2 size;
+uniform float2 offset;
 uniform float maxRadius;
 
 const float TAPS = 28.0;
 
 half4 main(float2 coord) {
+    float2 c = coord + offset;
     float h = max(size.y, 1.0);
-    float t = clamp(1.0 - coord.y / h, 0.0, 1.0);
+    float t = clamp(1.0 - c.y / h, 0.0, 1.0);
     float m = t * t * (3.0 - 2.0 * t);
-    half4 base = content.eval(coord);
+    half4 base = content.eval(c);
     if (m <= 0.002) return base;
     float r = maxRadius * m;
     half4 acc = base;
@@ -227,7 +229,7 @@ half4 main(float2 coord) {
         float rad = sqrt(fi / TAPS) * r;
         float2 off = float2(cos(a), sin(a)) * rad;
         float w = 1.0 - 0.7 * (rad / max(r, 0.001));
-        acc += content.eval(coord + off) * w;
+        acc += content.eval(c + off) * w;
         wsum += w;
     }
     return mix(base, acc / wsum, m);
@@ -241,12 +243,15 @@ private fun Modifier.progressiveBlurAgsL(backdrop: Backdrop, maxRadiusPx: Float)
         effects = {
             val w = size.width
             val h = size.height
+            // Expand the sampled backdrop so taps past the header edges read real content.
+            padding = maxRadiusPx
             runtimeShaderEffect(
                 key = "aperture-progressive-blur-v1",
                 shaderString = PROGRESSIVE_BLUR_SHADER,
                 uniformShaderName = "content"
             ) {
                 setFloatUniform("size", w, h)
+                setFloatUniform("offset", -maxRadiusPx, -maxRadiusPx)
                 setFloatUniform("maxRadius", maxRadiusPx)
             }
         }
