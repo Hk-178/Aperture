@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.WallpaperManager
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -19,6 +20,7 @@ import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -65,6 +67,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -86,6 +91,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -125,7 +131,7 @@ class MainActivity : ComponentActivity() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var galleryState: GalleryState
     private lateinit var imageLoader: ImageLoader
-    private var observer: ContentObserver? = null
+    private var observers: List<ContentObserver> = emptyList()
     private var resumeTick by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -154,12 +160,22 @@ class MainActivity : ComponentActivity() {
                 galleryState.refresh()
             }
         }
-        contentResolver.registerContentObserver(
-            MediaStore.Files.getContentUri("external"),
-            true,
+        observers = externalVolumes(this).map { volume ->
+            contentResolver.registerContentObserver(
+                MediaStore.Files.getContentUri(volume),
+                true,
+                mediaObserver
+            )
             mediaObserver
-        )
-        observer = mediaObserver
+        }
+        if (observers.isEmpty()) {
+            contentResolver.registerContentObserver(
+                MediaStore.Files.getContentUri("external"),
+                true,
+                mediaObserver
+            )
+            observers = listOf(mediaObserver)
+        }
 
         setContent {
             ApertureApp(
@@ -180,7 +196,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        observer?.let { contentResolver.unregisterContentObserver(it) }
+        observers.distinct().forEach { contentResolver.unregisterContentObserver(it) }
         appScope.cancel()
         super.onDestroy()
     }
@@ -195,6 +211,12 @@ private fun ApertureApp(
 ) {
     val context = LocalContext.current
     val animations = remember(permissionTick) { systemAnimationsEnabled(context) }
+    var crashText by remember { mutableStateOf(ApertureApplication.readAndDeleteCrash(context)) }
+    val crash = crashText
+    if (crash != null) {
+        CrashReportScreen(text = crash, onDismiss = { crashText = null })
+        return
+    }
     CompositionLocalProvider(
         LocalPalette provides DarkPalette,
         LocalAnimationsEnabled provides animations
@@ -239,6 +261,10 @@ private fun AppContent(
     val scope = rememberCoroutineScope()
     val navBottom = navBottomPadding()
     val hasPermission = remember(permissionTick) { hasMediaPermission(context) }
+    val hasAllFiles = remember(permissionTick) { hasAllFilesAccess() }
+    val hasManageMedia = remember(permissionTick) { hasManageMediaPermission(context) }
+    val needsSetup = hasPermission && (!hasAllFiles || (Build.VERSION.SDK_INT >= 32 && !hasManageMedia))
+    var permissionsSkipped by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -252,20 +278,47 @@ private fun AppContent(
             runCatching { permissionLauncher.launch(requiredMediaPermissions()) }
         }
     }
-    LaunchedEffect(hasPermission) {
+    LaunchedEffect(hasPermission, permissionTick) {
         if (hasPermission) state.refresh()
     }
 
-    if (!hasPermission) {
-        PermissionScreen(
-            onAllow = { runCatching { permissionLauncher.launch(requiredMediaPermissions()) } },
-            onOpenSettings = {
-                val intent = Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", context.packageName, null)
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(intent) }
+    fun openAllFilesSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
+        }
+    }
+
+    fun openManageMediaSettings() {
+        val intent = Intent(
+            REQUEST_MANAGE_MEDIA_ACTION,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }.onFailure {
+            openAllFilesSettings()
+        }
+    }
+
+    if (!hasPermission || (needsSetup && !permissionsSkipped)) {
+        PermissionScreen(
+            hasMedia = hasPermission,
+            hasAllFiles = hasAllFiles,
+            hasManageMedia = hasManageMedia,
+            onAllowMedia = { runCatching { permissionLauncher.launch(requiredMediaPermissions()) } },
+            onOpenAllFiles = { openAllFilesSettings() },
+            onOpenManageMedia = { openManageMediaSettings() },
+            onContinue = { permissionsSkipped = true }
         )
         return
     }
@@ -291,6 +344,16 @@ private fun AppContent(
     // Only the open item id survives rotation / process death; gesture values are never saved.
     var savedViewerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingDeleteOrigin by remember { mutableStateOf<Offset?>(null) }
+    ScreenTracker.current = when {
+        viewerIds != null || viewerTransition.phase != ViewerPhase.Closed -> "Viewer"
+        overlay == OverlayPage.Settings -> "Settings"
+        overlay == OverlayPage.MoreAlbums -> "More albums"
+        overlay == OverlayPage.Cleanup -> "Cleanup suggestions"
+        overlay == OverlayPage.Trash -> "Recently deleted"
+        pickerAlbum != null -> "Album picker"
+        albumPage != null -> "Album page"
+        else -> "Tab: ${tab.name}"
+    }
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -1506,8 +1569,13 @@ private fun EmptyAlbumPage(
 
 @Composable
 private fun PermissionScreen(
-    onAllow: () -> Unit,
-    onOpenSettings: () -> Unit
+    hasMedia: Boolean,
+    hasAllFiles: Boolean,
+    hasManageMedia: Boolean,
+    onAllowMedia: () -> Unit,
+    onOpenAllFiles: () -> Unit,
+    onOpenManageMedia: () -> Unit,
+    onContinue: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -1515,71 +1583,125 @@ private fun PermissionScreen(
             .background(PureBlack)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(76.dp)
-                    .clip(CircleShape)
-                    .background(DialogColor)
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Glyph(
-                    id = Icons.photos,
-                    modifier = Modifier.size(34.dp),
-                    tint = Color.White
-                )
-            }
-            Spacer(Modifier.height(24.dp))
             Text(
-                text = "Your photos, on your device",
+                text = "Aperture needs access",
                 color = Color.White,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                lineHeight = 32.sp
+                textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Aperture needs access to the photos and videos on this device so it can show them. Nothing is uploaded.",
-                color = MutedText,
-                fontSize = 14.5.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 21.sp
-            )
-            Spacer(Modifier.height(28.dp))
-            Box(
-                modifier = Modifier
-                    .height(50.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-                    .pressTap(role = Role.Button, onClick = onAllow)
-                    .padding(horizontal = 30.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Allow access",
-                    color = Color.Black,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
             Spacer(Modifier.height(10.dp))
-            Box(
+            Text(
+                text = "Grant these steps so delete, trash and albums work without system dialogs. Nothing is uploaded.",
+                color = MutedText,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                lineHeight = 20.sp
+            )
+            Spacer(Modifier.height(24.dp))
+            PermissionStep("1. Photos and videos", hasMedia, if (hasMedia) "Granted" else "Allow", onAllowMedia)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Spacer(Modifier.height(10.dp))
+                PermissionStep("2. All files access", hasAllFiles, if (hasAllFiles) "Granted" else "Open", onOpenAllFiles)
+            }
+            if (Build.VERSION.SDK_INT >= 32) {
+                Spacer(Modifier.height(10.dp))
+                PermissionStep("3. Manage media", hasManageMedia, if (hasManageMedia) "Granted" else "Open", onOpenManageMedia)
+            }
+            Spacer(Modifier.height(24.dp))
+            if (hasMedia) {
+                PillButton(text = "Continue", onClick = onContinue)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionStep(
+    title: String,
+    granted: Boolean,
+    action: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(DialogColor)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (granted) "Granted" else "Not granted",
+                color = if (granted) Color(0xFF30D158) else MutedText,
+                fontSize = 12.sp
+            )
+        }
+        if (!granted) {
+            Text(
+                text = action,
+                color = Blue,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .pressTap(role = Role.Button, onClick = onOpenSettings)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
+                    .pressTap(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CrashReportScreen(text: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scroll = rememberScrollState()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(16.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Text(
+                text = "Last crash report",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(10.dp))
+            SelectionContainer(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Open settings",
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                    text = text,
+                    color = Color(0xFFE5E5E5),
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 14.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(scroll)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(text = "Copy", onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Aperture crash", text))
+                    Toast.makeText(context, "Crash report copied", Toast.LENGTH_SHORT).show()
+                })
+                PillButton(
+                    text = "Close",
+                    background = Color(0xFF3A3A3C),
+                    textColor = Color.White,
+                    onClick = onDismiss
                 )
             }
         }

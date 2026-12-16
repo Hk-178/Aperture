@@ -81,6 +81,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -89,6 +90,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -1175,20 +1178,6 @@ fun BoxScope.ConfirmDeleteDialog(
         modifier = Modifier
             .matchParentSize()
             .imePadding()
-            .graphicsLayer {
-                val width = size.width.coerceAtLeast(1f)
-                val height = size.height.coerceAtLeast(1f)
-                val ox = origin?.x ?: (width / 2f)
-                val oy = origin?.y ?: (height / 2f)
-                transformOrigin = TransformOrigin(
-                    (ox / width).coerceIn(0f, 1f),
-                    (oy / height).coerceIn(0f, 1f)
-                )
-                val p = progress.value.coerceIn(0f, 1f)
-                scaleX = 0.85f + 0.15f * p
-                scaleY = 0.85f + 0.15f * p
-                alpha = p
-            }
     ) {
         Box(
             modifier = Modifier
@@ -1197,11 +1186,27 @@ fun BoxScope.ConfirmDeleteDialog(
                 .tap(role = null) { closeThen(onDismiss) }
         )
         val shape = RoundedCornerShape(24.dp)
+        var cardBounds by remember { mutableStateOf(Rect.Zero) }
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth()
+                .onGloballyPositioned { cardBounds = it.boundsInRoot() }
+                .graphicsLayer {
+                    val width = size.width.coerceAtLeast(1f)
+                    val height = size.height.coerceAtLeast(1f)
+                    val ox = if (origin != null) origin.x - cardBounds.left else width / 2f
+                    val oy = if (origin != null) origin.y - cardBounds.top else height / 2f
+                    transformOrigin = TransformOrigin(
+                        (ox / width).coerceIn(0f, 1f),
+                        (oy / height).coerceIn(0f, 1f)
+                    )
+                    val p = progress.value.coerceIn(0f, 1f)
+                    scaleX = 0.85f + 0.15f * p
+                    scaleY = 0.85f + 0.15f * p
+                    alpha = p
+                }
                 .clip(shape)
                 .background(DialogColor)
                 .border(1.dp, Color.White.copy(alpha = 0.08f), shape)

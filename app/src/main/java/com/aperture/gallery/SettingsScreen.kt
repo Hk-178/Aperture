@@ -69,6 +69,11 @@ fun SettingsScreen(
 ) {
     var aboutOpen by remember { mutableStateOf(false) }
     var aboutSub by remember { mutableStateOf<AboutSubPage?>(null) }
+    ScreenTracker.current = when {
+        aboutSub != null -> "Settings About sub-page"
+        aboutOpen -> "Settings About"
+        else -> "Settings"
+    }
 
     BackHandler(enabled = aboutSub != null || aboutOpen) {
         if (aboutSub != null) aboutSub = null else aboutOpen = false
@@ -222,13 +227,14 @@ private fun SettingsMain(
                 )
             }
 
-            ProgressiveBlurHeader(
-                backdrop = backdrop,
-                height = statusTop + 96.dp,
-                visible = blurVisible,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
         }
+
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 96.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         PageHeader(
             backdrop = backdrop,
@@ -355,13 +361,14 @@ private fun AboutScreen(
                     )
                 }
             }
-            ProgressiveBlurHeader(
-                backdrop = backdrop,
-                height = statusTop + 96.dp,
-                visible = blurVisible,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
         }
+
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 96.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         PageHeader(
             backdrop = backdrop,
             title = "About Aperture",
@@ -443,13 +450,14 @@ private fun AboutSubScreen(
                     }
                 }
             }
-            ProgressiveBlurHeader(
-                backdrop = backdrop,
-                height = statusTop + 96.dp,
-                visible = blurVisible,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
         }
+
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 96.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         PageHeader(
             backdrop = backdrop,
             title = page.title,

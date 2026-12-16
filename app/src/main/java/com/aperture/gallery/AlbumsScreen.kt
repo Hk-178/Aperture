@@ -1330,7 +1330,7 @@ fun TrashScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = formatSize(item.size),
+                                text = "${formatSize(item.size)} · ${formatDaysLeft(item)}",
                                 color = MutedText,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
