@@ -89,6 +89,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -116,6 +117,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val VIDEO_TAG = "ApertureVideo"
 
@@ -303,6 +305,24 @@ fun ViewerScreen(
     val thumbHiddenState = rememberUpdatedState(onThumbHidden)
     val closeCallbackState = rememberUpdatedState(onClose)
     val transitionState = transition
+    val density = LocalDensity.current
+    val bandTopPx = with(density) { (statusTop + 58.dp).toPx() }
+    val bottomChromeDp = navBottom + if (currentItem.isVideo) 120.dp else 130.dp
+    val bottomChromePx = with(density) { bottomChromeDp.toPx() }
+
+    // Single progress for chrome visibility and photo bounds: 1 = chrome visible (photo in the
+    // band between header and filmstrip), 0 = chrome hidden (photo full screen). Read only inside
+    // draw / graphicsLayer lambdas so animating it never recomposes the viewer.
+    val chromeProgress = remember { Animatable(1f) }
+    var closingFitProgress by remember { mutableFloatStateOf(1f) }
+    val chromeMounted by remember {
+        derivedStateOf { uiVisible || chromeProgress.value > 0.001f }
+    }
+    LaunchedEffect(uiVisible) {
+        val target = if (uiVisible) 1f else 0f
+        if (animations) chromeProgress.animateTo(target, appSpringSpec(true))
+        else chromeProgress.snapTo(target)
+    }
 
     val infoProgress by animateFloatAsState(
         targetValue = if (infoOpen) 1f else 0f,
@@ -445,6 +465,7 @@ fun ViewerScreen(
 
     fun requestClose(velocity: Offset = Offset.Zero) {
         if (transitionState.phase == ViewerPhase.Closing) return
+        closingFitProgress = chromeProgress.value.coerceIn(0f, 1f)
         transitionState.phase = ViewerPhase.Closing
         uiVisible = false
         infoOpen = false
@@ -561,71 +582,128 @@ fun ViewerScreen(
                     // composed. The pager mounts once the transition settles, so full-size decodes
                     // and video setup do not compete with the open animation.
                     if (!overlayActive) {
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        beyondViewportPageCount = 1,
-                        pageSpacing = 12.dp,
-                        userScrollEnabled = !isZoomed && !infoOpen && !overlayActive &&
-                            transitionState.phase != ViewerPhase.Dragging &&
-                            transitionState.phase != ViewerPhase.Settling &&
-                            transitionState.phase != ViewerPhase.Closing,
-                        overscrollEffect = null
-                    ) { page ->
-                        val item = items.getOrNull(page) ?: return@HorizontalPager
-                        val isCurrent = page == pagerState.currentPage
-                        key(item.id) {
-                            if (item.isVideo) {
-                                VideoPage(
-                                    item = item,
-                                    autoplay = state.autoplayMuted,
-                                    isCurrent = isCurrent,
-                                    overlaysVisible = uiVisible && !infoOpen,
-                                    handles = videoHandles,
-                                    onToggleUi = { uiVisible = !uiVisible },
-                                    onSwipeUp = {
-                                        if (isCurrent && !infoOpen) {
-                                            infoOpen = true
-                                            uiVisible = true
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithContent {
+                                    val w = size.width
+                                    val h = size.height
+                                    if (w > 0f && h > 0f) {
+                                        val p = chromeProgress.value.coerceIn(0f, 1f)
+                                        val drag = transitionState.dragProgress.coerceIn(0f, 1f)
+                                        val clipP = (p * (1f - drag)).coerceIn(0f, 1f)
+                                        val r = photoContainerRect(w, h, bandTopPx, bottomChromePx, clipP)
+                                        clipRect(r.left, r.top, r.right, r.bottom) {
+                                            this@drawWithContent.drawContent()
                                         }
+                                    } else {
+                                        this@drawWithContent.drawContent()
                                     }
-                                )
-                            } else {
-                                ZoomableImagePage(
-                                    item = item,
-                                    imageLoader = imageLoader,
-                                    isCurrent = isCurrent,
-                                    animations = animations,
-                                    infoOpen = infoOpen,
-                                    transition = transitionState,
-                                    onZoomChanged = { zoomed -> if (isCurrent) isZoomed = zoomed },
-                                    onTap = {
-                                        if (infoOpen) infoOpen = false else uiVisible = !uiVisible
-                                    },
-                                    onSwipeClose = { velocity ->
-                                        if (isCurrent) requestClose(velocity)
-                                    },
-                                    onSwipeUp = {
-                                        if (isCurrent && !infoOpen) {
-                                            infoOpen = true
-                                            uiVisible = true
-                                        }
+                                }
+                        ) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize(),
+                                beyondViewportPageCount = 1,
+                                pageSpacing = 12.dp,
+                                userScrollEnabled = !isZoomed && !infoOpen && !overlayActive &&
+                                    transitionState.phase != ViewerPhase.Dragging &&
+                                    transitionState.phase != ViewerPhase.Settling &&
+                                    transitionState.phase != ViewerPhase.Closing,
+                                overscrollEffect = null
+                            ) { page ->
+                                val item = items.getOrNull(page) ?: return@HorizontalPager
+                                val isCurrent = page == pagerState.currentPage
+                                key(item.id) {
+                                    if (item.isVideo) {
+                                        VideoPage(
+                                            item = item,
+                                            autoplay = state.autoplayMuted,
+                                            isCurrent = isCurrent,
+                                            overlaysVisible = uiVisible && !infoOpen,
+                                            handles = videoHandles,
+                                            bandTopPx = bandTopPx,
+                                            bottomChromePx = bottomChromePx,
+                                            fitProgress = { chromeProgress.value },
+                                            onToggleUi = { uiVisible = !uiVisible },
+                                            onSwipeUp = {
+                                                if (isCurrent && !infoOpen) {
+                                                    infoOpen = true
+                                                    uiVisible = true
+                                                }
+                                            }
+                                        )
+                                    } else {
+                                        ZoomableImagePage(
+                                            item = item,
+                                            imageLoader = imageLoader,
+                                            isCurrent = isCurrent,
+                                            animations = animations,
+                                            infoOpen = infoOpen,
+                                            transition = transitionState,
+                                            bandTopPx = bandTopPx,
+                                            bottomChromePx = bottomChromePx,
+                                            fitProgress = { chromeProgress.value },
+                                            onZoomChanged = { zoomed -> if (isCurrent) isZoomed = zoomed },
+                                            onTap = {
+                                                if (infoOpen) infoOpen = false else uiVisible = !uiVisible
+                                            },
+                                            onSwipeClose = { velocity ->
+                                                if (isCurrent) requestClose(velocity)
+                                            },
+                                            onSwipeUp = {
+                                                if (isCurrent && !infoOpen) {
+                                                    infoOpen = true
+                                                    uiVisible = true
+                                                }
+                                            }
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
                     }
-                    }
+                }
+
+                // Solid black behind the header and bottom chrome. These panels are part of the
+                // backdrop layer, so glass buttons on the chrome see black, never the photo.
+                if (chromeMounted) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(statusTop + 58.dp)
+                            .graphicsLayer {
+                                alpha = (
+                                    chromeProgress.value.coerceIn(0f, 1f) *
+                                        (1f - transitionState.dragProgress.coerceIn(0f, 1f)) *
+                                        transitionState.clipProgress.value.coerceIn(0f, 1f)
+                                    ).coerceIn(0f, 1f)
+                            }
+                            .background(Color.Black)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(bottomChromeDp)
+                            .graphicsLayer {
+                                alpha = (
+                                    chromeProgress.value.coerceIn(0f, 1f) *
+                                        (1f - transitionState.dragProgress.coerceIn(0f, 1f)) *
+                                        transitionState.clipProgress.value.coerceIn(0f, 1f)
+                                    ).coerceIn(0f, 1f)
+                            }
+                            .background(Color.Black)
+                    )
                 }
             }
 
             // Container transform overlay: clip rectangle morphs from the thumbnail bounds to the
-            // image's current (offset + scaled) bounds while content crossfades crop -> fit.
-            val fitRect = remember(containerSize, currentItem.width, currentItem.height) {
-                fitRectFor(containerSize, currentItem)
-            }
+            // image's current bounds inside its chrome-aware photo area while content crossfades
+            // crop -> fit.
             val liveThumb = transitionState.thumbRect
-            if (overlayActive && liveThumb != null && fitRect != null) {
+            if (overlayActive && liveThumb != null && containerSize.width > 0 && containerSize.height > 0) {
                 val overlayRequest = remember(currentItem.id, currentItem.uri) {
                     ImageRequest.Builder(context)
                         .data(currentItem.uri)
@@ -637,12 +715,23 @@ fun ViewerScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithContent {
-                            val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
-                            val movedFit = scaleRectAboutCenter(
-                                fitRect,
+                            val w = size.width
+                            val h = size.height
+                            val aspect = aspectOf(currentItem)
+                            val fitP = if (transitionState.phase == ViewerPhase.Closing) {
+                                closingFitProgress
+                            } else {
+                                chromeProgress.value
+                            }.coerceIn(0f, 1f)
+                            val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitP)
+                                ?: return@drawWithContent
+                            val movedFit = transformRectAboutPivot(
+                                targetFit,
+                                Offset(w / 2f, h / 2f),
                                 transitionState.scale.value,
                                 transitionState.translation.value
                             )
+                            val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
                             val r = lerpRect(liveThumb, movedFit, t)
                             clipRect(
                                 left = r.left,
@@ -655,24 +744,39 @@ fun ViewerScreen(
                             }
                         }
                 ) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF141416)))
+                    val baseFit = remember(containerSize, currentItem.width, currentItem.height) {
+                        fitRectFor(containerSize, currentItem)
+                    } ?: Rect.Zero
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black))
                     // Fit content, mapped so its fit rect matches the animated clip rect.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
-                                val movedFit = scaleRectAboutCenter(
-                                    fitRect,
+                                val w = size.width
+                                val h = size.height
+                                val aspect = aspectOf(currentItem)
+                                val fitP = if (transitionState.phase == ViewerPhase.Closing) {
+                                    closingFitProgress
+                                } else {
+                                    chromeProgress.value
+                                }.coerceIn(0f, 1f)
+                                val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitP)
+                                    ?: return@graphicsLayer
+                                val movedFit = transformRectAboutPivot(
+                                    targetFit,
+                                    Offset(w / 2f, h / 2f),
                                     transitionState.scale.value,
                                     transitionState.translation.value
                                 )
+                                val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
                                 val clipRectValue = lerpRect(liveThumb, movedFit, t)
-                                val s = if (fitRect.width > 0f) clipRectValue.width / fitRect.width else 1f
+                                val s = if (baseFit.width > 0f) clipRectValue.width / baseFit.width else 1f
+                                transformOrigin = TransformOrigin(0f, 0f)
                                 scaleX = s
                                 scaleY = s
-                                translationX = clipRectValue.center.x - fitRect.center.x * s
-                                translationY = clipRectValue.center.y - fitRect.center.y * s
+                                translationX = clipRectValue.center.x - baseFit.center.x * s
+                                translationY = clipRectValue.center.y - baseFit.center.y * s
                                 alpha = t
                             }
                     ) {
@@ -689,16 +793,27 @@ fun ViewerScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
-                                val movedFit = scaleRectAboutCenter(
-                                    fitRect,
+                                val w = size.width
+                                val h = size.height
+                                val aspect = aspectOf(currentItem)
+                                val fitP = if (transitionState.phase == ViewerPhase.Closing) {
+                                    closingFitProgress
+                                } else {
+                                    chromeProgress.value
+                                }.coerceIn(0f, 1f)
+                                val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitP)
+                                    ?: return@graphicsLayer
+                                val movedFit = transformRectAboutPivot(
+                                    targetFit,
+                                    Offset(w / 2f, h / 2f),
                                     transitionState.scale.value,
                                     transitionState.translation.value
                                 )
+                                val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
                                 val clipRectValue = lerpRect(liveThumb, movedFit, t)
-                                val w = size.width.coerceAtLeast(1f)
-                                val h = size.height.coerceAtLeast(1f)
-                                val s = max(clipRectValue.width / w, clipRectValue.height / h).coerceAtLeast(0.0001f)
+                                val s = max(clipRectValue.width / w, clipRectValue.height / h)
+                                    .coerceAtLeast(0.0001f)
+                                transformOrigin = TransformOrigin(0f, 0f)
                                 scaleX = s
                                 scaleY = s
                                 translationX = clipRectValue.center.x - w / 2f * s
@@ -716,9 +831,6 @@ fun ViewerScreen(
                     }
                 }
             }
-
-            val enterSpec = if (animations) fadeIn(androidx.compose.animation.core.tween(200)) else fadeIn(androidx.compose.animation.core.tween(0))
-            val exitSpec = if (animations) fadeOut(androidx.compose.animation.core.tween(200)) else fadeOut(androidx.compose.animation.core.tween(0))
 
             if (infoOpen) {
                 InfoPanel(
@@ -742,29 +854,30 @@ fun ViewerScreen(
                 )
             }
 
-            AnimatedVisibility(
-                visible = uiVisible && !overlayActive,
-                enter = enterSpec,
-                exit = exitSpec,
-                modifier = Modifier.fillMaxSize()
-            ) {
+            if (chromeMounted) {
+                val chromeAlpha: () -> Float = {
+                    (
+                        chromeProgress.value.coerceIn(0f, 1f) *
+                            (1f - transitionState.dragProgress.coerceIn(0f, 1f)) *
+                            transitionState.clipProgress.value.coerceIn(0f, 1f)
+                        ).coerceIn(0f, 1f)
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = (1f - transitionState.dragProgress.coerceIn(0f, 1f)) }
+                        .graphicsLayer { alpha = chromeAlpha() }
                 ) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .height(statusTop + 142.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.8f),
-                                    0.62f to Color.Black.copy(alpha = 0.34f),
-                                    1f to Color.Transparent
-                                )
-                            )
+                            .height(statusTop + 58.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(bottomChromeDp)
                     )
 
                     ViewerTopBar(
@@ -1313,8 +1426,6 @@ private fun Filmstrip(
                 scaleY = bounce.value
             }
             .padding(horizontal = 16.dp)
-            .background(Color.Black.copy(alpha = 0.42f), RoundedCornerShape(28.dp))
-            .clip(RoundedCornerShape(28.dp))
             .pointerInput(items.size) {
                 detectHorizontalDragGestures(
                     onDragStart = {
@@ -1551,6 +1662,9 @@ private fun ZoomableImagePage(
     animations: Boolean,
     infoOpen: Boolean,
     transition: ViewerTransitionState,
+    bandTopPx: Float,
+    bottomChromePx: Float,
+    fitProgress: () -> Float,
     onZoomChanged: (Boolean) -> Unit,
     onTap: () -> Unit,
     onSwipeClose: (Offset) -> Unit,
@@ -1823,12 +1937,20 @@ private fun ZoomableImagePage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val dragScale = transition.scale.value
-                    val target = transition.translation.value
-                    scaleX = scale * dragScale
-                    scaleY = scale * dragScale
-                    translationX = offsetX + target.x
-                    translationY = offsetY + target.y
+                    val w = size.width
+                    val h = size.height
+                    if (w > 0f && h > 0f) {
+                        val aspect = aspectOf(item)
+                        val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f)
+                        val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitProgress())
+                        if (baseFit != null && targetFit != null && baseFit.width > 0f) {
+                            val fitScale = targetFit.width / baseFit.width
+                            scaleX = scale * fitScale
+                            scaleY = scale * fitScale
+                            translationX = offsetX + (targetFit.center.x - w / 2f)
+                            translationY = offsetY + (targetFit.center.y - h / 2f)
+                        }
+                    }
                 }
         )
     }
@@ -1841,6 +1963,9 @@ private fun VideoPage(
     isCurrent: Boolean,
     overlaysVisible: Boolean,
     handles: MutableMap<Long, VideoHandle>,
+    bandTopPx: Float,
+    bottomChromePx: Float,
+    fitProgress: () -> Float,
     onToggleUi: () -> Unit,
     onSwipeUp: () -> Unit
 ) {
@@ -1919,37 +2044,60 @@ private fun VideoPage(
             },
         contentAlignment = Alignment.Center
     ) {
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                            handle.textureView = this@apply
-                            handle.surfaceTexture = st
-                            if (isCurrentState.value) {
-                                handle.prepare(ctx, item, autoplayState.value)
-                            }
-                        }
-
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            handle.release()
-                            handle.surfaceTexture = null
-                            return true
-                        }
-
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                    }
-                }
-            },
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(handle.aspect.coerceIn(0.25f, 4f)),
-            onRelease = {
-                handle.release()
-            }
-        )
+                .fillMaxSize()
+                .graphicsLayer {
+                    val w = size.width
+                    val h = size.height
+                    if (w > 0f && h > 0f) {
+                        val aspect = if (item.width > 0 && item.height > 0) {
+                            item.width.toFloat() / item.height.toFloat()
+                        } else {
+                            handle.aspect.coerceIn(0.25f, 4f)
+                        }
+                        val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f)
+                        val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitProgress())
+                        if (targetFit != null && baseFit != null) {
+                            scaleX = if (baseFit.width > 0f) targetFit.width / w else 1f
+                            scaleY = if (baseFit.height > 0f) targetFit.height / h else 1f
+                            translationX = targetFit.center.x - w / 2f
+                            translationY = targetFit.center.y - h / 2f
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                handle.textureView = this@apply
+                                handle.surfaceTexture = st
+                                if (isCurrentState.value) {
+                                    handle.prepare(ctx, item, autoplayState.value)
+                                }
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                handle.release()
+                                handle.surfaceTexture = null
+                                return true
+                            }
+
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = {
+                    handle.release()
+                }
+            )
+        }
     }
 }
 
@@ -2206,15 +2354,61 @@ private fun fitRectFor(container: IntSize, item: MediaItem): Rect? {
     }
 }
 
-private fun scaleRectAboutCenter(rect: Rect, scale: Float, translation: Offset): Rect {
-    val cx = rect.center.x
-    val cy = rect.center.y
-    val left = cx + (rect.left - cx) * scale + translation.x
-    val right = cx + (rect.right - cx) * scale + translation.x
-    val top = cy + (rect.top - cy) * scale + translation.y
-    val bottom = cy + (rect.bottom - cy) * scale + translation.y
-    return Rect(left, top, right, bottom)
+private fun aspectOf(item: MediaItem): Float =
+    if (item.width > 0 && item.height > 0) item.width.toFloat() / item.height.toFloat() else 1f
+
+/** Animated photo viewport: full screen when progress is 0, header-to-filmstrip band at 1. */
+private fun photoContainerRect(
+    w: Float,
+    h: Float,
+    bandTopPx: Float,
+    bottomChromePx: Float,
+    progress: Float
+): Rect {
+    val p = progress.coerceIn(0f, 1f)
+    val top = bandTopPx * p
+    val bottom = (h - bottomChromePx * p).coerceAtLeast(top + 1f)
+    return Rect(0f, top, w, bottom)
 }
+
+/** Aspect-fit rect of a photo inside the animated photo viewport. */
+private fun photoFitRect(
+    w: Float,
+    h: Float,
+    aspect: Float,
+    bandTopPx: Float,
+    bottomChromePx: Float,
+    fitProgress: Float
+): Rect? {
+    if (w <= 0f || h <= 0f || aspect <= 0f) return null
+    val container = photoContainerRect(w, h, bandTopPx, bottomChromePx, fitProgress)
+    val cw = container.width
+    val ch = container.height
+    if (cw <= 0f || ch <= 0f) return null
+    return if (cw / ch > aspect) {
+        val hh = ch
+        val ww = hh * aspect
+        val left = container.left + (cw - ww) / 2f
+        Rect(left, container.top, left + ww, container.bottom)
+    } else {
+        val ww = cw
+        val hh = ww / aspect
+        val top = container.top + (ch - hh) / 2f
+        Rect(container.left, top, container.right, top + hh)
+    }
+}
+
+private fun transformRectAboutPivot(
+    rect: Rect,
+    pivot: Offset,
+    scale: Float,
+    translation: Offset
+): Rect = Rect(
+    pivot.x + (rect.left - pivot.x) * scale + translation.x,
+    pivot.y + (rect.top - pivot.y) * scale + translation.y,
+    pivot.x + (rect.right - pivot.x) * scale + translation.x,
+    pivot.y + (rect.bottom - pivot.y) * scale + translation.y
+)
 
 private fun lerpRect(a: Rect, b: Rect, t: Float): Rect = Rect(
     a.left + (b.left - a.left) * t,

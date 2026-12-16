@@ -39,6 +39,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -81,15 +82,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect as ComposeRect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +114,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil3.ImageLoader
+import coil3.request.ImageRequest
+import coil3.toBitmap
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.memory.MemoryCache
@@ -110,7 +123,10 @@ import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -122,6 +138,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 private const val PHOTOS_PACKAGE = "com.google.android.apps.photos"
 private const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
@@ -242,7 +259,8 @@ private sealed interface OverlayPage {
 
 private data class AlbumPageState(
     val key: String,
-    val origin: ComposeRect?
+    val origin: ComposeRect?,
+    val coverId: Long? = null
 )
 
 private enum class PhotosMenu { LAYOUT, FILTER }
@@ -757,8 +775,55 @@ private fun AppContent(
         }
     }
 
-    fun selectTab(next: MainTab) {
-        if (next == tab) return
+    // Preload every album cover bitmap (and warm the shared Coil memory cache) ahead of the
+    // Albums tab, so covers are drawn synchronously and never pop in one by one.
+    var albumCoverBitmaps by remember { mutableStateOf<Map<Long, ImageBitmap>>(emptyMap()) }
+    var albumCoverSettled by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingAlbums by remember { mutableStateOf(false) }
+    val albumCoverItems = remember(
+        state.items, state.hiddenIds, state.showPrivateAlbum, state.emptyAlbums
+    ) {
+        albumCoverMediaItems(
+            state.items, state.hiddenIds, state.showPrivateAlbum, state.emptyAlbums
+        )
+    }
+    LaunchedEffect(albumCoverItems) {
+        val wanted = albumCoverItems.map { it.id }.toSet()
+        val missing = albumCoverItems.filter { it.id !in albumCoverBitmaps }
+        if (missing.isEmpty()) {
+            if (albumCoverBitmaps.keys.any { it !in wanted }) {
+                albumCoverBitmaps = albumCoverBitmaps.filterKeys { it in wanted }
+            }
+            if (albumCoverSettled.any { it !in wanted }) {
+                albumCoverSettled = albumCoverSettled.filterTo(HashSet()) { it in wanted }
+            }
+            return@LaunchedEffect
+        }
+        val loaded = withContext(Dispatchers.IO) {
+            coroutineScope {
+                missing.map { item ->
+                    async {
+                        val request = ImageRequest.Builder(context)
+                            .data(item.uri)
+                            .size(THUMB_PX)
+                            .memoryCacheKey(mediaMemoryKey(item))
+                            .build()
+                        val bitmap = runCatching {
+                            imageLoader.execute(request).image?.toBitmap()
+                        }.getOrNull()
+                        bitmap?.let { item.id to it.asImageBitmap() }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
+        albumCoverBitmaps = (albumCoverBitmaps + loaded).filterKeys { it in wanted }
+        albumCoverSettled = (albumCoverSettled + missing.map { it.id })
+            .filterTo(HashSet()) { it in wanted }
+    }
+    val albumCoversReady = albumCoverItems.all { it.id in albumCoverSettled }
+
+    fun applyTab(next: MainTab) {
+        pendingAlbums = false
         state.clearSelection()
         state.closeSearch()
         state.quickType = null
@@ -769,7 +834,24 @@ private fun AppContent(
         tab = next
     }
 
+    LaunchedEffect(pendingAlbums, albumCoversReady) {
+        if (pendingAlbums && albumCoversReady && tab != MainTab.ALBUMS) {
+            applyTab(MainTab.ALBUMS)
+        }
+    }
+
+    fun selectTab(next: MainTab) {
+        if (next != MainTab.ALBUMS) pendingAlbums = false
+        if (next == tab) return
+        if (next == MainTab.ALBUMS && !albumCoversReady) {
+            pendingAlbums = true
+            return
+        }
+        applyTab(next)
+    }
+
     fun openSettings() {
+        pendingAlbums = false
         state.clearSelection()
         state.closeSearch()
         photosMenu = null
@@ -827,7 +909,7 @@ private fun AppContent(
     val showSelectionBar = !overlayBlocking && state.selecting
 
     val dialogOpen = customizeOpen || newAlbumOpen || moveDialogOpen || pendingDeleteConfirm.isNotEmpty()
-    val topPageOpen = pickerAlbum != null || albumPage != null || overlay != OverlayPage.None
+    val topPageOpen = pickerAlbum != null || overlay != OverlayPage.None
     BackHandler(enabled = dialogOpen) {
         when {
             customizeOpen -> customizeOpen = false
@@ -837,7 +919,8 @@ private fun AppContent(
         }
     }
 
-    // Simple back action for More albums, Cleanup, Recently deleted, album pages and picker.
+    // Simple back action for More albums, Cleanup, Recently deleted and the picker. Album pages
+    // register their own back handler so closing always runs the shrink animation.
     BackHandler(enabled = topPageOpen && !dialogOpen && overlay != OverlayPage.Settings) {
         when {
             pickerAlbum != null -> {
@@ -845,10 +928,6 @@ private fun AppContent(
                 state.clearSelection()
             }
             overlay != OverlayPage.None -> overlay = OverlayPage.None
-            albumPage != null -> {
-                albumPage = null
-                tab = MainTab.ALBUMS
-            }
         }
     }
 
@@ -898,12 +977,13 @@ private fun AppContent(
                     MainTab.ALBUMS -> AlbumsScreen(
                         state = state,
                         imageLoader = imageLoader,
+                        coverBitmaps = albumCoverBitmaps,
                         onOpenAlbum = { album, origin ->
                             state.clearSelection()
                             state.closeSearch()
                             state.filter = MediaFilter.ALL
                             state.quickType = null
-                            albumPage = AlbumPageState(album.key, origin)
+                            albumPage = AlbumPageState(album.key, origin, album.cover?.id)
                         },
                         onOpenMoreAlbums = { overlay = OverlayPage.MoreAlbums },
                         onOpenCleanup = { overlay = OverlayPage.Cleanup },
@@ -1047,6 +1127,7 @@ private fun AppContent(
                     state = state,
                     imageLoader = imageLoader,
                     page = page,
+                    coverBitmaps = albumCoverBitmaps,
                     tileBounds = tileBounds,
                     viewerOpen = viewerIds != null,
                     hiddenThumbId = hiddenThumbId,
@@ -1128,6 +1209,7 @@ private fun AppContent(
             OverlayPage.MoreAlbums -> MoreAlbumsScreen(
                 state = state,
                 imageLoader = imageLoader,
+                coverBitmaps = albumCoverBitmaps,
                 onBack = { overlay = OverlayPage.None },
                 onOpenAlbum = { album, origin ->
                     state.clearSelection()
@@ -1135,7 +1217,7 @@ private fun AppContent(
                     state.filter = MediaFilter.ALL
                     state.quickType = null
                     overlay = OverlayPage.None
-                    albumPage = AlbumPageState(album.key, origin)
+                    albumPage = AlbumPageState(album.key, origin, album.cover?.id)
                 }
             )
 
@@ -1371,6 +1453,7 @@ private fun AlbumPageHost(
     state: GalleryState,
     imageLoader: ImageLoader,
     page: AlbumPageState,
+    coverBitmaps: Map<Long, ImageBitmap>,
     tileBounds: HashMap<Long, ComposeRect>,
     viewerOpen: Boolean,
     hiddenThumbId: Long?,
@@ -1383,22 +1466,52 @@ private fun AlbumPageHost(
 ) {
     val animations = LocalAnimationsEnabled.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val cornerRadiusPx = with(density) { 20.dp.toPx() }
+    val origin = page.origin
+    val coverBitmap = page.coverId?.let { coverBitmaps[it] }
+    val animated = animations && origin != null && coverBitmap != null
     val progress = remember(page.key) {
-        Animatable(if (animations && page.origin != null) 0f else 1f)
+        Animatable(if (animated) 0f else 1f)
     }
-    var closing by remember(page.key) { mutableStateOf(false) }
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    // Plain holders keep open/close bookkeeping off composition state, so starting a transition
+    // never triggers a recomposition.
+    val closing = remember(page.key) { booleanArrayOf(false) }
+    val clipPath = remember { Path() }
+
     LaunchedEffect(page.key) {
-        if (animations && page.origin != null) progress.animateTo(1f, appSpringSpec(true))
+        if (animated && !closing[0]) {
+            // Let the album grid compose, scroll and lay out first. The transition itself then
+            // only updates draw state: no recomposition or layout during its frames.
+            withFrameNanos { }
+            withFrameNanos { }
+            if (!closing[0]) {
+                progress.animateTo(1f, appSpringSpec(true))
+            }
+        }
     }
+
     fun close() {
-        if (closing) return
-        closing = true
+        if (closing[0]) return
+        closing[0] = true
         scope.launch {
-            if (animations && page.origin != null) progress.animateTo(0f, appSpringSpec(true))
+            if (animated) {
+                if (progress.value > 1f) progress.snapTo(1f)
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 300,
+                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                    )
+                )
+            } else {
+                progress.snapTo(0f)
+            }
             onClose()
         }
     }
+
+    BackHandler(enabled = true) { close() }
 
     val items = remember(state.items, state.hiddenIds, state.showPrivateAlbum, page.key) {
         resolveAlbumItems(state.items, page.key, state.hiddenIds, state.showPrivateAlbum)
@@ -1411,19 +1524,32 @@ private fun AlbumPageHost(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .onGloballyPositioned { containerSize = it.size }
-            .graphicsLayer {
-                val o = page.origin
-                val k = 1f - progress.value
-                if (o != null && containerSize.width > 0 && containerSize.height > 0 && k > 0f) {
-                    val sx = 1f + (o.width / containerSize.width - 1f) * k
-                    val sy = 1f + (o.height / containerSize.height - 1f) * k
-                    scaleX = sx
-                    scaleY = sy
-                    translationX = (o.center.x - containerSize.width / 2f) * k
-                    translationY = (o.center.y - containerSize.height / 2f) * k
-                    alpha = progress.value.coerceIn(0.2f, 1f)
+            .drawBehind {
+                val p = progress.value.coerceIn(0f, 1f)
+                if (p > 0f) drawRect(Color.Black.copy(alpha = p))
+            }
+            .drawWithContent {
+                val o = origin
+                val p = progress.value.coerceIn(0f, 1f)
+                if (o != null && p < 0.999f) {
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+                    val radius = cornerRadiusPx * (1f - p)
+                    clipPath.reset()
+                    clipPath.addRoundRect(
+                        RoundRect(
+                            left = o.left + (0f - o.left) * p,
+                            top = o.top + (0f - o.top) * p,
+                            right = o.right + (w - o.right) * p,
+                            bottom = o.bottom + (h - o.bottom) * p,
+                            cornerRadius = CornerRadius(radius, radius)
+                        )
+                    )
+                    clipPath(clipPath) {
+                        this@drawWithContent.drawContent()
+                    }
+                } else {
+                    this@drawWithContent.drawContent()
                 }
             }
     ) {
@@ -1448,6 +1574,53 @@ private fun AlbumPageHost(
                 scrollNonce = scrollNonce,
                 onOpenViewer = onOpenViewer,
                 onOpenSettings = onOpenSettings
+            )
+        }
+        if (origin != null && coverBitmap != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        if (p < 0.999f) {
+                            val w = size.width.toFloat()
+                            val h = size.height.toFloat()
+                            val left = origin.left + (0f - origin.left) * p
+                            val top = origin.top + (0f - origin.top) * p
+                            val right = origin.right + (w - origin.right) * p
+                            val bottom = origin.bottom + (h - origin.bottom) * p
+                            val rectW = (right - left).coerceAtLeast(1f)
+                            val rectH = (bottom - top).coerceAtLeast(1f)
+                            val bw = coverBitmap.width.toFloat()
+                            val bh = coverBitmap.height.toFloat()
+                            if (bw > 0f && bh > 0f) {
+                                val scale = max(rectW / bw, rectH / bh)
+                                val dw = (bw * scale).roundToInt().coerceAtLeast(1)
+                                val dh = (bh * scale).roundToInt().coerceAtLeast(1)
+                                val dx = ((left + right) / 2f - dw / 2f).roundToInt()
+                                val dy = ((top + bottom) / 2f - dh / 2f).roundToInt()
+                                val radius = cornerRadiusPx * (1f - p)
+                                clipPath(clipPath) {
+                                    clipPath.reset()
+                                    clipPath.addRoundRect(
+                                        RoundRect(
+                                            left = left,
+                                            top = top,
+                                            right = right,
+                                            bottom = bottom,
+                                            cornerRadius = CornerRadius(radius, radius)
+                                        )
+                                    )
+                                    drawImage(
+                                        image = coverBitmap,
+                                        dstOffset = IntOffset(dx, dy),
+                                        dstSize = IntSize(dw, dh),
+                                        alpha = (1f - p).coerceIn(0f, 1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
             )
         }
     }

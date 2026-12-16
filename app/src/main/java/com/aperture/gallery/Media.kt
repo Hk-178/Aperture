@@ -949,6 +949,39 @@ fun buildAlbums(
     return AlbumsResult(pinned, more, all, defaults)
 }
 
+/** One cover item per album (all albums in [buildAlbums]), in a single pass over the library. */
+fun albumCoverMediaItems(
+    allItems: List<MediaItem>,
+    hiddenIds: Set<Long>,
+    showPrivate: Boolean,
+    emptyAlbums: Set<String>
+): List<MediaItem> {
+    val base = if (showPrivate) allItems else allItems.filter { it.id !in hiddenIds }
+    var recent: MediaItem? = null
+    var camera: MediaItem? = null
+    var videos: MediaItem? = null
+    var screenshots: MediaItem? = null
+    var favourites: MediaItem? = null
+    val customCovers = HashMap<String, MediaItem>()
+    for (item in base) {
+        recent = item
+        if (item.isCameraBucket()) camera = item
+        if (item.isVideo) videos = item
+        if (item.isScreenshot) screenshots = item
+        if (item.isFavourite) favourites = item
+        if (item.isCustomAlbum) {
+            val current = customCovers[item.bucket]
+            if (current == null || item.dateMillis >= current.dateMillis) {
+                customCovers[item.bucket] = item
+            }
+        }
+    }
+    val covers = ArrayList<MediaItem>()
+    listOfNotNull(recent, camera, videos, screenshots, favourites).forEach { covers.add(it) }
+    customCovers.values.forEach { covers.add(it) }
+    return covers.distinctBy { it.id }
+}
+
 fun matchesQuickType(item: MediaItem, type: QuickType): Boolean = when (type) {
     QuickType.MOTION_PHOTO -> item.isMotionPhoto
     QuickType.GIF -> item.isGif

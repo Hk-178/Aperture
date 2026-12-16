@@ -1,6 +1,7 @@
 package com.aperture.gallery
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,6 +102,7 @@ fun Modifier.softBottomFade(fadeStart: Float = 0.55f): Modifier =
 fun AlbumsScreen(
     state: GalleryState,
     imageLoader: ImageLoader,
+    coverBitmaps: Map<Long, ImageBitmap>,
     onOpenAlbum: (Album, Rect?) -> Unit,
     onOpenMoreAlbums: () -> Unit,
     onOpenCleanup: () -> Unit,
@@ -160,6 +163,7 @@ fun AlbumsScreen(
         AlbumsContent(
             state = state,
             imageLoader = imageLoader,
+            coverBitmaps = coverBitmaps,
             albums = albums,
             pinned = pinned,
             searching = searching,
@@ -259,6 +263,7 @@ fun AlbumsScreen(
 private fun AlbumsContent(
     state: GalleryState,
     imageLoader: ImageLoader,
+    coverBitmaps: Map<Long, ImageBitmap>,
     albums: AlbumsResult,
     pinned: List<Album>,
     searching: Boolean,
@@ -316,6 +321,7 @@ private fun AlbumsContent(
         ReorderableAlbumGrid(
             albums = pinned,
             imageLoader = imageLoader,
+            coverBitmaps = coverBitmaps,
             modifier = Modifier.padding(horizontal = 16.dp),
             onCoverBounds = { key, rect -> coverBounds[key] = rect },
             onOpen = { album -> onOpenAlbum(album, coverBounds[album.key]) },
@@ -350,6 +356,7 @@ private fun AlbumsContent(
                                 AlbumCard(
                                     album = album,
                                     imageLoader = imageLoader,
+                                    coverBitmaps = coverBitmaps,
                                     modifier = Modifier.width(112.dp),
                                     onCoverBounds = { rect -> coverBounds[album.key] = rect },
                                     onClick = { onOpenAlbum(album, coverBounds[album.key]) }
@@ -547,20 +554,13 @@ fun AlbumCard(
     album: Album,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
+    coverBitmaps: Map<Long, ImageBitmap> = emptyMap(),
     onCoverBounds: (Rect) -> Unit = {},
     onClick: () -> Unit
 ) {
     val pal = LocalPalette.current
-    val context = LocalContext.current
     val cover = album.cover
-    val request = remember(cover?.id, cover?.uri) {
-        cover?.let {
-            ImageRequest.Builder(context)
-                .data(it.uri)
-                .size(THUMB_PX)
-                .build()
-        }
-    }
+    val coverBitmap = cover?.let { coverBitmaps[it.id] }
     val coverShape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
@@ -575,11 +575,10 @@ fun AlbumCard(
                 .clip(coverShape)
                 .background(Color(0xFF19191C))
         ) {
-            if (request != null) {
-                AsyncImage(
-                    model = request,
+            if (coverBitmap != null) {
+                Image(
+                    bitmap = coverBitmap,
                     contentDescription = album.name,
-                    imageLoader = imageLoader,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -622,7 +621,7 @@ fun AlbumCard(
             text = if (album.key.startsWith(EMPTY_PREFIX) || (album.items.isEmpty() && album.key.startsWith(BUCKET_PREFIX))) {
                 "Empty"
             } else {
-                "${album.items.size} ${if (album.items.size == 1) "item" else "items"}"
+                String.format(Locale.US, "%,d", album.items.size)
             },
             color = pal.muted,
             fontSize = 11.5.sp,
@@ -645,6 +644,7 @@ fun ReorderableAlbumGrid(
     albums: List<Album>,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
+    coverBitmaps: Map<Long, ImageBitmap> = emptyMap(),
     onCoverBounds: (String, Rect) -> Unit = { _, _ -> },
     onOpen: (Album) -> Unit,
     onReorder: (List<String>) -> Unit
@@ -713,6 +713,7 @@ fun ReorderableAlbumGrid(
                 AlbumCard(
                     album = album,
                     imageLoader = imageLoader,
+                    coverBitmaps = coverBitmaps,
                     modifier = Modifier
                         .fillMaxWidth()
                         .zIndex(if (dragging) 3f else 0f)
@@ -796,6 +797,7 @@ fun ReorderableAlbumGrid(
                     AlbumCard(
                         album = album,
                         imageLoader = imageLoader,
+                        coverBitmaps = coverBitmaps,
                         modifier = Modifier.fillMaxSize(),
                         onClick = {}
                     )
@@ -1079,6 +1081,7 @@ fun AlbumsCustomSheet(
 fun MoreAlbumsScreen(
     state: GalleryState,
     imageLoader: ImageLoader,
+    coverBitmaps: Map<Long, ImageBitmap>,
     onBack: () -> Unit,
     onOpenAlbum: (Album, Rect?) -> Unit
 ) {
@@ -1119,6 +1122,7 @@ fun MoreAlbumsScreen(
             ReorderableAlbumGrid(
                 albums = ordered,
                 imageLoader = imageLoader,
+                coverBitmaps = coverBitmaps,
                 modifier = Modifier.padding(horizontal = 16.dp),
                 onCoverBounds = { key, rect -> coverBounds[key] = rect },
                 onOpen = { album -> onOpenAlbum(album, coverBounds[album.key]) },
