@@ -1041,6 +1041,20 @@ private fun AppContent(
         }
     }
 
+    // Albums tab is rooted on Photos; album detail pages keep returning to Albums.
+    BackHandler(
+        enabled = tab == MainTab.ALBUMS &&
+            overlay == OverlayPage.None &&
+            albumPage == null &&
+            pickerAlbum == null &&
+            viewerIds == null &&
+            !dialogOpen &&
+            !state.selecting &&
+            !state.searchOpen
+    ) {
+        applyTab(MainTab.PHOTOS)
+    }
+
     // Skip the underlying glass blur only while the viewer completely covers the screen. During
     // the open/close transitions the pages are visible around the morphing clip, so their glass
     // must keep the exact same rendering instead of flipping to the flat fallback.

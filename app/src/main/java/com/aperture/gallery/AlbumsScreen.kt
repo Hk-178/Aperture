@@ -157,6 +157,14 @@ fun AlbumsScreen(
     }
     val maxAdjustHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
 
+    BackHandler(enabled = menuOpen || adjustOpen || state.searchOpen) {
+        when {
+            menuOpen -> menuOpen = false
+            adjustOpen -> adjustOpen = false
+            state.searchOpen -> state.closeSearch()
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(pal.bg)

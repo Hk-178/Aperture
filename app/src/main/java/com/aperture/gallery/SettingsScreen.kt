@@ -112,6 +112,7 @@ private fun SettingsMain(
     val scrollState = rememberScrollState()
 
     BackHandler(enabled = openMenu != null) { openMenu = null }
+    BackHandler(enabled = openMenu == null) { onBack() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {

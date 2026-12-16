@@ -1205,6 +1205,7 @@ fun ViewerScreen(
                             requestClose()
                             onDeletePermanently?.invoke(currentItem)
                         } else {
+                            requestClose()
                             onTrash(listOf(currentItem))
                         }
                     },
