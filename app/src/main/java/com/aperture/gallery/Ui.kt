@@ -155,6 +155,12 @@ val DarkPalette = AppPalette(
 val LocalPalette = compositionLocalOf { DarkPalette }
 val LocalAnimationsEnabled = compositionLocalOf { true }
 
+/**
+ * False while a full-screen transition is animating: glass surfaces draw a flat tint instead of
+ * recomputing backdrop blur every frame.
+ */
+val LocalGlassEnabled = compositionLocalOf { true }
+
 fun systemAnimationsEnabled(context: Context): Boolean {
     val resolver = context.contentResolver
     val animator = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -195,17 +201,23 @@ fun Modifier.glass(
     tint: Color = GlassTint,
     blurRadius: Dp = 10.dp,
     lensHeight: Dp = 8.dp,
-    lensAmount: Dp = 18.dp
-): Modifier = drawBackdrop(
-    backdrop = backdrop,
-    shape = { shape },
-    effects = {
-        vibrancy()
-        blur(blurRadius.toPx())
-        lens(lensHeight.toPx(), lensAmount.toPx())
-    },
-    onDrawSurface = { drawRect(tint) }
-)
+    lensAmount: Dp = 18.dp,
+    enabled: Boolean = true
+): Modifier = if (enabled) {
+    drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            vibrancy()
+            blur(blurRadius.toPx())
+            lens(lensHeight.toPx(), lensAmount.toPx())
+        },
+        onDrawSurface = { drawRect(tint) }
+    )
+} else {
+    // Flat tint fallback while a transition is animating (no backdrop blur work).
+    Modifier.background(tint, shape)
+}
 
 /** True continuous progressive blur shader (API 33+): blur radius and alpha ease to zero at the bottom. */
 private const val PROGRESSIVE_BLUR_SHADER = """
@@ -463,7 +475,8 @@ fun GlassCircleButton(
                 tint = if (enabled) pal.glassTint else pal.glassTint.copy(alpha = 0.25f),
                 blurRadius = 8.dp,
                 lensHeight = 6.dp,
-                lensAmount = 14.dp
+                lensAmount = 14.dp,
+                enabled = LocalGlassEnabled.current
             )
             .clip(CircleShape),
         contentAlignment = Alignment.Center
@@ -782,6 +795,7 @@ private fun NavPill(
     modifier: Modifier = Modifier
 ) {
     val pal = LocalPalette.current
+    val glassEnabled = LocalGlassEnabled.current
     BoxWithConstraints(
         modifier = modifier
             .glass(
@@ -790,7 +804,8 @@ private fun NavPill(
                 tint = pal.glassTint,
                 blurRadius = 14.dp,
                 lensHeight = 10.dp,
-                lensAmount = 22.dp
+                lensAmount = 22.dp,
+                enabled = glassEnabled
             )
             .clip(RoundedCornerShape(50))
     ) {
@@ -812,7 +827,8 @@ private fun NavPill(
                     tint = Color(0x3DFFFFFF),
                     blurRadius = 8.dp,
                     lensHeight = 6.dp,
-                    lensAmount = 14.dp
+                    lensAmount = 14.dp,
+                    enabled = glassEnabled
                 )
         )
         Row(modifier = Modifier.matchParentSize()) {
@@ -889,7 +905,8 @@ fun BoxScope.GlassMenu(
                 tint = pal.panelTint,
                 blurRadius = 20.dp,
                 lensHeight = 10.dp,
-                lensAmount = 22.dp
+                lensAmount = 22.dp,
+                enabled = LocalGlassEnabled.current
             )
             .clip(shape)
             .tap(role = null) {}

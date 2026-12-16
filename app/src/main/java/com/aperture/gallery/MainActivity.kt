@@ -905,6 +905,10 @@ private fun AppContent(
         }
     }
 
+    // While the viewer is open or animating its transition, the pages underneath skip backdrop
+    // glass blur (they are covered); the viewer provides its own value for its top bar.
+    val viewerActive = viewerIds != null || viewerTransition.phase != ViewerPhase.Closed
+    CompositionLocalProvider(LocalGlassEnabled provides !viewerActive) {
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
@@ -1222,7 +1226,6 @@ private fun AppContent(
         }
 
         // Viewer sits on top of everything. Phase decides visibility so the exit animation can finish.
-        val viewerActive = viewerIds != null || viewerTransition.phase != ViewerPhase.Closed
         // Do not rebuild the grid / viewer list from MediaStore changes while the viewer is on screen.
         LaunchedEffect(viewerActive) { state.setRefreshPaused(viewerActive) }
         if (viewerActive) {
@@ -1349,6 +1352,7 @@ private fun AppContent(
                 }
             )
         }
+    }
     }
 }
 

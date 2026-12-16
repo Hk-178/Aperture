@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -471,29 +473,37 @@ fun ViewerScreen(
         }
     }
 
-    val clipValue = transitionState.clipProgress.value
-    val dragValue = transitionState.dragProgress.coerceIn(0f, 1f)
-    val bgAlpha = (clipValue.coerceIn(0f, 1f) * (1f - dragValue)).coerceIn(0f, 1f)
-    val overlayActive = transitionState.thumbRect != null &&
-        transitionState.phase != ViewerPhase.Closed &&
-        clipValue < 0.999f
+    // Read the animated transition values in derived / draw scope so the viewer does not
+    // recompose on every frame of the open/close clip animation or drag.
+    val overlayActive by remember {
+        derivedStateOf {
+            transitionState.thumbRect != null &&
+                transitionState.phase != ViewerPhase.Closed &&
+                transitionState.clipProgress.value < 0.999f
+        }
+    }
 
     LaunchedEffect(overlayActive, currentItem.id) {
         if (overlayActive) thumbHiddenState.value(currentItem.id) else thumbHiddenState.value(null)
     }
 
-    CompositionLocalProvider(LocalPalette provides DarkPalette) {
+    CompositionLocalProvider(
+        LocalPalette provides DarkPalette,
+        LocalGlassEnabled provides !overlayActive
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = bgAlpha))
+                .drawBehind {
+                    val clip = transitionState.clipProgress.value.coerceIn(0f, 1f)
+                    val drag = transitionState.dragProgress.coerceIn(0f, 1f)
+                    drawRect(Color.Black.copy(alpha = (clip * (1f - drag)).coerceIn(0f, 1f)))
+                }
         ) {
             val backdrop = rememberLayerBackdrop {
                 drawRect(Color.Black)
                 drawContent()
             }
-
-            val infoScale = 1f - 0.55f * infoProgress
 
             Box(
                 modifier = Modifier
@@ -509,7 +519,7 @@ fun ViewerScreen(
                         }
                         .graphicsLayer {
                             val h = containerSize.height.toFloat()
-                            val p = infoScale
+                            val p = 1f - 0.55f * infoProgress
                             scaleX = transitionState.scale.value * p
                             scaleY = transitionState.scale.value * p
                             translationX = transitionState.translation.value.x + edgeBouncePx
@@ -547,6 +557,10 @@ fun ViewerScreen(
                             }
                         }
                 ) {
+                    // Phase 1 (container transform): only the morphing image + black background is
+                    // composed. The pager mounts once the transition settles, so full-size decodes
+                    // and video setup do not compete with the open animation.
+                    if (!overlayActive) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
@@ -601,6 +615,7 @@ fun ViewerScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -611,13 +626,6 @@ fun ViewerScreen(
             }
             val liveThumb = transitionState.thumbRect
             if (overlayActive && liveThumb != null && fitRect != null) {
-                val t = clipValue.coerceIn(0f, 1f)
-                val movedFit = scaleRectAboutCenter(
-                    fitRect,
-                    transitionState.scale.value,
-                    transitionState.translation.value
-                )
-                val clipRectValue = lerpRect(liveThumb, movedFit, t)
                 val overlayRequest = remember(currentItem.id, currentItem.uri) {
                     ImageRequest.Builder(context)
                         .data(currentItem.uri)
@@ -629,11 +637,18 @@ fun ViewerScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithContent {
+                            val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
+                            val movedFit = scaleRectAboutCenter(
+                                fitRect,
+                                transitionState.scale.value,
+                                transitionState.translation.value
+                            )
+                            val r = lerpRect(liveThumb, movedFit, t)
                             clipRect(
-                                left = clipRectValue.left,
-                                top = clipRectValue.top,
-                                right = clipRectValue.right,
-                                bottom = clipRectValue.bottom,
+                                left = r.left,
+                                top = r.top,
+                                right = r.right,
+                                bottom = r.bottom,
                                 clipOp = ClipOp.Intersect
                             ) {
                                 this@drawWithContent.drawContent()
@@ -646,6 +661,13 @@ fun ViewerScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
+                                val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
+                                val movedFit = scaleRectAboutCenter(
+                                    fitRect,
+                                    transitionState.scale.value,
+                                    transitionState.translation.value
+                                )
+                                val clipRectValue = lerpRect(liveThumb, movedFit, t)
                                 val s = if (fitRect.width > 0f) clipRectValue.width / fitRect.width else 1f
                                 scaleX = s
                                 scaleY = s
@@ -667,6 +689,13 @@ fun ViewerScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
+                                val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
+                                val movedFit = scaleRectAboutCenter(
+                                    fitRect,
+                                    transitionState.scale.value,
+                                    transitionState.translation.value
+                                )
+                                val clipRectValue = lerpRect(liveThumb, movedFit, t)
                                 val w = size.width.coerceAtLeast(1f)
                                 val h = size.height.coerceAtLeast(1f)
                                 val s = max(clipRectValue.width / w, clipRectValue.height / h).coerceAtLeast(0.0001f)
@@ -722,7 +751,7 @@ fun ViewerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = (1f - dragValue).coerceIn(0f, 1f) }
+                        .graphicsLayer { alpha = (1f - transitionState.dragProgress.coerceIn(0f, 1f)) }
                 ) {
                     Box(
                         modifier = Modifier
