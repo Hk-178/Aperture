@@ -6,8 +6,8 @@ This file contains Aperture's release history, implementation details, build ins
 
 - **Version/date:** 2026-12-16
 - **APK:** `dist/app-release.apk`
-- **Size:** 1,492,522 bytes (~1.42 MiB)
-- **SHA-256:** `269a4406880cac31ebd39926af89523b953da942754e3671f8ed671d06ae1b44`
+- **Size:** 1,503,386 bytes (~1.43 MiB)
+- **SHA-256:** `d78690fc78eadd64592ef3264abe67b7cec13d5f6541bcb6fe95790ec4ff071a`
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
 - **Signing certificate SHA-256:** `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
 
@@ -83,11 +83,11 @@ The app has no `INTERNET` permission. "Back up to Google Photos" only opens the 
 
 See [`architecture.md`](architecture.md) and [`agent.md`](agent.md) for the detailed component map and collaboration notes.
 
-- **Media source:** reads photos and videos directly from `MediaStore` (`GalleryState` in `Media.kt`) with no database.
-- **Viewer transitions:** `ViewerTransitionState` in `ViewerTransition.kt` holds translation, scale, clip progress, drag progress, thumbnail bounds and release velocity. Open/close use a container transform that morphs a clip rectangle between the grid tile and the image bounds with a single image layer changing smoothly from center-crop to fit.
+- **Media source:** reads photos and videos directly from `MediaStore` (`GalleryState` in `Media.kt`) with no database. Optional metadata columns (`SPECIAL_FORMAT` API 37+, `HAS_GAIN_MAP` API 37.1/U Ext 23+, `COLOR_TRANSFER` and `XMP` API 30+) are version-gated and queried with a progressive fallback if a provider rejects one; Apple Live Photos are paired by same-folder/same-basename still + `.MOV`.
+- **Viewer transitions:** `ViewerTransitionState` in `ViewerTransition.kt` holds translation, scale, clip progress, drag progress, thumbnail bounds and release velocity. Open/close use a container transform that morphs a clip rectangle between the grid tile and the image bounds with a single image layer changing smoothly from center-crop to fit. The overlay stays up until the pager has painted its image/poster (mounted near the end of open), and grid tiles remain composed while hidden with alpha so returning to the holder never shows a blank frame. Closing waits for the overlay bitmap from the shared cache before animating.
 - **Viewer paging:** `HorizontalPager` with adjacent-page composition; the filmstrip is a `LazyRow` that stays synced to the current page and clamps indices when the list shrinks.
 - **Photo delete animation:** grid removal is immediate with frozen `DeletingPhoto` ghost tiles that shrink/fade while `animateItem` springs remaining tiles into place.
-- **Animations:** shared spring `dampingRatio = 0.82f`, `stiffness = 300f` via `appSpringSpec` / `appSpringDp`; all motion respects `LocalAnimationsEnabled` ("Remove animations").
+- **Animations:** shared spring `dampingRatio = 0.82f`, `stiffness = 300f` via `appSpringSpec` / `appSpringDp`; all motion respects `LocalAnimationsEnabled` ("Remove animations"). The album Custom layout sheet animates open and slides down to close; the New album dialog uses the same fade/scrim/spring-scale close animation as the delete confirmation popup.
 - **Glass and blur:** liquid glass is limited to the bottom nav bar, round top buttons and small popup menus. The progressive blur header uses AGSL on Android 13+ with a 16-layer fallback. Viewer transitions skip the underlying glass blur to avoid flicker.
 - **Themes:** dark-only palette; settings and hidden-item lists are stored in `SharedPreferences`.
 - **Hidden items:** app-level filtering only; files are not encrypted or removed from other apps.
@@ -107,12 +107,13 @@ All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icon
 - "Edited-file saving behaviour" is stored as a preference; the external editor app still controls how it saves.
 - Erasing personal information strips GPS tags from shared JPEG files. Compatibility mode re-encodes shared images as JPEG. Shared videos are sent unchanged.
 - With "Remove animations" on, transitions, springs and menu scale/fade are skipped.
-- Media type detection (Motion Photo, GIF, Panorama, Screen recordings, Dolby Vision/HDR) uses MediaStore fields, MIME types and file or folder names, and may miss unusual files.
+- Media type detection uses MediaStore fields (special format, gain map, HDR color transfer), XMP packets, MIME types and file/folder name fallbacks; files with no metadata or unusual recorder names may be missed, and some columns are only available on newer Android releases.
 
 ## Release history
 
 ### 2026-12-16
 
+- `818a3ee` — Dedicated Media Type sub-pages backed by platform metadata/XMP classification (Live & motion photos, GIFs, Panoramas, Screen recordings, HDR photos & videos); intrinsic-height pinned album grid so last-row counts never clip; seamless viewer open/close handoff without blank frames; Custom layout sheet slides down on close; New album dialog animated like delete confirmation.
 - `05d9f3e` — Open Google Photos Backup correctly on Android 11+ (`<queries>` package visibility), with Play Store fallback if Google Photos is not installed.
 - `648b3e9` — Smooth closing/open transition for cropped non-square thumbnails using a single cover-mapped image layer; instant filmstrip jumps for videos/distant items; cached thumbnail poster behind videos while preparing; About page launcher icon note, "made with love 💗" and shortened legal pages.
 - `93b5ca6` — Scrollable `LazyRow` filmstrip (tap to switch, drag to scroll); crash fix for stale pager indices after list shrink; pause cancels in-flight MediaStore refresh while viewer is open.
