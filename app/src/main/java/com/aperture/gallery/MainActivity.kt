@@ -12,9 +12,6 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color as AndroidColor
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.pdf.PdfDocument
@@ -37,29 +34,43 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,17 +80,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.view.WindowCompat
 import coil3.ImageLoader
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.CoroutineScope
@@ -94,12 +110,12 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 private const val PHOTOS_PACKAGE = "com.google.android.apps.photos"
 private const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
+private const val REQUEST_MANAGE_MEDIA_ACTION = "android.provider.action.REQUEST_MANAGE_MEDIA"
 
 class MainActivity : ComponentActivity() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -111,10 +127,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        window.setBackgroundDrawable(ColorDrawable(AndroidColor.BLACK))
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
 
         galleryState = GalleryState(applicationContext, appScope)
 
@@ -175,27 +191,11 @@ private fun ApertureApp(
 ) {
     val context = LocalContext.current
     val animations = remember(permissionTick) { systemAnimationsEnabled(context) }
-    val systemDark = isSystemInDarkTheme()
-    val dark = when (state.displayMode) {
-        DisplayMode.DARK -> true
-        DisplayMode.LIGHT -> false
-        DisplayMode.SYSTEM -> systemDark
-    }
-    val palette = if (dark) DarkPalette else LightPalette
-    val view = LocalView.current
-    SideEffect {
-        val window = (view.context as? Activity)?.window
-        if (window != null) {
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !dark
-            controller.isAppearanceLightNavigationBars = !dark
-        }
-    }
     CompositionLocalProvider(
-        LocalPalette provides palette,
+        LocalPalette provides DarkPalette,
         LocalAnimationsEnabled provides animations
     ) {
-        ApertureTheme(palette) {
+        ApertureTheme(DarkPalette) {
             AppContent(
                 state = state,
                 imageLoader = imageLoader,
@@ -206,6 +206,21 @@ private fun ApertureApp(
         }
     }
 }
+
+private sealed interface OverlayPage {
+    data object None : OverlayPage
+    data object Settings : OverlayPage
+    data object MoreAlbums : OverlayPage
+    data object Cleanup : OverlayPage
+    data object Trash : OverlayPage
+}
+
+private data class AlbumPageState(
+    val key: String,
+    val origin: ComposeRect?
+)
+
+private enum class PhotosMenu { LAYOUT, FILTER }
 
 @Composable
 private fun AppContent(
@@ -218,6 +233,7 @@ private fun AppContent(
     val context = LocalContext.current
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
+    val navBottom = navBottomPadding()
     val hasPermission = remember(permissionTick) { hasMediaPermission(context) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -251,41 +267,31 @@ private fun AppContent(
     }
 
     var tab by remember { mutableStateOf(MainTab.PHOTOS) }
-    var settingsOpen by remember { mutableStateOf(false) }
-    var activeAlbumKey by remember { mutableStateOf<String?>(null) }
+    var overlay by remember { mutableStateOf<OverlayPage>(OverlayPage.None) }
+    var albumPage by remember { mutableStateOf<AlbumPageState?>(null) }
+    var pickerAlbum by remember { mutableStateOf<String?>(null) }
+    var customizeOpen by remember { mutableStateOf(false) }
+    var newAlbumOpen by remember { mutableStateOf(false) }
+    var moveDialogOpen by remember { mutableStateOf(false) }
+    var pendingDeleteConfirm by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var photosMenu by remember { mutableStateOf<PhotosMenu?>(null) }
     var viewerIds by remember { mutableStateOf<List<Long>?>(null) }
     var viewerStartId by remember { mutableStateOf(-1L) }
     var viewerOrigin by remember { mutableStateOf<ComposeRect?>(null) }
+    var viewerScrollId by remember { mutableStateOf<Long?>(null) }
+    var viewerScrollNonce by remember { mutableIntStateOf(0) }
+    val tileBounds = remember { HashMap<Long, ComposeRect>() }
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    LaunchedEffect(state.showPrivateAlbum, activeAlbumKey) {
-        if (activeAlbumKey == ALBUM_PRIVATE && !state.showPrivateAlbum) {
-            activeAlbumKey = null
-        }
-    }
-
-    val basePhotoItems = remember(state.items, state.hiddenIds, state.showPrivateAlbum, activeAlbumKey) {
-        val albumKey = activeAlbumKey
-        if (albumKey == null) {
-            state.items.filter { it.id !in state.hiddenIds }
-        } else {
-            resolveAlbumItems(state.items, albumKey, state.hiddenIds, state.showPrivateAlbum)
-        }
-    }
-    val albumNames = remember(state.items, state.hiddenIds, state.showPrivateAlbum) {
-        customAlbumNames(state.items, state.hiddenIds, state.showPrivateAlbum)
-    }
-    val viewerItems = remember(viewerIds, state.items) {
-        val ids = viewerIds ?: return@remember emptyList()
-        val byId = state.items.associateBy { it.id }
-        ids.mapNotNull { byId[it] }
-    }
+    // ---- write / trash plumbing ----
 
     var pendingWrite by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var pendingStorageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingTrash by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+
     val writePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -334,14 +340,112 @@ private fun AppContent(
         }
     }
 
-    val folderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            toast("Album folder added")
+    val deleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
             scope.launch {
-                delay(500)
+                delay(120)
                 state.refresh()
+            }
+        }
+    }
+
+    fun hasManageMedia(): Boolean =
+        Build.VERSION.SDK_INT >= 32 &&
+            ContextCompat.checkSelfPermission(context, "android.permission.MANAGE_MEDIA") ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun directTrash(targets: List<MediaItem>): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        return targets.all { item ->
+            runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_TRASHED, 1)
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    put(MediaStore.MediaColumns.DATE_EXPIRES, nowSec + 30L * 24L * 3600L)
+                }
+                context.contentResolver.update(item.uri, values, null, null) > 0
+            }.getOrDefault(false)
+        }
+    }
+
+    fun systemTrash(targets: List<MediaItem>) {
+        val uris = targets.map { it.uri }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val sender = runCatching {
+                MediaStore.createTrashRequest(context.contentResolver, uris, true).intentSender
+            }.getOrNull()
+            if (sender != null) {
+                runCatching {
+                    trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }.onFailure { toast("Could not delete these items") }
+            } else {
+                toast("Could not delete these items")
+            }
+        } else {
+            withStorageWrite {
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        uris.forEach { uri ->
+                            runCatching { context.contentResolver.delete(uri, null, null) }
+                        }
+                    }
+                    state.clearSelection()
+                    state.refresh()
+                }
+            }
+        }
+    }
+
+    fun trash(targets: List<MediaItem>) {
+        if (targets.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= 32) {
+            if (hasManageMedia()) {
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { directTrash(targets) }
+                    if (ok) {
+                        state.clearSelection()
+                        delay(120)
+                        state.refresh()
+                    } else {
+                        systemTrash(targets)
+                    }
+                }
+                return
+            }
+            if (!state.manageMediaAsked) {
+                state.markManageMediaAsked()
+                pendingTrash = targets
+                val intent = Intent(
+                    REQUEST_MANAGE_MEDIA_ACTION,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val opened = runCatching { context.startActivity(intent) }.isSuccess
+                if (!opened) {
+                    pendingTrash = emptyList()
+                    systemTrash(targets)
+                }
+                return
+            }
+        }
+        systemTrash(targets)
+    }
+
+    LaunchedEffect(permissionTick) {
+        if (pendingTrash.isNotEmpty()) {
+            val targets = pendingTrash
+            pendingTrash = emptyList()
+            if (hasManageMedia()) {
+                val ok = withContext(Dispatchers.IO) { directTrash(targets) }
+                if (ok) {
+                    state.clearSelection()
+                    state.refresh()
+                } else {
+                    systemTrash(targets)
+                }
+            } else {
+                systemTrash(targets)
             }
         }
     }
@@ -379,31 +483,114 @@ private fun AppContent(
         }
     }
 
-    fun trash(targets: List<MediaItem>) {
+    fun moveToAlbum(
+        targets: List<MediaItem>,
+        rawAlbum: String,
+        forcePictures: Boolean = false,
+        onDone: (() -> Unit)? = null
+    ) {
+        val album = cleanAlbumName(rawAlbum)
+        if (album.isEmpty()) {
+            toast("Enter an album name")
+            return
+        }
         if (targets.isEmpty()) return
-        val uris = targets.map { it.uri }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val sender = runCatching {
-                MediaStore.createTrashRequest(context.contentResolver, uris, true).intentSender
-            }.getOrNull()
-            if (sender != null) {
-                runCatching {
-                    trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                }.onFailure { toast("Could not delete these items") }
-            } else {
-                toast("Could not delete these items")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            toast("Moving to albums needs Android 10 or newer")
+            return
+        }
+        fun valuesFor(item: MediaItem): ContentValues {
+            val dirBase = if (item.isVideo && !forcePictures) Environment.DIRECTORY_MOVIES
+            else Environment.DIRECTORY_PICTURES
+            val directory = dirBase + "/" + album + "/"
+            return ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, directory)
             }
-        } else {
-            withStorageWrite {
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        uris.forEach { uri ->
-                            runCatching { context.contentResolver.delete(uri, null, null) }
+        }
+        scope.launch {
+            val failed = withContext(Dispatchers.IO) {
+                targets.filter { item ->
+                    runCatching {
+                        context.contentResolver.update(item.uri, valuesFor(item), null, null) > 0
+                    }.getOrDefault(false).not()
+                }
+            }
+            if (failed.isEmpty()) {
+                state.removeEmptyAlbum(album)
+                state.clearSelection()
+                state.refresh()
+                toast("Moved to $album")
+                onDone?.invoke()
+                return@launch
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sender = runCatching {
+                    MediaStore.createWriteRequest(context.contentResolver, failed.map { it.uri }).intentSender
+                }.getOrNull()
+                if (sender != null) {
+                    pendingWrite = {
+                        failed.all { item ->
+                            runCatching {
+                                context.contentResolver.update(item.uri, valuesFor(item), null, null) > 0
+                            }.getOrDefault(false)
                         }
                     }
-                    state.clearSelection()
-                    state.refresh()
+                    runCatching {
+                        writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                    }.onFailure { toast("Could not move these items") }
+                } else {
+                    toast("Could not move these items")
                 }
+            } else {
+                toast("Could not move these items")
+            }
+        }
+    }
+
+    fun copyToAlbum(item: MediaItem, rawAlbum: String) {
+        val album = cleanAlbumName(rawAlbum)
+        if (album.isEmpty()) {
+            toast("Enter an album name")
+            return
+        }
+        withStorageWrite {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    copyItemToAlbum(context, item, album)
+                }
+                if (ok) {
+                    state.refresh()
+                    toast("Copied to $album")
+                } else {
+                    toast("Could not copy this item")
+                }
+            }
+        }
+    }
+
+    fun permanentDelete(item: MediaItem) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }.getOrDefault(false)
+            }
+            if (ok) {
+                delay(120)
+                state.refresh()
+                toast("Deleted")
+                return@launch
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sender = runCatching {
+                    MediaStore.createDeleteRequest(context.contentResolver, listOf(item.uri)).intentSender
+                }.getOrNull()
+                if (sender != null) {
+                    runCatching { deleteLauncher.launch(IntentSenderRequest.Builder(sender).build()) }
+                        .onFailure { toast("Could not delete this item") }
+                } else {
+                    toast("Could not delete this item")
+                }
+            } else {
+                toast("Could not delete this item")
             }
         }
     }
@@ -440,48 +627,6 @@ private fun AppContent(
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             runCatching { context.startActivity(Intent.createChooser(intent, "Share via")) }
                 .onFailure { toast("No app can share this item") }
-        }
-    }
-
-    fun copyToAlbum(item: MediaItem, rawAlbum: String) {
-        val album = cleanAlbumName(rawAlbum)
-        if (album.isEmpty()) {
-            toast("Enter an album name")
-            return
-        }
-        withStorageWrite {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    copyItemToAlbum(context, item, album)
-                }
-                if (ok) {
-                    state.refresh()
-                    toast("Copied to $album")
-                } else {
-                    toast("Could not copy this item")
-                }
-            }
-        }
-    }
-
-    fun saveCollage(uris: List<Uri>, cols: Int) {
-        withStorageWrite {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    val bitmap = renderCollage(context, uris, cols, 1080) ?: return@withContext false
-                    val saved = saveBitmapToGallery(
-                        context, bitmap, "Collage_${fileStamp()}.png", "image/png"
-                    )
-                    bitmap.recycle()
-                    saved
-                }
-                if (ok) {
-                    state.refresh()
-                    toast("Collage saved to Pictures/Aperture")
-                } else {
-                    toast("Could not save the collage")
-                }
-            }
         }
     }
 
@@ -530,25 +675,29 @@ private fun AppContent(
         }
     }
 
-    fun setWallpaper(item: MediaItem) {
+    fun setWallpaper(item: MediaItem, flags: Int) {
+        if (item.isVideo) {
+            val intent = Intent(Intent.ACTION_ATTACH_DATA)
+                .setDataAndType(item.uri, "video/*")
+                .putExtra("mimeType", "video/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val resolved = runCatching { intent.resolveActivity(context.packageManager) }.getOrNull()
+            if (resolved == null) {
+                toast("This device doesn't support video wallpapers")
+            } else {
+                runCatching { context.startActivity(Intent.createChooser(intent, "Set as wallpaper")) }
+                    .onFailure { toast("This device doesn't support video wallpapers") }
+            }
+            return
+        }
+        val applyFlags = if (flags == 0) WallpaperManager.FLAG_SYSTEM else flags
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     val manager = WallpaperManager.getInstance(context)
-                    val flags = WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                    if (item.isVideo) {
-                        val retriever = MediaMetadataRetriever()
-                        retriever.setDataSource(context, item.uri)
-                        val frame = retriever.getFrameAtTime() ?: return@runCatching false
-                        retriever.release()
-                        val result = manager.setBitmap(frame, null, true, flags)
-                        frame.recycle()
-                        result != 0
-                    } else {
-                        val input = context.contentResolver.openInputStream(item.uri)
-                            ?: return@runCatching false
-                        input.use { manager.setStream(it, null, true, flags) != 0 }
-                    }
+                    context.contentResolver.openInputStream(item.uri)?.use { input ->
+                        manager.setStream(input, null, true, applyFlags) != 0
+                    } ?: false
                 }.getOrDefault(false)
             }
             toast(if (ok) "Wallpaper set" else "Could not set wallpaper")
@@ -578,7 +727,7 @@ private fun AppContent(
 
     fun openLens(item: MediaItem) {
         val send = Intent(Intent.ACTION_SEND)
-            .setType(item.mime)
+            .setType("image/*")
             .putExtra(Intent.EXTRA_STREAM, item.uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .setPackage(GOOGLE_APP_PACKAGE)
@@ -589,178 +738,404 @@ private fun AppContent(
     }
 
     fun selectTab(next: MainTab) {
+        if (next == tab) return
         state.clearSelection()
         state.closeSearch()
         state.quickType = null
-        activeAlbumKey = null
+        photosMenu = null
+        overlay = OverlayPage.None
+        albumPage = null
+        pickerAlbum = null
         tab = next
     }
 
     fun openSettings() {
         state.clearSelection()
         state.closeSearch()
-        settingsOpen = true
+        photosMenu = null
+        overlay = OverlayPage.Settings
     }
 
-    if (settingsOpen) {
-        SettingsScreen(
-            state = state,
-            onBack = { settingsOpen = false },
-            onOpenGooglePhotos = {
-                val intent = context.packageManager.getLaunchIntentForPackage(PHOTOS_PACKAGE)
-                if (intent != null) {
-                    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        .onFailure { toast("Could not open Google Photos") }
-                } else {
-                    toast("Google Photos is not installed")
-                }
-            },
-            onOpenPermissions = {
-                val intent = Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", context.packageName, null)
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(intent) }
+    val hiddenIds = state.hiddenIds
+    val showPrivate = state.showPrivateAlbum
+    val rootItems = remember(state.items, hiddenIds, showPrivate) {
+        state.items.filter { it.id !in hiddenIds }
+    }
+    val albumNamesForChooser = remember(state.items, hiddenIds, showPrivate, state.emptyAlbums) {
+        (customAlbumNames(state.items, hiddenIds, showPrivate) + state.emptyAlbums)
+            .distinct()
+            .sortedBy { it.lowercase(Locale.ROOT) }
+    }
+    val viewerItems = remember(viewerIds, state.items) {
+        val ids = viewerIds ?: return@remember emptyList()
+        val byId = state.items.associateBy { it.id }
+        ids.mapNotNull { byId[it] }
+    }
+    val selectedItems = remember(state.items, state.selectedIds) {
+        val ids = state.selectedIds
+        state.items.filter { it.id in ids }
+    }
+
+    val overlayBlocking = overlay != OverlayPage.None || albumPage != null || pickerAlbum != null
+    val showBottomBar = !overlayBlocking && !state.selecting
+    val showSelectionBar = !overlayBlocking && state.selecting
+
+    // System back for pages without their own handler (Settings handles itself).
+    val dialogOpen = customizeOpen || newAlbumOpen || moveDialogOpen || pendingDeleteConfirm.isNotEmpty()
+    val simpleOverlay = overlay == OverlayPage.MoreAlbums || overlay == OverlayPage.Cleanup || overlay == OverlayPage.Trash
+    BackHandler(enabled = dialogOpen || pickerAlbum != null || albumPage != null || simpleOverlay) {
+        when {
+            customizeOpen -> customizeOpen = false
+            newAlbumOpen -> newAlbumOpen = false
+            moveDialogOpen -> moveDialogOpen = false
+            pendingDeleteConfirm.isNotEmpty() -> pendingDeleteConfirm = emptyList()
+            pickerAlbum != null -> {
+                pickerAlbum = null
+                state.clearSelection()
             }
-        )
-        return
+            albumPage != null -> albumPage = null
+            simpleOverlay -> overlay = OverlayPage.None
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
-        Crossfade(
-            targetState = tab,
-            animationSpec = if (animations) tween(200) else snap(),
-            label = "tab-content"
-        ) { currentTab ->
-            when (currentTab) {
-                MainTab.PHOTOS -> PhotosScreen(
-                    state = state,
-                    imageLoader = imageLoader,
-                    baseItems = basePhotoItems,
-                    title = albumTitle(activeAlbumKey),
-                    activeAlbumKey = activeAlbumKey,
-                    viewerOpen = viewerIds != null,
-                    onBackFromAlbum = {
-                        activeAlbumKey = null
-                        tab = MainTab.ALBUMS
-                    },
-                    onOpenViewer = { list, index, origin ->
-                        val item = list.getOrNull(index) ?: return@PhotosScreen
-                        viewerIds = list.map { it.id }
-                        viewerStartId = item.id
-                        viewerOrigin = origin
-                    },
-                    onOpenSettings = { openSettings() },
-                    onSelectTab = { selectTab(it) },
-                    onShareSelected = { shareItems(it) },
-                    onTrashSelected = { trash(it) }
-                )
+        val backdrop = rememberLayerBackdrop {
+            drawRect(Color.Black)
+            drawContent()
+        }
 
-                MainTab.ALBUMS -> AlbumsScreen(
-                    state = state,
-                    imageLoader = imageLoader,
-                    onOpenAlbum = { album ->
-                        state.clearSelection()
-                        state.closeSearch()
-                        state.filter = MediaFilter.ALL
-                        state.quickType = null
-                        activeAlbumKey = album.key
-                        tab = MainTab.PHOTOS
-                    },
-                    onOpenPrivate = {
-                        state.clearSelection()
-                        state.closeSearch()
-                        state.filter = MediaFilter.ALL
-                        state.quickType = null
-                        activeAlbumKey = ALBUM_PRIVATE
-                        tab = MainTab.PHOTOS
-                    },
-                    onOpenQuickType = { type ->
-                        state.clearSelection()
-                        state.closeSearch()
-                        state.filter = MediaFilter.ALL
-                        state.quickType = type
-                        activeAlbumKey = null
-                        tab = MainTab.PHOTOS
-                    },
-                    onRestoreTrashed = { item ->
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            performWrite(
-                                uri = item.uri,
-                                values = ContentValues().apply {
-                                    put(MediaStore.MediaColumns.IS_TRASHED, 0)
-                                },
-                                successMessage = "Restored"
-                            )
-                        } else {
-                            toast("Restore needs Android 11 or newer")
-                        }
-                    },
-                    onTrashItems = { trash(it) },
-                    onOpenSettings = { openSettings() },
-                    onNewAlbum = {
-                        runCatching { folderLauncher.launch(null) }
-                            .onFailure { toast("No file manager found") }
-                    },
-                    onOpenCreate = {
-                        state.clearSelection()
-                        state.closeSearch()
-                        activeAlbumKey = null
-                        tab = MainTab.CREATE
-                    },
-                    onSelectTab = { selectTab(it) }
-                )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+        ) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                    if (animations) {
+                        (slideInHorizontally(spring<IntOffset>(0.82f, 300f)) { it * dir } + fadeIn(tween(160))) togetherWith
+                            (slideOutHorizontally(spring<IntOffset>(0.82f, 300f)) { -it * dir } + fadeOut(tween(120)))
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                label = "tab-content"
+            ) { currentTab ->
+                when (currentTab) {
+                    MainTab.PHOTOS -> PhotosScreen(
+                        state = state,
+                        imageLoader = imageLoader,
+                        baseItems = rootItems,
+                        title = "Photos",
+                        viewerOpen = viewerIds != null,
+                        tileBounds = tileBounds,
+                        scrollToId = viewerScrollId,
+                        scrollNonce = viewerScrollNonce,
+                        onOpenViewer = { list, index, origin ->
+                            val item = list.getOrNull(index) ?: return@PhotosScreen
+                            viewerIds = list.map { it.id }
+                            viewerStartId = item.id
+                            viewerOrigin = origin
+                        },
+                        onOpenSettings = { openSettings() }
+                    )
 
-                MainTab.CREATE -> CreateScreen(
-                    state = state,
-                    imageLoader = imageLoader,
-                    onOpenSettings = { openSettings() },
-                    onSelectTab = { selectTab(it) },
-                    onLaunchVideoEditor = { item ->
-                        val intent = Intent(Intent.ACTION_EDIT)
-                            .setDataAndType(item.uri, if (item.mime.startsWith("video/")) item.mime else "video/*")
-                            .addFlags(
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                            )
-                        runCatching { context.startActivity(Intent.createChooser(intent, "Trim video")) }
-                            .onFailure { toast("No video editor app found") }
-                    },
-                    onSaveCollage = { uris, cols -> saveCollage(uris, cols) }
-                )
+                    MainTab.ALBUMS -> AlbumsScreen(
+                        state = state,
+                        imageLoader = imageLoader,
+                        onOpenAlbum = { album, origin ->
+                            state.clearSelection()
+                            state.closeSearch()
+                            state.filter = MediaFilter.ALL
+                            state.quickType = null
+                            albumPage = AlbumPageState(album.key, origin)
+                        },
+                        onOpenMoreAlbums = { overlay = OverlayPage.MoreAlbums },
+                        onOpenCleanup = { overlay = OverlayPage.Cleanup },
+                        onOpenTrash = { overlay = OverlayPage.Trash },
+                        onOpenPrivate = {
+                            state.clearSelection()
+                            state.closeSearch()
+                            state.filter = MediaFilter.ALL
+                            state.quickType = null
+                            albumPage = AlbumPageState(ALBUM_PRIVATE, null)
+                        },
+                        onOpenQuickType = { type ->
+                            state.clearSelection()
+                            state.closeSearch()
+                            state.filter = MediaFilter.ALL
+                            state.quickType = type
+                            tab = MainTab.PHOTOS
+                        },
+                        onOpenSettings = { openSettings() }
+                    )
+
+                    MainTab.CREATE -> CreateScreen(
+                        onOpenSettings = { openSettings() }
+                    )
+                }
             }
         }
 
+        // Bottom popups for the Photos tab
+        when (photosMenu) {
+            PhotosMenu.LAYOUT -> {
+                if (showBottomBar && tab == MainTab.PHOTOS) {
+                    GlassMenu(
+                        backdrop = backdrop,
+                        entries = listOf(
+                            MenuEntry(label = "Select", onClick = { state.startSelecting() }),
+                            MenuEntry(label = "View", header = true),
+                            MenuEntry(
+                                label = "Immersive",
+                                checked = state.immersive,
+                                onClick = { state.updateImmersive(true) }
+                            ),
+                            MenuEntry(
+                                label = "By date",
+                                checked = !state.immersive,
+                                onClick = { state.updateImmersive(false) }
+                            )
+                        ),
+                        onDismiss = { photosMenu = null },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = navBottom + 78.dp),
+                        width = 200.dp,
+                        origin = TransformOrigin(0f, 1f)
+                    )
+                }
+            }
+
+            PhotosMenu.FILTER -> {
+                if (showBottomBar && tab == MainTab.PHOTOS) {
+                    GlassMenu(
+                        backdrop = backdrop,
+                        entries = MediaFilter.entries.map { filter ->
+                            MenuEntry(
+                                label = filter.label,
+                                checked = state.filter == filter,
+                                onClick = {
+                                    state.filter = filter
+                                    state.quickType = null
+                                    state.clearSelection()
+                                }
+                            )
+                        },
+                        onDismiss = { photosMenu = null },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = navBottom + 78.dp),
+                        width = 210.dp,
+                        origin = TransformOrigin(1f, 1f)
+                    )
+                }
+            }
+
+            null -> Unit
+        }
+
+        // Bottom nav bar: slides down when selection mode starts.
+        AnimatedVisibility(
+            visible = showBottomBar,
+            enter = if (animations) slideInVertically(spring<IntOffset>(0.82f, 300f)) { it } + fadeIn(tween(120)) else fadeIn(snap()),
+            exit = if (animations) slideOutVertically(spring<IntOffset>(0.82f, 300f)) { it } + fadeOut(tween(120)) else fadeOut(snap()),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            AppBottomBar(
+                backdrop = backdrop,
+                selected = tab,
+                onSelect = { selectTab(it) },
+                left = when (tab) {
+                    MainTab.PHOTOS -> NavSideButton(Icons.layout, "Layout and sort") {
+                        photosMenu = if (photosMenu == PhotosMenu.LAYOUT) null else PhotosMenu.LAYOUT
+                    }
+                    MainTab.ALBUMS -> NavSideButton(Icons.sliders, "Customize") {
+                        customizeOpen = true
+                    }
+                    MainTab.CREATE -> null
+                },
+                right = when (tab) {
+                    MainTab.PHOTOS -> NavSideButton(Icons.filter, "Filter") {
+                        photosMenu = if (photosMenu == PhotosMenu.FILTER) null else PhotosMenu.FILTER
+                    }
+                    MainTab.ALBUMS -> NavSideButton(Icons.plus, "New album") {
+                        newAlbumOpen = true
+                    }
+                    MainTab.CREATE -> null
+                }
+            )
+        }
+
+        // Selection bar: slides up while the nav bar slides down. Icons only.
+        AnimatedVisibility(
+            visible = showSelectionBar,
+            enter = if (animations) slideInVertically(spring<IntOffset>(0.82f, 300f)) { it } + fadeIn(tween(120)) else fadeIn(snap()),
+            exit = if (animations) slideOutVertically(spring<IntOffset>(0.82f, 300f)) { it } + fadeOut(tween(120)) else fadeOut(snap()),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            SelectionBar(
+                enabled = selectedItems.isNotEmpty(),
+                onShare = { shareItems(selectedItems) },
+                onDelete = { pendingDeleteConfirm = selectedItems },
+                onMove = { moveDialogOpen = true }
+            )
+        }
+
+        // Album page (shared element expand/shrink)
+        val page = albumPage
+        if (page != null) {
+            AlbumPageHost(
+                state = state,
+                imageLoader = imageLoader,
+                page = page,
+                tileBounds = tileBounds,
+                viewerOpen = viewerIds != null,
+                scrollToId = viewerScrollId,
+                scrollNonce = viewerScrollNonce,
+                onClose = {
+                    albumPage = null
+                    tab = MainTab.ALBUMS
+                },
+                onAddItems = { name ->
+                    state.selectedIds = emptySet()
+                    pickerAlbum = name
+                },
+                onOpenViewer = { list, index, origin ->
+                    val item = list.getOrNull(index) ?: return@AlbumPageHost
+                    viewerIds = list.map { it.id }
+                    viewerStartId = item.id
+                    viewerOrigin = origin
+                },
+                onOpenSettings = { openSettings() }
+            )
+        }
+
+        // Picker mode: pick photos to add to an empty album.
+        val pickingFor = pickerAlbum
+        if (pickingFor != null) {
+            PhotosScreen(
+                state = state,
+                imageLoader = imageLoader,
+                baseItems = state.items.filter { it.id !in hiddenIds },
+                title = pickingFor,
+                viewerOpen = false,
+                tileBounds = tileBounds,
+                pickerMode = true,
+                pickerCount = state.selectedIds.size,
+                onBack = {
+                    pickerAlbum = null
+                    state.selectedIds = emptySet()
+                },
+                onConfirmPick = {
+                    val chosen = state.items.filter { it.id in state.selectedIds }
+                    val albumName = pickingFor
+                    pickerAlbum = null
+                    albumPage = AlbumPageState(BUCKET_PREFIX + albumName, null)
+                    moveToAlbum(chosen, albumName, forcePictures = true)
+                },
+                onOpenViewer = { _, _, _ -> },
+                onOpenSettings = {}
+            )
+        }
+
+        // Overlay pages
+        when (overlay) {
+            OverlayPage.Settings -> SettingsScreen(
+                state = state,
+                onBack = {
+                    overlay = OverlayPage.None
+                    albumPage = null
+                    tab = MainTab.PHOTOS
+                },
+                onOpenGooglePhotos = {
+                    val intent = context.packageManager.getLaunchIntentForPackage(PHOTOS_PACKAGE)
+                    if (intent != null) {
+                        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { toast("Could not open Google Photos") }
+                    } else {
+                        toast("Google Photos is not installed")
+                    }
+                },
+                onOpenPermissions = {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(intent) }
+                },
+                onOpenUrl = { url ->
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    runCatching { context.startActivity(intent) }
+                        .onFailure { toast("No browser found") }
+                }
+            )
+
+            OverlayPage.MoreAlbums -> MoreAlbumsScreen(
+                state = state,
+                imageLoader = imageLoader,
+                onBack = { overlay = OverlayPage.None },
+                onOpenAlbum = { album, origin ->
+                    state.clearSelection()
+                    state.closeSearch()
+                    state.filter = MediaFilter.ALL
+                    state.quickType = null
+                    overlay = OverlayPage.None
+                    albumPage = AlbumPageState(album.key, origin)
+                }
+            )
+
+            OverlayPage.Cleanup -> CleanupScreen(
+                state = state,
+                imageLoader = imageLoader,
+                onBack = { overlay = OverlayPage.None },
+                onDelete = { items -> pendingDeleteConfirm = items }
+            )
+
+            OverlayPage.Trash -> TrashScreen(
+                state = state,
+                imageLoader = imageLoader,
+                onBack = { overlay = OverlayPage.None },
+                onRestore = { item ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        performWrite(
+                            uri = item.uri,
+                            values = ContentValues().apply {
+                                put(MediaStore.MediaColumns.IS_TRASHED, 0)
+                            },
+                            successMessage = "Restored"
+                        )
+                    } else {
+                        toast("Restore needs Android 11 or newer")
+                    }
+                },
+                onDeletePermanently = { item -> permanentDelete(item) }
+            )
+
+            OverlayPage.None -> Unit
+        }
+
+        // Viewer sits on top of everything.
         if (viewerIds != null) {
             ViewerScreen(
                 items = viewerItems,
                 startId = viewerStartId,
                 origin = viewerOrigin,
+                originFor = { id -> tileBounds[id] },
                 state = state,
                 imageLoader = imageLoader,
-                albumNames = albumNames,
+                albumNames = albumNamesForChooser,
+                onBeforeClose = { id ->
+                    viewerScrollId = id
+                    viewerScrollNonce++
+                },
                 onClose = {
                     viewerIds = null
                     viewerOrigin = null
                 },
                 onMoveToAlbum = { item, rawAlbum ->
-                    val album = cleanAlbumName(rawAlbum)
-                    if (album.isEmpty()) {
-                        toast("Enter an album name")
-                    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        toast("Moving to albums needs Android 10 or newer")
-                    } else {
-                        val directory =
-                            (if (item.isVideo) Environment.DIRECTORY_MOVIES
-                            else Environment.DIRECTORY_PICTURES) + "/" + album + "/"
-                        performWrite(
-                            uri = item.uri,
-                            values = ContentValues().apply {
-                                put(MediaStore.MediaColumns.RELATIVE_PATH, directory)
-                            },
-                            successMessage = "Moved to $album"
-                        )
-                    }
+                    moveToAlbum(listOf(item), rawAlbum)
                 },
                 onCopyToAlbum = { item, rawAlbum -> copyToAlbum(item, rawAlbum) },
                 onRename = { item, rawName ->
@@ -775,15 +1150,6 @@ private fun AppContent(
                         )
                     }
                 },
-                onSetAs = { item ->
-                    val intent = Intent(Intent.ACTION_ATTACH_DATA)
-                        .setDataAndType(item.uri, item.mime)
-                        .putExtra("mimeType", item.mime)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    runCatching {
-                        context.startActivity(Intent.createChooser(intent, "Set as"))
-                    }.onFailure { toast("No app can set this item") }
-                },
                 onSetContactAvatar = { item ->
                     val intent = Intent(Intent.ACTION_ATTACH_DATA)
                         .setDataAndType(item.uri, item.mime)
@@ -795,7 +1161,7 @@ private fun AppContent(
                     }.onFailure { toast("No app can set this as a contact avatar") }
                 },
                 onConvertPdf = { item -> convertPdf(item) },
-                onSetWallpaper = { item -> setWallpaper(item) },
+                onSetWallpaper = { item, flags -> setWallpaper(item, flags) },
                 onConvertCompatible = { item -> convertCompatible(item) },
                 onCaptureFrame = { item, positionMs -> captureFrame(item, positionMs) },
                 onLens = { item -> openLens(item) },
@@ -812,9 +1178,269 @@ private fun AppContent(
                     }.onFailure { toast("No editor app found") }
                 },
                 onShare = { shareItems(listOf(it)) },
-                onTrash = { trash(it) }
+                onTrash = { trash(it) },
+                onOpenAlbum = { bucket ->
+                    viewerIds = null
+                    viewerOrigin = null
+                    albumPage = AlbumPageState(BUCKET_PREFIX + bucket, null)
+                    tab = MainTab.ALBUMS
+                }
             )
         }
+
+        // Dialogs and sheets on top
+        if (customizeOpen) {
+            AlbumsCustomSheet(state = state, onDismiss = { customizeOpen = false })
+        }
+
+        if (newAlbumOpen) {
+            NewAlbumDialog(
+                state = state,
+                onDismiss = { newAlbumOpen = false },
+                onCreated = { name ->
+                    newAlbumOpen = false
+                    albumPage = AlbumPageState(BUCKET_PREFIX + name, null)
+                }
+            )
+        }
+
+        if (moveDialogOpen) {
+            AlbumChooserDialog(
+                title = "Move to album",
+                albums = albumNamesForChooser,
+                confirmLabel = "Move",
+                onChoose = { album ->
+                    moveDialogOpen = false
+                    moveToAlbum(selectedItems, album)
+                },
+                onDismiss = { moveDialogOpen = false }
+            )
+        }
+
+        if (pendingDeleteConfirm.isNotEmpty()) {
+            val targets = pendingDeleteConfirm
+            ConfirmDeleteDialog(
+                title = if (targets.size == 1) "Delete this item?" else "Delete ${targets.size} items?",
+                onConfirm = {
+                    pendingDeleteConfirm = emptyList()
+                    trash(targets)
+                },
+                onDismiss = { pendingDeleteConfirm = emptyList() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    enabled: Boolean,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    onMove: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    val fg = Color.White.copy(alpha = if (enabled) 1f else 0.35f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(bottom = 12.dp)
+            .padding(horizontal = 16.dp)
+            .widthIn(max = 340.dp)
+            .height(56.dp)
+            .background(Color(0xE60C0C0E), shape)
+            .clip(shape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SelectionAction(Icons.share, "Share", enabled, fg, Modifier.weight(1f), onShare)
+        Box(
+            modifier = Modifier
+                .size(width = 1.dp, height = 24.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+        SelectionAction(Icons.delete, "Delete", enabled, fg, Modifier.weight(1f), onDelete)
+        Box(
+            modifier = Modifier
+                .size(width = 1.dp, height = 24.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+        SelectionAction(Icons.folderArrow, "Move to album", enabled, fg, Modifier.weight(1f), onMove)
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.SelectionAction(
+    icon: Int,
+    description: String,
+    enabled: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Glyph(
+            id = icon,
+            modifier = Modifier.size(21.dp),
+            tint = tint,
+            contentDescription = description
+        )
+    }
+}
+
+@Composable
+private fun AlbumPageHost(
+    state: GalleryState,
+    imageLoader: ImageLoader,
+    page: AlbumPageState,
+    tileBounds: HashMap<Long, ComposeRect>,
+    viewerOpen: Boolean,
+    scrollToId: Long?,
+    scrollNonce: Int,
+    onClose: () -> Unit,
+    onAddItems: (String) -> Unit,
+    onOpenViewer: (List<MediaItem>, Int, ComposeRect?) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val animations = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
+    val progress = remember(page.key) {
+        Animatable(if (animations && page.origin != null) 0f else 1f)
+    }
+    var closing by remember(page.key) { mutableStateOf(false) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(page.key) {
+        if (animations && page.origin != null) progress.animateTo(1f, appSpringSpec(true))
+    }
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            if (animations && page.origin != null) progress.animateTo(0f, appSpringSpec(true))
+            onClose()
+        }
+    }
+
+    val items = remember(state.items, state.hiddenIds, state.showPrivateAlbum, page.key) {
+        resolveAlbumItems(state.items, page.key, state.hiddenIds, state.showPrivateAlbum)
+    }
+    val title = albumTitle(page.key)
+    val isEmptyAlbum = page.key.startsWith(BUCKET_PREFIX) &&
+        items.isEmpty() &&
+        page.key.removePrefix(BUCKET_PREFIX) in state.emptyAlbums
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onGloballyPositioned { containerSize = it.size }
+            .graphicsLayer {
+                val o = page.origin
+                val k = 1f - progress.value
+                if (o != null && containerSize.width > 0 && containerSize.height > 0 && k > 0f) {
+                    val sx = 1f + (o.width / containerSize.width - 1f) * k
+                    val sy = 1f + (o.height / containerSize.height - 1f) * k
+                    scaleX = sx
+                    scaleY = sy
+                    translationX = (o.center.x - containerSize.width / 2f) * k
+                    translationY = (o.center.y - containerSize.height / 2f) * k
+                    alpha = progress.value.coerceIn(0.2f, 1f)
+                }
+            }
+    ) {
+        if (isEmptyAlbum) {
+            EmptyAlbumPage(
+                title = title,
+                onBack = { close() },
+                onAdd = { onAddItems(title) }
+            )
+        } else {
+            PhotosScreen(
+                state = state,
+                imageLoader = imageLoader,
+                baseItems = items,
+                title = title,
+                viewerOpen = viewerOpen,
+                tileBounds = tileBounds,
+                backLabel = "Albums",
+                onBack = { close() },
+                scrollToId = scrollToId,
+                scrollNonce = scrollNonce,
+                onOpenViewer = onOpenViewer,
+                onOpenSettings = onOpenSettings
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyAlbumPage(
+    title: String,
+    onBack: () -> Unit,
+    onAdd: () -> Unit
+) {
+    val pal = LocalPalette.current
+    val statusTop = statusTopPadding()
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        val backdrop = rememberLayerBackdrop {
+            drawRect(pal.bg)
+            drawContent()
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Glyph(
+                    id = Icons.folder,
+                    modifier = Modifier.size(44.dp),
+                    tint = Color.White.copy(alpha = 0.35f)
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Empty album",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Add photos to this album.",
+                    color = MutedText,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(22.dp))
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(pal.card)
+                        .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape)
+                        .pressTap(role = Role.Button, onClick = onAdd),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Glyph(
+                        id = Icons.plus,
+                        modifier = Modifier.size(24.dp),
+                        tint = Color.White,
+                        contentDescription = "Add photos"
+                    )
+                }
+            }
+        }
+        PageHeader(
+            backdrop = backdrop,
+            title = title,
+            statusTop = statusTop,
+            onBack = onBack
+        )
     }
 }
 
@@ -837,12 +1463,12 @@ private fun PermissionScreen(
                 modifier = Modifier
                     .size(76.dp)
                     .clip(CircleShape)
-                    .background(CardColor)
+                    .background(DialogColor)
                     .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Glyph(
-                    id = R.drawable.ic_photos,
+                    id = Icons.photos,
                     modifier = Modifier.size(34.dp),
                     tint = Color.White
                 )
@@ -858,7 +1484,7 @@ private fun PermissionScreen(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Aperture needs access to the photos and videos on this device so it can show them. Nothing is uploaded.",
+                text = "Photos needs access to the photos and videos on this device so it can show them. Nothing is uploaded.",
                 color = MutedText,
                 fontSize = 14.5.sp,
                 textAlign = TextAlign.Center,
@@ -1061,53 +1687,6 @@ private fun saveBitmapToGallery(
             written
         }
     }.getOrDefault(false)
-}
-
-private fun renderCollage(
-    context: Context,
-    uris: List<Uri>,
-    cols: Int,
-    size: Int
-): Bitmap? {
-    if (uris.isEmpty()) return null
-    val safeCols = cols.coerceIn(1, 4)
-    val rows = ceil(uris.size.toDouble() / safeCols).toInt().coerceAtLeast(1)
-    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(out)
-    canvas.drawColor(AndroidColor.BLACK)
-    val gap = 4
-    val cellW = (size - gap * (safeCols + 1)) / safeCols
-    val cellH = (size - gap * (rows + 1)) / rows
-    val resolver = context.contentResolver
-    uris.forEachIndexed { index, uri ->
-        val col = index % safeCols
-        val row = index / safeCols
-        val left = gap + col * (cellW + gap)
-        val top = gap + row * (cellH + gap)
-        val bitmap = decodeSampledBitmap(resolver, uri, max(cellW, cellH) * 2) ?: return@forEachIndexed
-        val bw = bitmap.width
-        val bh = bitmap.height
-        val targetRatio = cellW.toFloat() / cellH
-        val srcW: Int
-        val srcH: Int
-        if (bw.toFloat() / bh > targetRatio) {
-            srcH = bh
-            srcW = (bh * targetRatio).toInt().coerceAtLeast(1)
-        } else {
-            srcW = bw
-            srcH = (bw / targetRatio).toInt().coerceAtLeast(1)
-        }
-        val srcLeft = (bw - srcW) / 2
-        val srcTop = (bh - srcH) / 2
-        val src = Rect(srcLeft, srcTop, srcLeft + srcW, srcTop + srcH)
-        val dst = RectF(
-            left.toFloat(), top.toFloat(),
-            (left + cellW).toFloat(), (top + cellH).toFloat()
-        )
-        canvas.drawBitmap(bitmap, src, dst, null)
-        bitmap.recycle()
-    }
-    return out
 }
 
 private fun saveItemAsPdf(context: Context, item: MediaItem): Boolean {

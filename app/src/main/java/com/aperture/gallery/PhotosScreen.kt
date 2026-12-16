@@ -1,6 +1,7 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -12,7 +13,6 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -69,8 +68,6 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class PhotoMenu { TOP, LAYOUT, FILTER }
-
 private sealed interface GridRow {
     val key: String
     data class Header(val date: LocalDate) : GridRow {
@@ -88,35 +85,40 @@ fun PhotosScreen(
     imageLoader: ImageLoader,
     baseItems: List<MediaItem>,
     title: String,
-    activeAlbumKey: String?,
     viewerOpen: Boolean,
-    onBackFromAlbum: () -> Unit,
+    tileBounds: HashMap<Long, Rect>,
+    backLabel: String? = null,
+    pickerMode: Boolean = false,
+    pickerCount: Int = 0,
+    onConfirmPick: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    scrollToId: Long? = null,
+    scrollNonce: Int = 0,
     onOpenViewer: (List<MediaItem>, Int, Rect?) -> Unit,
-    onOpenSettings: () -> Unit,
-    onSelectTab: (MainTab) -> Unit,
-    onShareSelected: (List<MediaItem>) -> Unit,
-    onTrashSelected: (List<MediaItem>) -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
+    val hasBottomBar = onBack == null
     val topPad = statusTop + 96.dp
-    val bottomPad = navBottom + 92.dp
+    val bottomPad = navBottom + (if (hasBottomBar) 92.dp else 28.dp)
     val today = remember(state.refreshTick) { LocalDate.now() }
 
-    var openMenu by remember { mutableStateOf<PhotoMenu?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
     var bubbleText by remember { mutableStateOf<String?>(null) }
     var bubbleSticky by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
-    val tileBounds = remember { HashMap<Long, Rect>() }
 
     val normalizedQuery = state.query.trim().lowercase(Locale.ROOT)
-    val filtered = remember(baseItems, state.filter, state.localEdited, normalizedQuery, state.quickType) {
-        baseItems.filter { item ->
+    val searching = normalizedQuery.isNotEmpty()
+    val source = if (searching) state.searchResults.orEmpty() else baseItems
+    val filtered = remember(source, searching, state.filter, state.localEdited, state.quickType) {
+        if (searching) source
+        else source.filter { item ->
             matchesFilter(item, state.filter, state.localEdited) &&
-                (state.quickType == null || matchesQuickType(item, state.quickType!!)) &&
-                (normalizedQuery.isEmpty() || item.searchKey.contains(normalizedQuery))
+                (state.quickType == null || matchesQuickType(item, state.quickType!!))
         }
     }
     val displayItems = remember(filtered, state.sortAtBottom) {
@@ -137,17 +139,20 @@ fun PhotosScreen(
             }
         }
     }
-    val selectedItems = remember(baseItems, state.selectedIds) {
-        baseItems.filter { it.id in state.selectedIds }
-    }
 
     val columnsState = rememberUpdatedState(state.columns)
     val rowsState = rememberUpdatedState(flatRows)
 
-    LaunchedEffect(flatRows.firstOrNull()?.key, flatRows.lastOrNull()?.key, state.sortAtBottom) {
-        if (flatRows.isNotEmpty()) {
+    LaunchedEffect(flatRows.firstOrNull()?.key, flatRows.lastOrNull()?.key, state.sortAtBottom, searching) {
+        if (flatRows.isNotEmpty() && !searching) {
             gridState.scrollToItem(if (state.sortAtBottom) flatRows.lastIndex else 0)
         }
+    }
+
+    LaunchedEffect(scrollNonce) {
+        val id = scrollToId ?: return@LaunchedEffect
+        val index = flatRows.indexOfFirst { it is GridRow.Photo && it.item.id == id }
+        if (index >= 0) gridState.scrollToItem(index.coerceAtLeast(0))
     }
 
     LaunchedEffect(bubbleText, bubbleSticky) {
@@ -181,13 +186,14 @@ fun PhotosScreen(
     )
 
     BackHandler(
-        enabled = openMenu != null || state.selecting || state.searchOpen || activeAlbumKey != null
+        enabled = menuOpen || (!pickerMode && state.selecting) || (!pickerMode && state.searchOpen) || (pickerMode && state.selectedIds.isNotEmpty())
     ) {
         when {
-            openMenu != null -> openMenu = null
+            menuOpen -> menuOpen = false
+            pickerMode && state.selectedIds.isNotEmpty() -> state.selectedIds = emptySet()
+            pickerMode -> onBack?.invoke()
             state.selecting -> state.clearSelection()
             state.searchOpen -> state.closeSearch()
-            activeAlbumKey != null -> onBackFromAlbum()
         }
     }
 
@@ -253,7 +259,7 @@ fun PhotosScreen(
                 if (flatRows.isEmpty()) {
                     EmptyGrid(
                         loading = state.loading || !state.loadedOnce,
-                        searchOrFilterActive = normalizedQuery.isNotEmpty() || state.filter != MediaFilter.ALL || state.quickType != null,
+                        searchOrFilterActive = searching || state.filter != MediaFilter.ALL || state.quickType != null,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = topPad, bottom = bottomPad)
@@ -295,19 +301,25 @@ fun PhotosScreen(
                             }
                             items(list, key = { it.id }) { item ->
                                 val index = displayItems.indexOfFirst { it.id == item.id }
-                                val isSelected = state.selecting && item.id in state.selectedIds
+                                val selecting = pickerMode || state.selecting
+                                val isSelected = item.id in state.selectedIds
                                 PhotoTile(
                                     item = item,
                                     imageLoader = imageLoader,
-                                    selecting = state.selecting,
+                                    selecting = selecting,
                                     selected = isSelected,
                                     modifier = Modifier.fillMaxWidth(),
                                     onBounds = { rect -> tileBounds[item.id] = rect },
                                     onClick = {
-                                        if (state.selecting) {
+                                        if (pickerMode || state.selecting) {
                                             state.toggleSelected(item.id)
                                         } else if (index >= 0) {
                                             onOpenViewer(displayItems, index, tileBounds[item.id])
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!state.selecting && !pickerMode) {
+                                            state.startSelecting(item.id)
                                         }
                                     }
                                 )
@@ -331,19 +343,21 @@ fun PhotosScreen(
                         )
                     )
             )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(navBottom + 142.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.55f to pal.bg.copy(alpha = 0.62f),
-                            1f to pal.bg.copy(alpha = 0.88f)
+            if (hasBottomBar) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(navBottom + 142.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.55f to pal.bg.copy(alpha = 0.62f),
+                                1f to pal.bg.copy(alpha = 0.88f)
+                            )
                         )
-                    )
-            )
+                )
+            }
 
             // The grid dims slightly while a photo is open.
             Box(
@@ -353,25 +367,42 @@ fun PhotosScreen(
             )
         }
 
-        if (state.selecting) {
-            SelectionTopBar(
-                backdrop = backdrop,
-                statusTop = statusTop,
-                count = state.selectedIds.size,
-                onClose = { state.clearSelection() }
-            )
-        } else {
-            MainTopBar(
-                backdrop = backdrop,
-                title = title,
-                statusTop = statusTop,
-                state = state,
-                onMenuClick = { openMenu = PhotoMenu.TOP },
-                leadingBack = if (activeAlbumKey != null) onBackFromAlbum else null
-            )
+        when {
+            pickerMode -> {
+                PickerTopBar(
+                    backdrop = backdrop,
+                    statusTop = statusTop,
+                    title = title,
+                    count = pickerCount,
+                    onBack = { onBack?.invoke() },
+                    onConfirm = onConfirmPick
+                )
+            }
+            state.selecting -> {
+                SelectionTopBar(
+                    backdrop = backdrop,
+                    statusTop = statusTop,
+                    count = state.selectedIds.size,
+                    onClose = { state.clearSelection() }
+                )
+            }
+            else -> {
+                MainTopBar(
+                    backdrop = backdrop,
+                    title = title,
+                    statusTop = statusTop,
+                    onMenuClick = { menuOpen = true },
+                    searchOpen = state.searchOpen,
+                    query = state.query,
+                    onQueryChange = { state.query = it },
+                    onOpenSearch = { state.openSearch() },
+                    onCloseSearch = { state.closeSearch() },
+                    leadingBack = if (onBack != null && backLabel != null) onBack else null
+                )
+            }
         }
 
-        if (flatRows.isNotEmpty() && openMenu == null) {
+        if (flatRows.isNotEmpty() && !menuOpen && !pickerMode) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -423,14 +454,7 @@ fun PhotosScreen(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 38.dp)
-                    .glass(
-                        backdrop = backdrop,
-                        shape = shape,
-                        tint = pal.panelTint,
-                        blurRadius = 18.dp,
-                        lensHeight = 8.dp,
-                        lensAmount = 18.dp
-                    )
+                    .background(Color(0xCC0C0C0E), shape)
                     .clip(shape)
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
@@ -444,88 +468,18 @@ fun PhotosScreen(
             }
         }
 
-        if (state.selecting) {
-            SelectionBottomBar(
-                backdrop = backdrop,
-                count = selectedItems.size,
-                onShare = { onShareSelected(selectedItems) },
-                onDelete = { onTrashSelected(selectedItems) },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-        } else {
-            AppBottomBar(
-                backdrop = backdrop,
-                selected = MainTab.PHOTOS,
-                onSelect = onSelectTab,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                left = NavSideButton(R.drawable.ic_layout, "Layout") {
-                    openMenu = if (openMenu == PhotoMenu.LAYOUT) null else PhotoMenu.LAYOUT
-                },
-                right = NavSideButton(R.drawable.ic_filter, "Filter") {
-                    openMenu = if (openMenu == PhotoMenu.FILTER) null else PhotoMenu.FILTER
-                }
-            )
-        }
-
-        when (openMenu) {
-            PhotoMenu.TOP -> GlassMenu(
+        if (menuOpen) {
+            GlassMenu(
                 backdrop = backdrop,
                 entries = listOf(
                     MenuEntry(label = "Settings", onClick = onOpenSettings)
                 ),
-                onDismiss = { openMenu = null },
+                onDismiss = { menuOpen = false },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = statusTop + 68.dp, end = 16.dp),
                 width = 190.dp
             )
-
-            PhotoMenu.LAYOUT -> GlassMenu(
-                backdrop = backdrop,
-                entries = listOf(
-                    MenuEntry(label = "Select", onClick = { state.startSelecting() }),
-                    MenuEntry(label = "View", header = true),
-                    MenuEntry(
-                        label = "Immersive",
-                        checked = state.immersive,
-                        onClick = { state.updateImmersive(true) }
-                    ),
-                    MenuEntry(
-                        label = "By date",
-                        checked = !state.immersive,
-                        onClick = { state.updateImmersive(false) }
-                    )
-                ),
-                onDismiss = { openMenu = null },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, bottom = navBottom + 78.dp),
-                width = 224.dp,
-                origin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
-            )
-
-            PhotoMenu.FILTER -> GlassMenu(
-                backdrop = backdrop,
-                entries = MediaFilter.entries.map { filter ->
-                    MenuEntry(
-                        label = filter.label,
-                        checked = state.filter == filter,
-                        onClick = {
-                            state.filter = filter
-                            state.quickType = null
-                            state.clearSelection()
-                        }
-                    )
-                },
-                onDismiss = { openMenu = null },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = navBottom + 78.dp),
-                width = 292.dp,
-                origin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)
-            )
-
-            null -> Unit
         }
     }
 }
@@ -538,7 +492,8 @@ private fun PhotoTile(
     selected: Boolean,
     modifier: Modifier = Modifier,
     onBounds: (Rect) -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val context = LocalContext.current
     val request = remember(item.id, item.uri) {
@@ -552,7 +507,7 @@ private fun PhotoTile(
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .aspectRatio(1f)
             .background(Color(0xFF141416))
-            .tap(role = Role.Button, onClick = onClick)
+            .longPressTap(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     ) {
         AsyncImage(
             model = request,
@@ -572,7 +527,7 @@ private fun PhotoTile(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Glyph(
-                    id = R.drawable.ic_play,
+                    id = Icons.play,
                     modifier = Modifier.size(8.dp),
                     tint = Color.White
                 )
@@ -604,7 +559,7 @@ private fun PhotoTile(
             ) {
                 if (selected) {
                     Glyph(
-                        id = R.drawable.ic_check,
+                        id = Icons.check,
                         modifier = Modifier.size(14.dp),
                         tint = Color.Black
                     )
@@ -636,6 +591,31 @@ private fun EmptyGrid(
 }
 
 @Composable
+private fun PickerTopBar(
+    backdrop: Backdrop,
+    statusTop: androidx.compose.ui.unit.Dp,
+    title: String,
+    count: Int,
+    onBack: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    PageHeader(
+        backdrop = backdrop,
+        title = if (count == 0) title else "$count selected",
+        statusTop = statusTop,
+        onBack = onBack
+    ) {
+        GlassCircleButton(
+            backdrop = backdrop,
+            icon = Icons.check,
+            contentDescription = "Add selected items",
+            enabled = count > 0,
+            onClick = onConfirm
+        )
+    }
+}
+
+@Composable
 private fun SelectionTopBar(
     backdrop: Backdrop,
     statusTop: androidx.compose.ui.unit.Dp,
@@ -657,7 +637,7 @@ private fun SelectionTopBar(
             Text(
                 text = if (count == 0) "Select items" else "$count selected",
                 color = pal.text,
-                fontSize = 30.sp,
+                fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 modifier = Modifier
@@ -666,97 +646,10 @@ private fun SelectionTopBar(
             )
             GlassCircleButton(
                 backdrop = backdrop,
-                icon = R.drawable.ic_close,
+                icon = Icons.close,
                 contentDescription = "Cancel selection",
                 onClick = onClose
             )
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.SelectionBottomBar(
-    backdrop: Backdrop,
-    count: Int,
-    onShare: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val pal = LocalPalette.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 12.dp)
-            .padding(horizontal = 16.dp)
-    ) {
-        val shape = RoundedCornerShape(50)
-        val fg = pal.text.copy(alpha = if (count > 0) 1f else 0.35f)
-        Row(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .widthIn(max = 320.dp)
-                .fillMaxWidth()
-                .height(56.dp)
-                .glass(
-                    backdrop = backdrop,
-                    shape = shape,
-                    tint = pal.glassTint,
-                    blurRadius = 14.dp,
-                    lensHeight = 10.dp,
-                    lensAmount = 22.dp
-                )
-                .clip(shape),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .pressTap(enabled = count > 0, onClick = onShare),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Glyph(
-                    id = R.drawable.ic_share,
-                    modifier = Modifier.size(18.dp),
-                    tint = fg
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Share",
-                    color = fg,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(24.dp)
-                    .background(pal.divider)
-            )
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .pressTap(enabled = count > 0, onClick = onDelete),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Glyph(
-                    id = R.drawable.ic_delete,
-                    modifier = Modifier.size(18.dp),
-                    tint = fg
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Delete",
-                    color = fg,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
     }
 }

@@ -5,15 +5,21 @@ It reads photos and videos directly from `MediaStore`. It does not use a databas
 
 ## Features
 
-- **Photos**: 4-column square grid (1dp gaps), newest at bottom, opens at the bottom, sticky date headers, video duration badges, pinch to change 2–6 columns, fast-scroll date bubble, layout menu (Select, View → Immersive / By date) and single-select filter menu.
-- **Viewer**: full-screen pager with a small gap between photos, pinch and double-tap zoom (2.5x at the tap point), tap to show or hide controls (200ms fade), swipe down to dismiss, filmstrip, share, favourite, edit, trash, info sheet and overflow menu.
-- **Video viewer**: play/pause, time, seek bar, speed menu (2.0x to 0.25x), mute, captions-free muted autoplay, capture-frame camera button, and a white playhead on the filmstrip thumbnail.
-- **Viewer menus**: Move to album, Copy to album, Rename, Convert to PDF, Set as wallpaper, Set as contact avatar, Set as private, and Convert to compatible format for HEIC/AVIF/HDR photos. Offline extras above the filmstrip: a ProXDR chip on HDR photos and a Google Lens chip.
-- **Albums**: Pin grid (Recent, Camera, Videos, Screenshots, Favourites and app-named or hand-pinned albums) with an Adjust sheet, More albums row, Media types card (Motion Photo, GIF, Panorama, Screen recordings, Dolby Vision/HDR when present), and a More card (Private, Cleanup suggestions, Recently deleted). Bottom bar: settings sliders, tab pill, new-album plus.
-- **Settings**: Backup to Google Photos, Sort dropdown, Photo display mode (Dark / Light / System), Autoplay videos without sound, Erase personal information on share, Compatibility JPEG sharing, Edited-file saving behaviour, Show Private album, Permissions, About Photos, Help and feedback.
-- **Create**: Popular 3×2 tile grid. Collage works offline (2–9 photos, export PNG to `Pictures/Aperture`); Video Editor opens the system editor; other tiles show "Coming soon". No machine-learning models are in the APK.
-- **Animations**: one spring (`dampingRatio = 0.82`, `stiffness = 300`); the thumbnail grows into the viewer and shrinks back on close, the grid dims behind it, buttons press to 0.94, menus pop from 0.85, the tab pill slides, and content crossfades. All motion is skipped when the system animation scale is off (Remove animations).
-- **Liquid glass**: bars, buttons, menus, sheets and dialogs sample and blur the content behind them through [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass).
+- **Dark only**: one dark palette. No light or system theme.
+- **Navigation**: round glass back button top-left on every non-root page with the title beside it. Photos is the root; Settings goes back to Photos, Settings sub-pages to Settings, About sub-pages to About; album page, More albums, Cleanup suggestions and Recently deleted go back to Albums. System back follows the same rules.
+- **Photos**: 4-column square grid (1dp gaps), newest at bottom, sticky date headers, video duration badges, pinch to change 2–6 columns, fast-scroll date bubble, compact layout/sort popup (Select, View → Immersive / By date), compact filter popup, search button that expands into a full-width field (MediaStore name/album LIKE plus year and month DATE_TAKEN ranges, 250ms debounce), long-press to select.
+- **Bottom bar**: icon-only tabs with a sliding pill, a side button that morphs and pops (layout/sort on Photos, Customize on Albums), filter on Photos and "+" (new album) on Albums. Pages slide horizontally between tabs with a light crossfade. In selection mode the nav bar slides down and a dark icon-only selection bar slides up (Share, Delete, Move to album).
+- **Viewer**: shared-element open and close into the grid thumbnail, swipe down to close (1:1 drag, same progress drives the background fade, shrinks back to the thumbnail), pinch and double-tap zoom (2.5x at tap point), 200ms overlay fade, tiny photo filmstrip in a semi-transparent black strip with one bounce when overlays appear.
+- **Video viewer**: TextureView + MediaPlayer, one player for the current page, released on page change, speed via PlaybackParams (2.0x to 0.25x), draggable seek bar, 200ms position polling, capture-frame button, no filmstrip and no centre play button.
+- **Info panel**: tap (i) or swipe up for the date line, file name, location/camera EXIF details, resolution/size/type line, path row and album row. The photo shrinks into the top 45%.
+- **Compact glass popups**: about 200dp wide, wrap content height, 44dp rows, 15sp text, 20dp radius, scaling from the button.
+- **Albums**: Pinned section with default pins (Recent, Videos, Favourites, then the top 3 albums by item count), drag to reorder with lift and live shifting, Adjust popup for pin/unpin, Custom sheet (reorder and hide More albums, Media type, More), New album dialog (creates an empty album), empty album pages with a picker, More albums page, Cleanup suggestions page (>10 MB, largest first, total size, multi-select), Recently deleted page (Restore, Delete permanently), and a progressive blur header that fades in on scroll. Only the album cover is clipped; the name and count sit below it.
+- **Create**: three tiles (Photo Editor, Video Editor, Collage Maker) that open a "Coming soon" page. The old collage maker was removed. The viewer edit button still uses the system `ACTION_EDIT`.
+- **Settings**: Backup to Google Photos, Sort, Autoplay videos without sound, Sharing toggles, Edited-file saving behaviour, Show Private album, Permissions, About Photos (icon, version from PackageInfo, three sub-pages: User Agreement, Privacy Notice, Open source licences) and Help and feedback (opens the GitHub issues page).
+- **Delete and wallpaper**: a solid confirm dialog, then a direct MediaStore trash with `MANAGE_MEDIA` (asked once through the system settings page); falls back to the system trash request. Photo wallpaper uses a Home / Lock / Both dialog and `setStream`; video wallpaper is handed to the system with `ACTION_ATTACH_DATA`.
+- **Icons**: every icon is referenced through `Icons.kt`, so the set can be swapped in one place.
+- **Animations**: one spring (`dampingRatio = 0.82`, `stiffness = 300`) everywhere; all motion is skipped when the system animation scale is off (Remove animations).
+- **Liquid glass**: only on the bottom nav bar, round top buttons and small popup menus. Sheets and dialogs are solid `#1C1C1E` or semi-transparent dark.
 
 Hiding an item is an app-level operation. It removes the item from the main feed and moves it into the optional Private album. It does not encrypt the file or remove it from other apps.
 
@@ -38,13 +44,14 @@ export ANDROID_HOME=/path/to/android-sdk
 
 The release build signs with the keystore in `signing/aperture-release.jks` (alias `aperture`; store and key password `aperture123`; certificate SHA-256 `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`). Keep this keystore for future updates, because Android only installs an update when it is signed with the same key. This is a self-signed app key for personal use, not a Play Store key.
 
-Measured output of this revision: **1,373,182 bytes (~1.31 MiB)**, 60 entries, SHA-256 `ed10da4d83a2e87e7a71f196476735ef6c3e7ce9f4d625bccb60559544a55283`. Native libraries are the four small `libandroidx.graphics.path.so` files (arm64-v8a, armeabi-v7a, x86 and x86_64).
+Measured output of this revision: **1,428,270 bytes (~1.36 MiB)**, SHA-256 `1a22d370adfd5e75c347ca753381aa05ab2f70c50026edc093486529f72d501c`. Native libraries are the four small `libandroidx.graphics.path.so` files (arm64-v8a, armeabi-v7a, x86 and x86_64).
 
 ## Permissions
 
 - `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 12 and lower)
-- `WRITE_EXTERNAL_STORAGE` only on Android 9 and lower, for saving collages, frames and JPG/PNG copies
+- `WRITE_EXTERNAL_STORAGE` only on Android 9 and lower, for saving frames and JPG copies
 - `SET_WALLPAPER` for "Set as wallpaper"
+- `MANAGE_MEDIA` (Android 12+) to move items to Recently deleted without the system dialog; the user grants it once from the system settings page
 
 ## APK size settings
 

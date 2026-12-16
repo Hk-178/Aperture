@@ -1,8 +1,10 @@
 package com.aperture.gallery
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,74 +16,143 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.util.Locale
+import kotlin.math.roundToInt
 
-private enum class AlbumMenu { TOP }
+fun Modifier.softBottomFade(fadeStart: Float = 0.55f): Modifier =
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .then(
+            Modifier.background(Color.Transparent)
+        )
+        .graphicsLayer { }
+        .let { it }
+
+/** Progressive blur overlay: black fading to stronger blur toward the top edge. */
+@Composable
+fun ProgressiveBlurHeader(
+    backdrop: Backdrop,
+    height: androidx.compose.ui.unit.Dp,
+    visible: Float,
+    modifier: Modifier = Modifier
+) {
+    if (visible <= 0.001f) return
+    val layers = listOf(
+        Triple(1.0f, 4.dp, 0.10f),
+        Triple(0.84f, 7.dp, 0.16f),
+        Triple(0.68f, 11.dp, 0.22f),
+        Triple(0.52f, 16.dp, 0.30f),
+        Triple(0.36f, 22.dp, 0.40f)
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .graphicsLayer { alpha = visible.coerceIn(0f, 1f) }
+            .clipToBounds()
+    ) {
+        layers.forEach { (fraction, radius, alpha) ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(height * fraction)
+                    .progressiveBlur(backdrop, radius, tintAlpha = alpha)
+            )
+        }
+    }
+}
 
 @Composable
 fun AlbumsScreen(
     state: GalleryState,
     imageLoader: ImageLoader,
-    onOpenAlbum: (Album) -> Unit,
+    onOpenAlbum: (Album, Rect?) -> Unit,
+    onOpenMoreAlbums: () -> Unit,
+    onOpenCleanup: () -> Unit,
+    onOpenTrash: () -> Unit,
     onOpenPrivate: () -> Unit,
     onOpenQuickType: (QuickType) -> Unit,
-    onRestoreTrashed: (MediaItem) -> Unit,
-    onTrashItems: (List<MediaItem>) -> Unit,
-    onOpenSettings: () -> Unit,
-    onNewAlbum: () -> Unit,
-    onOpenCreate: () -> Unit,
-    onSelectTab: (MainTab) -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
-    val topPad = statusTop + 96.dp
+    val topPad = statusTop + 112.dp
     val bottomPad = navBottom + 92.dp
+    val density = LocalDensity.current
 
-    var openMenu by remember { mutableStateOf<AlbumMenu?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
     var adjustOpen by remember { mutableStateOf(false) }
-    var cleanupOpen by remember { mutableStateOf(false) }
-    var trashOpen by remember { mutableStateOf(false) }
+    var adjustRect by remember { mutableStateOf(Rect.Zero) }
     val contentScroll = rememberScrollState()
+    val coverBounds = remember { mutableMapOf<String, Rect>() }
 
-    val albums = remember(state.items, state.hiddenIds, state.showPrivateAlbum, state.pinnedAlbums, state.unpinnedAlbums) {
-        buildAlbums(state.items, state.hiddenIds, state.showPrivateAlbum, state.pinnedAlbums, state.unpinnedAlbums)
-    }
-    val allCustom = remember(state.items, state.hiddenIds, state.showPrivateAlbum) {
-        customAlbumNames(state.items, state.hiddenIds, state.showPrivateAlbum)
+    val albums = remember(
+        state.items, state.hiddenIds, state.showPrivateAlbum,
+        state.pinnedOrder, state.moreOrder, state.emptyAlbums
+    ) {
+        buildAlbums(
+            state.items, state.hiddenIds, state.showPrivateAlbum,
+            state.pinnedOrder, state.moreOrder, state.emptyAlbums
+        )
     }
     val visibleItems = remember(state.items, state.hiddenIds, state.showPrivateAlbum) {
         if (state.showPrivateAlbum) state.items else state.items.filter { it.id !in state.hiddenIds }
@@ -90,6 +161,7 @@ fun AlbumsScreen(
         mediaTypeCounts(visibleItems).filter { it.second > 0 }
     }
     val query = state.query.trim().lowercase(Locale.ROOT)
+    val searching = query.isNotEmpty()
     val pinned = remember(albums, query) {
         if (query.isEmpty()) albums.pinned
         else albums.pinned.filter { it.name.lowercase(Locale.ROOT).contains(query) }
@@ -98,15 +170,8 @@ fun AlbumsScreen(
         if (query.isEmpty()) albums.more
         else albums.more.filter { it.name.lowercase(Locale.ROOT).contains(query) }
     }
-
-    BackHandler(enabled = openMenu != null || adjustOpen || cleanupOpen || trashOpen || state.searchOpen) {
-        when {
-            openMenu != null -> openMenu = null
-            adjustOpen -> adjustOpen = false
-            cleanupOpen -> cleanupOpen = false
-            trashOpen -> trashOpen = false
-            state.searchOpen -> state.closeSearch()
-        }
+    val blurVisible by androidx.compose.runtime.derivedStateOf {
+        (contentScroll.value / 70f).coerceIn(0f, 1f)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -115,194 +180,69 @@ fun AlbumsScreen(
             drawContent()
         }
 
+        AlbumsContent(
+            state = state,
+            imageLoader = imageLoader,
+            albums = albums,
+            pinned = pinned,
+            searching = searching,
+            more = more,
+            mediaTypes = mediaTypes,
+            topPad = topPad,
+            bottomPad = bottomPad,
+            contentScroll = contentScroll,
+            coverBounds = coverBounds,
+            backdrop = backdrop,
+            onAdjustClick = { rect ->
+                adjustRect = rect
+                adjustOpen = !adjustOpen
+            },
+            onOpenAlbum = onOpenAlbum,
+            onOpenMoreAlbums = onOpenMoreAlbums,
+            onOpenCleanup = onOpenCleanup,
+            onOpenTrash = onOpenTrash,
+            onOpenPrivate = onOpenPrivate,
+            onOpenQuickType = onOpenQuickType
+        )
+
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 104.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(contentScroll)
-                    .padding(top = topPad, bottom = bottomPad)
-            ) {
-                SectionHeader(
-                    title = "Pin",
-                    action = "Adjust",
-                    actionColor = Blue,
-                    onAction = {
-                        openMenu = null
-                        adjustOpen = true
-                    }
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(navBottom + 108.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to pal.bg.copy(alpha = 0.86f)
+                    )
                 )
-                Spacer(Modifier.height(14.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    pinned.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            rowItems.forEach { album ->
-                                AlbumCard(
-                                    album = album,
-                                    imageLoader = imageLoader,
-                                    onClick = { onOpenAlbum(album) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            repeat(3 - rowItems.size) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(26.dp))
-                SectionHeader(title = "More albums", showChevron = true)
-                Spacer(Modifier.height(12.dp))
-                if (more.isEmpty()) {
-                    Text(
-                        text = if (query.isNotEmpty()) "No matching albums" else "No more albums",
-                        color = pal.muted,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                } else {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(more, key = { it.key }) { album ->
-                            AlbumCard(
-                                album = album,
-                                imageLoader = imageLoader,
-                                onClick = { onOpenAlbum(album) },
-                                modifier = Modifier.width(116.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (mediaTypes.isNotEmpty()) {
-                    Spacer(Modifier.height(26.dp))
-                    Text(
-                        text = "Media types",
-                        color = pal.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.9.sp,
-                        modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
-                    )
-                    SettingsCardShell(pal, modifier = Modifier.padding(horizontal = 16.dp)) {
-                        mediaTypes.forEachIndexed { index, (type, count) ->
-                            if (index > 0) InsetDivider(pal)
-                            CardRow(
-                                icon = type.icon,
-                                label = type.label,
-                                trailing = count.toString(),
-                                showChevron = true,
-                                onClick = { onOpenQuickType(type) }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(26.dp))
-                Text(
-                    text = "More",
-                    color = pal.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.9.sp,
-                    modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
-                )
-                SettingsCardShell(pal, modifier = Modifier.padding(horizontal = 16.dp)) {
-                    var first = true
-                    if (state.showPrivateAlbum) {
-                        CardRow(
-                            icon = R.drawable.ic_lock,
-                            label = "Private",
-                            showChevron = true,
-                            onClick = onOpenPrivate
-                        )
-                        first = false
-                    }
-                    if (!first) InsetDivider(pal)
-                    CardRow(
-                        icon = R.drawable.ic_broom,
-                        label = "Cleanup suggestions",
-                        showChevron = true,
-                        onClick = { cleanupOpen = true }
-                    )
-                    InsetDivider(pal)
-                    CardRow(
-                        icon = R.drawable.ic_delete,
-                        label = "Recently deleted",
-                        trailing = state.trashed.size.toString(),
-                        showChevron = true,
-                        onClick = { trashOpen = true }
-                    )
-                }
-                Spacer(Modifier.height(20.dp))
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(statusTop + 118.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to pal.bg,
-                            0.72f to pal.bg.copy(alpha = 0.9f),
-                            1f to Color.Transparent
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(navBottom + 108.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to pal.bg.copy(alpha = 0.86f)
-                        )
-                    )
-            )
-        }
+        )
 
         MainTopBar(
             backdrop = backdrop,
             title = "Albums",
             statusTop = statusTop,
-            state = state,
-            onMenuClick = { openMenu = AlbumMenu.TOP }
+            onMenuClick = { menuOpen = true },
+            searchOpen = state.searchOpen,
+            query = state.query,
+            onQueryChange = { state.query = it },
+            onOpenSearch = { state.openSearch() },
+            onCloseSearch = { state.closeSearch() }
         )
 
-        AppBottomBar(
-            backdrop = backdrop,
-            selected = MainTab.ALBUMS,
-            onSelect = onSelectTab,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            left = NavSideButton(R.drawable.ic_sliders, "Settings", onOpenSettings),
-            right = NavSideButton(R.drawable.ic_plus, "New album", onNewAlbum)
-        )
-
-        if (openMenu == AlbumMenu.TOP) {
+        if (menuOpen) {
             GlassMenu(
                 backdrop = backdrop,
                 entries = listOf(
                     MenuEntry(label = "Settings", onClick = onOpenSettings)
                 ),
-                onDismiss = { openMenu = null },
+                onDismiss = { menuOpen = false },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = statusTop + 68.dp, end = 16.dp),
@@ -311,36 +251,197 @@ fun AlbumsScreen(
         }
 
         if (adjustOpen) {
-            AdjustSheet(
+            GlassMenu(
                 backdrop = backdrop,
-                albumNames = allCustom,
-                state = state,
-                onDismiss = { adjustOpen = false }
+                entries = albums.all.map { album ->
+                    val isPinned = album.key in albums.pinned.map { it.key }
+                    MenuEntry(
+                        label = album.name,
+                        checked = isPinned,
+                        onClick = {
+                            state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
+                        }
+                    )
+                },
+                onDismiss = { adjustOpen = false },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(
+                        top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
+                        end = 16.dp
+                    ),
+                width = 220.dp,
+                origin = TransformOrigin(1f, 0f)
             )
         }
+    }
+}
 
-        if (cleanupOpen) {
-            CleanupSheet(
-                backdrop = backdrop,
-                suggestions = cleanupSuggestions(visibleItems),
-                onTrash = { list ->
-                    cleanupOpen = false
-                    onTrashItems(list)
-                },
-                onDismiss = { cleanupOpen = false }
+@Composable
+private fun AlbumsContent(
+    state: GalleryState,
+    imageLoader: ImageLoader,
+    albums: AlbumsResult,
+    pinned: List<Album>,
+    searching: Boolean,
+    more: List<Album>,
+    mediaTypes: List<Pair<QuickType, Int>>,
+    topPad: androidx.compose.ui.unit.Dp,
+    bottomPad: androidx.compose.ui.unit.Dp,
+    contentScroll: androidx.compose.foundation.ScrollState,
+    coverBounds: MutableMap<String, Rect>,
+    backdrop: LayerBackdrop,
+    onAdjustClick: (Rect) -> Unit,
+    onOpenAlbum: (Album, Rect?) -> Unit,
+    onOpenMoreAlbums: () -> Unit,
+    onOpenCleanup: () -> Unit,
+    onOpenTrash: () -> Unit,
+    onOpenPrivate: () -> Unit,
+    onOpenQuickType: (QuickType) -> Unit
+) {
+    val pal = LocalPalette.current
+    var adjustBounds by remember { mutableStateOf(Rect.Zero) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .layerBackdrop(backdrop)
+            .verticalScroll(contentScroll)
+            .padding(top = topPad, bottom = bottomPad)
+    ) {
+        // Pinned section
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Pinned",
+                color = pal.text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "Adjust",
+                color = Blue,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .onGloballyPositioned { adjustBounds = it.boundsInRoot() }
+                    .pressTap(role = Role.Button) { onAdjustClick(adjustBounds) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
+        Spacer(Modifier.height(14.dp))
+        ReorderableAlbumGrid(
+            albums = pinned,
+            imageLoader = imageLoader,
+            modifier = Modifier.padding(horizontal = 16.dp),
+            onCoverBounds = { key, rect -> coverBounds[key] = rect },
+            onOpen = { album -> onOpenAlbum(album, coverBounds[album.key]) },
+            onReorder = { order -> state.savePinnedOrder(order) }
+        )
 
-        if (trashOpen) {
-            TrashSheet(
-                backdrop = backdrop,
-                items = state.trashed,
-                onRestore = { item ->
-                    onRestoreTrashed(item)
-                    trashOpen = false
-                },
-                onDismiss = { trashOpen = false }
-            )
+        state.sectionOrder.forEach { section ->
+            if (section in state.sectionHidden) return@forEach
+            when (section) {
+                SECTION_MORE_ALBUMS -> {
+                    Spacer(Modifier.height(26.dp))
+                    SectionHeader(
+                        title = "More albums",
+                        showChevron = true,
+                        onClick = onOpenMoreAlbums
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    if (more.isEmpty()) {
+                        Text(
+                            text = if (searching) "No matching albums" else "No more albums",
+                            color = pal.muted,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    } else {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(more, key = { it.key }) { album ->
+                                AlbumCard(
+                                    album = album,
+                                    imageLoader = imageLoader,
+                                    modifier = Modifier.width(112.dp),
+                                    onCoverBounds = { rect -> coverBounds[album.key] = rect },
+                                    onClick = { onOpenAlbum(album, coverBounds[album.key]) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SECTION_MEDIA_TYPE -> {
+                    if (mediaTypes.isNotEmpty()) {
+                        Spacer(Modifier.height(26.dp))
+                        Text(
+                            text = "Media types",
+                            color = pal.muted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.9.sp,
+                            modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
+                        )
+                        SettingsCardShell(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            mediaTypes.forEachIndexed { index, (type, count) ->
+                                if (index > 0) InsetDivider()
+                                CardRow(
+                                    icon = type.icon,
+                                    label = type.label,
+                                    trailing = count.toString(),
+                                    onClick = { onOpenQuickType(type) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SECTION_MORE -> {
+                    Spacer(Modifier.height(26.dp))
+                    Text(
+                        text = "More",
+                        color = pal.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.9.sp,
+                        modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
+                    )
+                    SettingsCardShell(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        var first = true
+                        if (state.showPrivateAlbum) {
+                            CardRow(
+                                icon = Icons.lock,
+                                label = "Private",
+                                onClick = onOpenPrivate
+                            )
+                            first = false
+                        }
+                        if (!first) InsetDivider()
+                        CardRow(
+                            icon = Icons.broom,
+                            label = "Cleanup suggestions",
+                            onClick = onOpenCleanup
+                        )
+                        InsetDivider()
+                        CardRow(
+                            icon = Icons.delete,
+                            label = "Recently deleted",
+                            trailing = state.trashed.size.toString(),
+                            onClick = onOpenTrash
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -348,16 +449,18 @@ fun AlbumsScreen(
 @Composable
 private fun SectionHeader(
     title: String,
-    action: String? = null,
-    actionColor: Color = Color.Unspecified,
     showChevron: Boolean = false,
-    onAction: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null
 ) {
     val pal = LocalPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .then(
+                if (onClick != null) Modifier.pressTap(role = Role.Button, onClick = onClick)
+                else Modifier
+            )
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -369,21 +472,9 @@ private fun SectionHeader(
         )
         if (showChevron) {
             Glyph(
-                id = R.drawable.ic_chevron_right,
+                id = Icons.chevronRight,
                 modifier = Modifier.size(20.dp),
                 tint = pal.muted
-            )
-        }
-        if (action != null && onAction != null) {
-            Text(
-                text = action,
-                color = if (actionColor == Color.Unspecified) pal.text else actionColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .pressTap(role = Role.Button, onClick = onAction)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
     }
@@ -391,10 +482,10 @@ private fun SectionHeader(
 
 @Composable
 private fun SettingsCardShell(
-    pal: AppPalette,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val pal = LocalPalette.current
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = modifier
@@ -409,7 +500,8 @@ private fun SettingsCardShell(
 }
 
 @Composable
-private fun InsetDivider(pal: AppPalette) {
+private fun InsetDivider() {
+    val pal = LocalPalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -431,9 +523,9 @@ private fun CardRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .heightIn(min = 54.dp)
             .pressTap(role = Role.Button, onClick = onClick)
-            .padding(start = 16.dp, end = 12.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Glyph(
@@ -456,12 +548,12 @@ private fun CardRow(
                 text = trailing,
                 color = pal.muted,
                 fontSize = 14.sp,
-                modifier = Modifier.padding(start = 8.dp)
+                modifier = Modifier.padding(start = 12.dp)
             )
         }
         if (showChevron) {
             Glyph(
-                id = R.drawable.ic_chevron_right,
+                id = Icons.chevronRight,
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .size(18.dp),
@@ -471,12 +563,14 @@ private fun CardRow(
     }
 }
 
+/** Album cover + name/count below. Only the cover is clipped to the rounded shape. */
 @Composable
-private fun AlbumCard(
+fun AlbumCard(
     album: Album,
     imageLoader: ImageLoader,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCoverBounds: (Rect) -> Unit = {},
+    onClick: () -> Unit
 ) {
     val pal = LocalPalette.current
     val context = LocalContext.current
@@ -492,7 +586,6 @@ private fun AlbumCard(
     val coverShape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
             .pressTap(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -500,8 +593,9 @@ private fun AlbumCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .onGloballyPositioned { onCoverBounds(it.boundsInRoot()) }
                 .clip(coverShape)
-                .background(if (pal.isLight) Color(0xFFE6E6E9) else Color(0xFF19191C))
+                .background(Color(0xFF19191C))
         ) {
             if (request != null) {
                 AsyncImage(
@@ -517,14 +611,14 @@ private fun AlbumCard(
                         .fillMaxSize()
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF2B2B30), Color(0xFF151517))
+                                listOf(Color(0xFF26262A), Color(0xFF141416))
                             )
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Glyph(
-                        id = placeholderIcon(album.key),
-                        modifier = Modifier.size(36.dp),
+                        id = albumIcon(album.key),
+                        modifier = Modifier.size(34.dp),
                         tint = Color.White.copy(alpha = 0.42f)
                     )
                 }
@@ -547,7 +641,11 @@ private fun AlbumCard(
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = "${album.items.size} ${if (album.items.size == 1) "item" else "items"}",
+            text = if (album.key.startsWith(EMPTY_PREFIX) || (album.items.isEmpty() && album.key.startsWith(BUCKET_PREFIX))) {
+                "Empty"
+            } else {
+                "${album.items.size} ${if (album.items.size == 1) "item" else "items"}"
+            },
             color = pal.muted,
             fontSize = 11.5.sp,
             maxLines = 1,
@@ -559,245 +657,406 @@ private fun AlbumCard(
     }
 }
 
-private fun placeholderIcon(key: String): Int = when (key) {
-    ALBUM_FAVOURITES -> R.drawable.ic_heart
-    ALBUM_VIDEOS -> R.drawable.ic_video
-    ALBUM_PRIVATE -> R.drawable.ic_lock
-    ALBUM_RECENT, ALBUM_CAMERA, ALBUM_SCREENSHOTS -> R.drawable.ic_photos
-    else -> R.drawable.ic_folder
+/**
+ * 3-column album grid with drag-to-reorder.
+ * Long-press a cover (~400ms): it lifts (scale 1.05 + shadow) and follows the finger.
+ * Other covers shift live. The new order is saved on drop.
+ */
+@Composable
+fun ReorderableAlbumGrid(
+    albums: List<Album>,
+    imageLoader: ImageLoader,
+    modifier: Modifier = Modifier,
+    onCoverBounds: (String, Rect) -> Unit = { _, _ -> },
+    onOpen: (Album) -> Unit,
+    onReorder: (List<String>) -> Unit
+) {
+    val keys = remember(albums) { albums.map { it.key } }
+    var order by remember(keys) { mutableStateOf(keys) }
+    val ordered = remember(order, albums) {
+        order.mapNotNull { k -> albums.firstOrNull { it.key == k } }
+    }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragRoot by remember { mutableStateOf(Offset.Zero) }
+    var grabOffset by remember { mutableStateOf(Offset.Zero) }
+    var dragSize by remember { mutableStateOf(IntSize.Zero) }
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    val rects = remember { mutableStateMapOf<String, Rect>() }
+    val density = LocalDensity.current
+    val animations = LocalAnimationsEnabled.current
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { gridOrigin = it.positionInRoot() }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ordered.chunked(3).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowItems.forEach { album ->
+                        val dragging = dragKey == album.key
+                        AlbumCard(
+                            album = album,
+                            imageLoader = imageLoader,
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    rects[album.key] = coords.boundsInRoot()
+                                }
+                                .then(
+                                    if (animations) {
+                                        Modifier.pointerInput(album.key) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { local ->
+                                                    val rect = rects[album.key]
+                                                    if (rect != null) {
+                                                        dragKey = album.key
+                                                        dragSize = IntSize(
+                                                            rect.width.roundToInt(),
+                                                            rect.height.roundToInt()
+                                                        )
+                                                        grabOffset = local
+                                                        dragRoot = rect.topLeft + local
+                                                    }
+                                                },
+                                                onDrag = { change, amount ->
+                                                    change.consume()
+                                                    dragRoot += amount
+                                                    val k = dragKey ?: return@detectDragGesturesAfterLongPress
+                                                    val target = rects.entries
+                                                        .firstOrNull { it.key != k && it.value.contains(dragRoot) }
+                                                        ?.key
+                                                    if (target != null) {
+                                                        val from = order.indexOf(k)
+                                                        val to = order.indexOf(target)
+                                                        if (from >= 0 && to >= 0 && from != to) {
+                                                            order = order.toMutableList().apply {
+                                                                removeAt(from)
+                                                                add(to, k)
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    dragKey = null
+                                                    onReorder(order)
+                                                },
+                                                onDragCancel = {
+                                                    dragKey = null
+                                                    onReorder(order)
+                                                }
+                                            )
+                                        }
+                                    } else Modifier
+                                )
+                                .graphicsLayer {
+                                    alpha = if (dragging) 0f else 1f
+                                },
+                            onCoverBounds = { rect -> onCoverBounds(album.key, rect) },
+                            onClick = { if (dragKey == null) onOpen(album) }
+                        )
+                    }
+                    repeat(3 - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        val activeKey = dragKey
+        if (activeKey != null) {
+            val album = albums.firstOrNull { it.key == activeKey }
+            if (album != null && dragSize != IntSize.Zero) {
+                val x = dragRoot.x - gridOrigin.x - grabOffset.x
+                val y = dragRoot.y - gridOrigin.y - grabOffset.y
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                        .zIndex(6f)
+                        .then(
+                            with(density) {
+                                Modifier.size(dragSize.width.toDp(), dragSize.height.toDp())
+                            }
+                        )
+                        .graphicsLayer {
+                            scaleX = 1.05f
+                            scaleY = 1.05f
+                            transformOrigin = TransformOrigin.Center
+                        }
+                        .shadow(18.dp, RoundedCornerShape(20.dp))
+                ) {
+                    AlbumCard(
+                        album = album,
+                        imageLoader = imageLoader,
+                        modifier = Modifier.fillMaxSize(),
+                        onClick = {}
+                    )
+                }
+            }
+        }
+    }
 }
 
+// ---------- New album dialog (solid) ----------
+
 @Composable
-private fun AdjustSheet(
-    backdrop: Backdrop,
-    albumNames: List<String>,
+fun NewAlbumDialog(
+    state: GalleryState,
+    onDismiss: () -> Unit,
+    onCreated: (String) -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .tap(role = null) { onDismiss() }
+        )
+        val shape = RoundedCornerShape(24.dp)
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(DialogColor)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+                .tap(role = null) {}
+                .padding(horizontal = 22.dp, vertical = 22.dp)
+        ) {
+            var name by remember { mutableStateOf("") }
+            val cleaned = cleanAlbumName(name)
+            val valid = cleaned.isNotEmpty() && !state.albumNameExists(cleaned)
+            Text(
+                text = "New album",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(16.dp))
+            DarkInputField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = "Enter an album name",
+                underline = true
+            )
+            Spacer(Modifier.height(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PillButton(
+                    text = "Cancel",
+                    background = Color(0xFF3A3A3C),
+                    textColor = Color.White,
+                    onClick = onDismiss
+                )
+                Spacer(Modifier.width(10.dp))
+                PillButton(
+                    text = "Save",
+                    background = Blue,
+                    textColor = Color.White,
+                    enabled = valid,
+                    onClick = {
+                        if (valid && state.addEmptyAlbum(cleaned)) onCreated(cleaned)
+                    }
+                )
+            }
+        }
+    }
+}
+
+// ---------- Custom sheet (solid) ----------
+
+@Composable
+fun AlbumsCustomSheet(
     state: GalleryState,
     onDismiss: () -> Unit
 ) {
     val pal = LocalPalette.current
-    val scrollState = rememberScrollState()
-    Box(modifier = Modifier.fillMaxSize()) {
-        GlassBottomSheet(
-            backdrop = backdrop,
-            onDismiss = onDismiss,
-            modifier = Modifier.padding(horizontal = 14.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
-                    .heightIn(max = 580.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 10.dp)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(pal.text.copy(alpha = 0.28f))
-                )
-                Text(
-                    text = "Adjust pinned albums",
-                    color = pal.text,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp)
-                )
-                Text(
-                    text = "Recent, Camera, Videos, Screenshots and Favourites stay in Pin. App albums are pinned by default. Pick more albums to add there.",
-                    color = pal.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 12.dp)
-                )
-                if (albumNames.isEmpty()) {
-                    Text(
-                        text = "No custom albums yet.",
-                        color = pal.muted,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 18.dp)
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(scrollState)
-                    ) {
-                        albumNames.forEach { rawName ->
-                            val key = BUCKET_PREFIX + rawName
-                            val pinned = state.isPinned(key)
-                            val count = state.items.count { it.bucket == rawName && it.id !in state.hiddenIds }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = rawName,
-                                    color = pal.text,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = "$count",
-                                    color = pal.muted,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 10.dp)
-                                )
-                                val pillShape = RoundedCornerShape(50)
-                                Box(
-                                    modifier = Modifier
-                                        .height(34.dp)
-                                        .clip(pillShape)
-                                        .background(
-                                            if (pinned) Blue else pal.text.copy(alpha = 0.12f)
-                                        )
-                                        .pressTap(role = Role.Button) { state.setPinned(key, !pinned) }
-                                        .padding(horizontal = 16.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (pinned) "Pinned" else "Pin",
-                                        color = if (pinned) Color.White else pal.text,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 12.dp)
-                ) {
-                    GlassPillButton(
-                        text = "Done",
-                        backdrop = backdrop,
-                        onClick = onDismiss,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
-            }
-        }
+    val density = LocalDensity.current
+    var working by remember { mutableStateOf(state.sectionOrder) }
+    var hidden by remember { mutableStateOf(state.sectionHidden) }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val rowHeightPx = with(density) { 56.dp.toPx() }
+    val animatedSections = LocalAnimationsEnabled.current
+    val sheetIn = remember { Animatable(if (animatedSections) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (animatedSections) sheetIn.animateTo(1f, appSpringSpec(true))
     }
-}
 
-@Composable
-private fun CleanupSheet(
-    backdrop: Backdrop,
-    suggestions: List<MediaItem>,
-    onTrash: (List<MediaItem>) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val pal = LocalPalette.current
-    val scrollState = rememberScrollState()
+    fun labelOf(key: String): String = when (key) {
+        SECTION_MORE_ALBUMS -> "More albums"
+        SECTION_MEDIA_TYPE -> "Media type"
+        else -> "More"
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        GlassBottomSheet(
-            backdrop = backdrop,
-            onDismiss = onDismiss,
-            modifier = Modifier.padding(horizontal = 14.dp)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .tap(role = null) { onDismiss() }
+        )
+        val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(DialogColor)
+                .tap(role = null) {}
+                .graphicsLayer {
+                    translationY = (1f - sheetIn.value) * 700f
+                }
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 14.dp, bottom = 18.dp)
         ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                PillButton(
+                    text = "Cancel",
+                    background = Color(0xFF3A3A3C),
+                    textColor = Color.White,
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                Text(
+                    text = "Custom",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                PillButton(
+                    text = "Done",
+                    background = Blue,
+                    textColor = Color.White,
+                    onClick = {
+                        state.saveSectionOrder(working)
+                        state.saveSectionHidden(hidden)
+                        onDismiss()
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Sort albums by custom order or hide albums",
+                color = MutedText,
+                fontSize = 13.5.sp,
+                modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
+            )
+            val cardShape = RoundedCornerShape(20.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 10.dp, bottom = 16.dp)
+                    .clip(cardShape)
+                    .background(Color(0xFF111113))
+                    .padding(vertical = 4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(pal.text.copy(alpha = 0.28f))
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "Cleanup suggestions",
-                    color = pal.text,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(6.dp))
-                if (suggestions.isEmpty()) {
-                    Text(
-                        text = "No duplicate or very large files found.",
-                        color = pal.muted,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    GlassPillButton(
-                        text = "Done",
-                        backdrop = backdrop,
-                        onClick = onDismiss,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                } else {
-                    Text(
-                        text = "Extra copies and very large videos. Review the list before you delete.",
-                        color = pal.muted,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Column(
+                working.forEachIndexed { index, section ->
+                    val isDrag = dragKey == section
+                    val isHidden = section in hidden
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(scrollState)
-                    ) {
-                        suggestions.forEach { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = item.name,
-                                    color = pal.text,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = formatSize(item.size),
-                                    color = pal.muted,
-                                    fontSize = 12.sp
-                                )
+                            .height(56.dp)
+                            .graphicsLayer {
+                                translationY = if (isDrag) dragOffset else 0f
                             }
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                            .zIndex(if (isDrag) 2f else 0f)
+                            .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlassPillButton(
-                            text = "Cancel",
-                            backdrop = backdrop,
-                            onClick = onDismiss,
-                            primary = false
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .pointerInput(section, animatedSections) {
+                                    if (!animatedSections) return@pointerInput
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            dragKey = section
+                                            dragOffset = 0f
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            dragOffset += amount.y
+                                            val currentIndex = working.indexOf(section)
+                                            if (dragOffset > rowHeightPx * 0.5f && currentIndex < working.lastIndex) {
+                                                working = working.toMutableList().apply {
+                                                    removeAt(currentIndex)
+                                                    add(currentIndex + 1, section)
+                                                }
+                                                dragOffset -= rowHeightPx
+                                            } else if (dragOffset < -rowHeightPx * 0.5f && currentIndex > 0) {
+                                                working = working.toMutableList().apply {
+                                                    removeAt(currentIndex)
+                                                    add(currentIndex - 1, section)
+                                                }
+                                                dragOffset += rowHeightPx
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            dragKey = null
+                                            dragOffset = 0f
+                                        },
+                                        onDragCancel = {
+                                            dragKey = null
+                                            dragOffset = 0f
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Glyph(
+                                id = Icons.dragHandle,
+                                modifier = Modifier.size(22.dp),
+                                tint = MutedText
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = labelOf(section),
+                            color = Color.White,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(Modifier.width(10.dp))
-                        GlassPillButton(
-                            text = "Delete ${suggestions.size}",
-                            backdrop = backdrop,
-                            onClick = { onTrash(suggestions) }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .pressTap(role = Role.Checkbox) {
+                                    hidden = if (isHidden) hidden - section else hidden + section
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (!isHidden) Blue else Color.Transparent)
+                                    .border(
+                                        1.5.dp,
+                                        if (!isHidden) Blue else Color.White.copy(alpha = 0.4f),
+                                        RoundedCornerShape(6.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!isHidden) {
+                                    Glyph(
+                                        id = Icons.check,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -805,101 +1064,353 @@ private fun CleanupSheet(
     }
 }
 
+// ---------- More albums page ----------
+
 @Composable
-private fun TrashSheet(
-    backdrop: Backdrop,
-    items: List<MediaItem>,
-    onRestore: (MediaItem) -> Unit,
-    onDismiss: () -> Unit
+fun MoreAlbumsScreen(
+    state: GalleryState,
+    imageLoader: ImageLoader,
+    onBack: () -> Unit,
+    onOpenAlbum: (Album, Rect?) -> Unit
 ) {
     val pal = LocalPalette.current
-    val scrollState = rememberScrollState()
-    Box(modifier = Modifier.fillMaxSize()) {
-        GlassBottomSheet(
-            backdrop = backdrop,
-            onDismiss = onDismiss,
-            modifier = Modifier.padding(horizontal = 14.dp)
+    val statusTop = statusTopPadding()
+    val navBottom = navBottomPadding()
+    val coverBounds = remember { mutableMapOf<String, Rect>() }
+    val albums = remember(
+        state.items, state.hiddenIds, state.showPrivateAlbum,
+        state.pinnedOrder, state.moreOrder, state.emptyAlbums
+    ) {
+        buildAlbums(
+            state.items, state.hiddenIds, state.showPrivateAlbum,
+            state.pinnedOrder, state.moreOrder, state.emptyAlbums
+        )
+    }
+    val ordered = remember(albums, state.moreOrder) {
+        val index = state.moreOrder.withIndex().associate { it.value to it.index }
+        albums.all.sortedWith(
+            compareBy<Album> { index[it.key] ?: index[it.key.removePrefix(BUCKET_PREFIX)] ?: Int.MAX_VALUE }
+                .thenBy { albums.all.indexOf(it) }
+        )
+    }
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        val backdrop = rememberLayerBackdrop {
+            drawRect(pal.bg)
+            drawContent()
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .verticalScroll(rememberScrollState())
+                .padding(top = statusTop + 84.dp, bottom = navBottom + 28.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 10.dp, bottom = 16.dp)
-            ) {
+            ReorderableAlbumGrid(
+                albums = ordered,
+                imageLoader = imageLoader,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                onCoverBounds = { key, rect -> coverBounds[key] = rect },
+                onOpen = { album -> onOpenAlbum(album, coverBounds[album.key]) },
+                onReorder = { keys -> state.saveMoreOrder(keys) }
+            )
+        }
+        PageHeader(
+            backdrop = backdrop,
+            title = "More albums",
+            statusTop = statusTop,
+            onBack = onBack
+        )
+    }
+}
+
+// ---------- Cleanup page ----------
+
+@Composable
+fun CleanupScreen(
+    state: GalleryState,
+    imageLoader: ImageLoader,
+    onBack: () -> Unit,
+    onDelete: (List<MediaItem>) -> Unit
+) {
+    val pal = LocalPalette.current
+    val statusTop = statusTopPadding()
+    val navBottom = navBottomPadding()
+    val visibleItems = remember(state.items, state.hiddenIds, state.showPrivateAlbum) {
+        if (state.showPrivateAlbum) state.items else state.items.filter { it.id !in state.hiddenIds }
+    }
+    val suggestions = remember(visibleItems) { cleanupSuggestions(visibleItems) }
+    val total = remember(suggestions) { suggestions.sumOf { it.size } }
+    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val selectedItems = remember(suggestions, selected) { suggestions.filter { it.id in selected } }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        val backdrop = rememberLayerBackdrop {
+            drawRect(pal.bg)
+            drawContent()
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .padding(top = statusTop + 88.dp)
+        ) {
+            Text(
+                text = if (suggestions.isEmpty()) "Nothing to clean up"
+                else "${formatSize(total)} can be reclaimed · ${suggestions.size} items over 10 MB",
+                color = pal.muted,
+                fontSize = 13.5.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+            )
+            if (suggestions.isEmpty()) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(pal.text.copy(alpha = 0.28f))
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "Recently deleted",
-                    color = pal.text,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(6.dp))
-                if (items.isEmpty()) {
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = "There are no deleted items to restore.",
+                        text = "No photos or videos over 10 MB.",
                         color = pal.muted,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp
+                        fontSize = 15.sp
                     )
-                } else {
-                    Column(
+                }
+            } else {
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(
+                        start = 2.dp, end = 2.dp, top = 8.dp,
+                        bottom = navBottom + 96.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    gridItems(suggestions, key = { it.id }) { item ->
+                        val isSelected = item.id in selected
+                        MediaGridTile(
+                            item = item,
+                            imageLoader = imageLoader,
+                            selected = isSelected,
+                            showSize = true,
+                            onClick = {
+                                selected = if (isSelected) selected - item.id else selected + item.id
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        PageHeader(
+            backdrop = backdrop,
+            title = "Cleanup suggestions",
+            statusTop = statusTop,
+            onBack = onBack
+        )
+        if (suggestions.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                PillButton(
+                    text = if (selectedItems.isEmpty()) "Select items" else "Delete ${selectedItems.size}",
+                    background = Color.White,
+                    textColor = Color.Black,
+                    enabled = selectedItems.isNotEmpty(),
+                    onClick = { onDelete(selectedItems) }
+                )
+            }
+        }
+    }
+}
+
+// ---------- Recently deleted page ----------
+
+@Composable
+fun TrashScreen(
+    state: GalleryState,
+    imageLoader: ImageLoader,
+    onBack: () -> Unit,
+    onRestore: (MediaItem) -> Unit,
+    onDeletePermanently: (MediaItem) -> Unit
+) {
+    val pal = LocalPalette.current
+    val statusTop = statusTopPadding()
+    val navBottom = navBottomPadding()
+    val context = LocalContext.current
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        val backdrop = rememberLayerBackdrop {
+            drawRect(pal.bg)
+            drawContent()
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = 16.dp, end = 16.dp,
+                    top = statusTop + 88.dp, bottom = navBottom + 28.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (state.trashed.isEmpty()) {
+                Text(
+                    text = "There are no deleted items.",
+                    color = pal.muted,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(top = 24.dp)
+                )
+            } else {
+                state.trashed.forEach { item ->
+                    val request = remember(item.id, item.uri) {
+                        ImageRequest.Builder(context).data(item.uri).size(128).build()
+                    }
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(scrollState)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(pal.card)
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items.forEach { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        AsyncImage(
+                            model = request,
+                            contentDescription = item.name,
+                            imageLoader = imageLoader,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF141416))
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.name,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = formatSize(item.size),
+                                color = MutedText,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = item.name,
-                                    color = pal.text,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                val pillShape = RoundedCornerShape(50)
-                                Box(
+                                    text = "Restore",
+                                    color = Blue,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
-                                        .height(32.dp)
-                                        .clip(pillShape)
-                                        .background(pal.text.copy(alpha = 0.12f))
+                                        .clip(RoundedCornerShape(50))
                                         .pressTap(role = Role.Button) { onRestore(item) }
-                                        .padding(horizontal = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Restore",
-                                        color = pal.text,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Text(
+                                    text = "Delete permanently",
+                                    color = Color(0xFFFF453A),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .pressTap(role = Role.Button) { onDeletePermanently(item) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                GlassPillButton(
-                    text = "Done",
-                    backdrop = backdrop,
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+            }
+        }
+        PageHeader(
+            backdrop = backdrop,
+            title = "Recently deleted",
+            statusTop = statusTop,
+            onBack = onBack
+        )
+    }
+}
+
+/** Small grid tile used by Cleanup suggestions. */
+@Composable
+fun MediaGridTile(
+    item: MediaItem,
+    imageLoader: ImageLoader,
+    selected: Boolean,
+    showSize: Boolean,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val request = remember(item.id, item.uri) {
+        ImageRequest.Builder(context).data(item.uri).size(THUMB_PX).build()
+    }
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .background(Color(0xFF141416))
+            .tap(role = Role.Button, onClick = onClick)
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = item.name,
+            imageLoader = imageLoader,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (item.isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color.Black.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Glyph(
+                    id = Icons.play,
+                    modifier = Modifier.size(11.dp),
+                    tint = Color.White
+                )
+            }
+        }
+        if (showSize) {
+            Text(
+                text = formatSize(item.size),
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(22.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (selected) Color.White else Color.Black.copy(alpha = 0.35f))
+                .border(1.5.dp, Color.White, androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Glyph(
+                    id = Icons.check,
+                    modifier = Modifier.size(14.dp),
+                    tint = Color.Black
                 )
             }
         }

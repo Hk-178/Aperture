@@ -3,16 +3,27 @@ package com.aperture.gallery
 import android.content.Context
 import android.provider.Settings
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -29,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -38,21 +51,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +77,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -80,11 +98,13 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import kotlinx.coroutines.launch
 
 val PureBlack = Color.Black
 val GlassTint = Color(0x5C000000)
-val PanelTint = Color(0xB80C0C0E)
+val PanelTint = Color(0xCC111113)
 val CardColor = Color(0xFF161618)
+val DialogColor = Color(0xFF1C1C1E)
 val FieldColor = Color(0x66000000)
 val MutedText = Color(0xFF9C9CA2)
 val HeartRed = Color(0xFFFF3B5C)
@@ -105,32 +125,19 @@ data class AppPalette(
     val isLight: Boolean
 )
 
+/** Aperture is dark only. */
 val DarkPalette = AppPalette(
     bg = Color.Black,
     text = Color.White,
     muted = MutedText,
-    card = Color(0xFF1C1C1E),
+    card = DialogColor,
     cardAlt = CardColor,
-    divider = Color.White.copy(alpha = 0.07f),
+    divider = Color.White.copy(alpha = 0.08f),
     field = Color(0xFF0C0C0E),
     glassTint = GlassTint,
     panelTint = PanelTint,
     pillTint = Color(0x3DFFFFFF),
     isLight = false
-)
-
-val LightPalette = AppPalette(
-    bg = Color(0xFFF5F5F7),
-    text = Color(0xFF111113),
-    muted = Color(0xFF6E6E73),
-    card = Color.White,
-    cardAlt = Color(0xFFF0F0F2),
-    divider = Color.Black.copy(alpha = 0.08f),
-    field = Color(0xFFE9E9EC),
-    glassTint = Color(0x8CFFFFFF),
-    panelTint = Color(0xF2FFFFFF),
-    pillTint = Color(0xCCFFFFFF),
-    isLight = true
 )
 
 val LocalPalette = compositionLocalOf { DarkPalette }
@@ -144,20 +151,24 @@ fun systemAnimationsEnabled(context: Context): Boolean {
     return animator != 0f && transition != 0f && window != 0f
 }
 
-fun appSpringSpec(animations: Boolean): AnimationSpec<Float> =
-    if (animations) spring(dampingRatio = 0.82f, stiffness = 300f) else snap()
+const val SPRING_DAMPING = 0.82f
+const val SPRING_STIFFNESS = 300f
+
+fun <T> appSpringFor(animations: Boolean): FiniteAnimationSpec<T> =
+    if (animations) spring(dampingRatio = SPRING_DAMPING, stiffness = SPRING_STIFFNESS) else snap()
+
+fun appSpringSpec(animations: Boolean): FiniteAnimationSpec<Float> = appSpringFor(animations)
 
 @Composable
-fun appSpring(): AnimationSpec<Float> = appSpringSpec(LocalAnimationsEnabled.current)
+fun appSpring(): FiniteAnimationSpec<Float> = appSpringSpec(LocalAnimationsEnabled.current)
 
 @Composable
-fun appSpringDp(): AnimationSpec<Dp> =
-    if (LocalAnimationsEnabled.current) spring(dampingRatio = 0.82f, stiffness = 300f) else snap()
+fun appSpringDp(): FiniteAnimationSpec<Dp> = appSpringFor(LocalAnimationsEnabled.current)
 
 enum class MainTab(val label: String, @DrawableRes val icon: Int) {
-    PHOTOS("Photos", R.drawable.ic_photos),
-    ALBUMS("Albums", R.drawable.ic_albums),
-    CREATE("Create", R.drawable.ic_create)
+    PHOTOS("Photos", Icons.photos),
+    ALBUMS("Albums", Icons.albums),
+    CREATE("Create", Icons.create)
 }
 
 data class NavSideButton(
@@ -182,6 +193,18 @@ fun Modifier.glass(
         lens(lensHeight.toPx(), lensAmount.toPx())
     },
     onDrawSurface = { drawRect(tint) }
+)
+
+/** Blurred backdrop with no lens. Used for the progressive blur header. */
+fun Modifier.progressiveBlur(
+    backdrop: Backdrop,
+    radius: Dp,
+    tintAlpha: Float = 0f
+): Modifier = drawBackdrop(
+    backdrop = backdrop,
+    shape = { RectangleShape },
+    effects = { blur(radius.toPx()) },
+    onDrawSurface = { if (tintAlpha > 0f) drawRect(Color.Black.copy(alpha = tintAlpha)) }
 )
 
 fun Modifier.tap(
@@ -223,6 +246,36 @@ fun Modifier.pressTap(
         )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.longPressTap(
+    enabled: Boolean = true,
+    role: Role? = Role.Button,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = appSpring(),
+        label = "press-scale"
+    )
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+}
+
 @Composable
 fun Glyph(
     @DrawableRes id: Int,
@@ -247,25 +300,14 @@ fun navBottomPadding(): Dp = WindowInsets.navigationBars.asPaddingValues().calcu
 @Composable
 fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (palette.isLight) {
-            lightColorScheme(
-                primary = Color(0xFF111113),
-                onPrimary = Color.White,
-                background = palette.bg,
-                onBackground = palette.text,
-                surface = palette.card,
-                onSurface = palette.text
-            )
-        } else {
-            darkColorScheme(
-                primary = Color.White,
-                onPrimary = Color.Black,
-                background = PureBlack,
-                onBackground = Color.White,
-                surface = CardColor,
-                onSurface = Color.White
-            )
-        },
+        colorScheme = darkColorScheme(
+            primary = Color.White,
+            onPrimary = Color.Black,
+            background = PureBlack,
+            onBackground = Color.White,
+            surface = DialogColor,
+            onSurface = Color.White
+        ),
         content = content
     )
 }
@@ -308,45 +350,42 @@ fun GlassCircleButton(
     }
 }
 
+/** Round page header: glass back button, title shifted right beside it. */
 @Composable
-fun GlassPillButton(
-    text: String,
+fun PageHeader(
     backdrop: Backdrop,
-    onClick: () -> Unit,
+    title: String,
+    statusTop: Dp,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    primary: Boolean = true,
-    enabled: Boolean = true
+    trailing: @Composable RowScope.() -> Unit = {}
 ) {
     val pal = LocalPalette.current
-    val shape = RoundedCornerShape(50)
-    Box(
+    Row(
         modifier = modifier
-            .height(44.dp)
-            .pressTap(enabled = enabled, onClick = onClick)
-            .glass(
-                backdrop = backdrop,
-                shape = shape,
-                tint = if (primary) (if (pal.isLight) Color(0xE6111113) else Color(0x52FFFFFF)) else pal.glassTint,
-                blurRadius = 12.dp,
-                lensHeight = 8.dp,
-                lensAmount = 16.dp
-            )
-            .clip(shape)
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .padding(top = statusTop)
+            .padding(horizontal = 16.dp)
+            .height(58.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = text,
-            color = when {
-                !enabled -> pal.text.copy(alpha = 0.4f)
-                primary && pal.isLight -> Color.White
-                primary && !pal.isLight -> Color.White
-                else -> pal.text
-            },
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+        GlassCircleButton(
+            backdrop = backdrop,
+            icon = Icons.back,
+            contentDescription = "Back",
+            onClick = onBack
         )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = title,
+            color = pal.text,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        trailing()
     }
 }
 
@@ -355,10 +394,13 @@ fun MainTopBar(
     backdrop: Backdrop,
     title: String,
     statusTop: Dp,
-    state: GalleryState,
     onMenuClick: () -> Unit,
     showSearch: Boolean = true,
-    onSearchClick: (() -> Unit)? = null,
+    searchOpen: Boolean = false,
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
     leadingBack: (() -> Unit)? = null,
     titleSize: TextUnit = 34.sp
 ) {
@@ -370,13 +412,13 @@ fun MainTopBar(
             .padding(horizontal = 16.dp)
             .height(58.dp)
     ) {
-        if (state.searchOpen) {
+        if (searchOpen) {
             SearchField(
                 backdrop = backdrop,
-                query = state.query,
-                onQueryChange = { state.query = it },
-                onClose = { state.closeSearch() },
-                placeholder = if (title == "Albums") "Search albums" else "Search photos"
+                query = query,
+                onQueryChange = onQueryChange,
+                onClose = onCloseSearch,
+                placeholder = "Search photos and albums"
             )
         } else {
             Row(
@@ -386,7 +428,7 @@ fun MainTopBar(
                 if (leadingBack != null) {
                     GlassCircleButton(
                         backdrop = backdrop,
-                        icon = R.drawable.ic_back,
+                        icon = Icons.back,
                         contentDescription = "Back",
                         onClick = leadingBack
                     )
@@ -406,15 +448,15 @@ fun MainTopBar(
                 if (showSearch) {
                     GlassCircleButton(
                         backdrop = backdrop,
-                        icon = R.drawable.ic_search,
+                        icon = Icons.search,
                         contentDescription = "Search",
-                        onClick = { if (onSearchClick != null) onSearchClick() else state.openSearch() }
+                        onClick = onOpenSearch
                     )
                     Spacer(Modifier.width(8.dp))
                 }
                 GlassCircleButton(
                     backdrop = backdrop,
-                    icon = R.drawable.ic_more,
+                    icon = Icons.more,
                     contentDescription = "More options",
                     onClick = onMenuClick
                 )
@@ -432,31 +474,44 @@ private fun SearchField(
     placeholder: String
 ) {
     val pal = LocalPalette.current
+    val animations = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(50)
+    val progress = remember { Animatable(if (animations) 0f else 1f) }
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
         keyboard?.show()
+    }
+    LaunchedEffect(Unit) {
+        if (animations) progress.animateTo(1f, appSpringSpec(true))
+    }
+    fun collapse() {
+        scope.launch {
+            keyboard?.hide()
+            if (animations) progress.animateTo(0f, appSpringSpec(true))
+            onClose()
+        }
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .glass(
-                backdrop = backdrop,
-                shape = shape,
-                tint = if (pal.isLight) Color(0xD9FFFFFF) else Color(0x990A0A0C),
-                blurRadius = 16.dp,
-                lensHeight = 8.dp,
-                lensAmount = 18.dp
-            )
+            .graphicsLayer {
+                val p = progress.value
+                scaleX = 0.3f + 0.7f * p
+                scaleY = 0.6f + 0.4f * p
+                alpha = p.coerceIn(0f, 1f)
+                transformOrigin = TransformOrigin(1f, 0.5f)
+            }
+            .background(Color(0xE60C0C0E), shape)
             .clip(shape)
             .padding(start = 15.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Glyph(
-            id = R.drawable.ic_search,
+            id = Icons.search,
             modifier = Modifier.size(18.dp),
             tint = pal.text.copy(alpha = 0.75f)
         )
@@ -490,11 +545,11 @@ private fun SearchField(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .tap { onClose() },
+                .tap { collapse() },
             contentAlignment = Alignment.Center
         ) {
             Glyph(
-                id = R.drawable.ic_close,
+                id = Icons.close,
                 modifier = Modifier.size(16.dp),
                 tint = pal.text.copy(alpha = 0.85f),
                 contentDescription = "Close search"
@@ -512,7 +567,6 @@ fun AppBottomBar(
     left: NavSideButton? = null,
     right: NavSideButton? = null
 ) {
-    val pal = LocalPalette.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -527,14 +581,7 @@ fun AppBottomBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                if (left != null) {
-                    GlassCircleButton(
-                        backdrop = backdrop,
-                        icon = left.icon,
-                        contentDescription = left.description,
-                        onClick = left.onClick
-                    )
-                }
+                if (left != null) SideButton(backdrop, left)
             }
             Spacer(Modifier.width(8.dp))
             Box(
@@ -553,15 +600,49 @@ fun AppBottomBar(
             }
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                if (right != null) {
-                    GlassCircleButton(
-                        backdrop = backdrop,
-                        icon = right.icon,
-                        contentDescription = right.description,
-                        onClick = right.onClick
-                    )
-                }
+                if (right != null) SideButton(backdrop, right)
             }
+        }
+    }
+}
+
+@Composable
+private fun SideButton(backdrop: Backdrop, button: NavSideButton) {
+    val animations = LocalAnimationsEnabled.current
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(button.icon) {
+        if (animations) {
+            pop.snapTo(0.5f)
+            pop.animateTo(1f, appSpringSpec(true))
+        } else {
+            pop.snapTo(1f)
+        }
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedContent(
+            targetState = button.icon,
+            transitionSpec = {
+                if (animations) {
+                    (scaleIn(appSpringSpec(true), initialScale = 0.35f) + fadeIn(tween(110))) togetherWith
+                        (scaleOut(tween(90), targetScale = 0.35f) + fadeOut(tween(80)))
+                } else {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                }
+            },
+            label = "side-icon-morph"
+        ) { icon ->
+            GlassCircleButton(
+                backdrop = backdrop,
+                icon = icon,
+                contentDescription = button.description,
+                onClick = { if (icon == button.icon) button.onClick() }
+            )
         }
     }
 }
@@ -601,7 +682,7 @@ private fun NavPill(
                 .glass(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(50),
-                    tint = if (pal.isLight) Color(0xFF111113) else Color(0x3DFFFFFF),
+                    tint = Color(0x3DFFFFFF),
                     blurRadius = 8.dp,
                     lensHeight = 6.dp,
                     lensAmount = 14.dp
@@ -610,32 +691,20 @@ private fun NavPill(
         Row(modifier = Modifier.matchParentSize()) {
             MainTab.entries.forEach { tab ->
                 val isSelected = tab == selected
-                val textColor = when {
-                    pal.isLight && isSelected -> Color.White
-                    pal.isLight -> Color(0xFF111113).copy(alpha = 0.62f)
-                    else -> Color.White.copy(alpha = if (isSelected) 1f else 0.66f)
-                }
-                Row(
+                val tint = Color.White.copy(alpha = if (isSelected) 1f else 0.62f)
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(50))
                         .pressTap(role = Role.Tab) { onSelect(tab) },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    contentAlignment = Alignment.Center
                 ) {
                     Glyph(
                         id = tab.icon,
-                        modifier = Modifier.size(17.dp),
-                        tint = textColor
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        text = tab.label,
-                        color = textColor,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1
+                        modifier = Modifier.size(22.dp),
+                        tint = tint,
+                        contentDescription = tab.label
                     )
                 }
             }
@@ -652,15 +721,16 @@ data class MenuEntry(
     val onClick: (() -> Unit)? = null
 )
 
+/** Small glass popup menu: wrap content height, anchored to its button with scale origin. */
 @Composable
 fun BoxScope.GlassMenu(
     backdrop: Backdrop,
     entries: List<MenuEntry>,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 236.dp,
-    rowHeight: Dp = 46.dp,
-    corner: Dp = 22.dp,
+    width: Dp = 200.dp,
+    rowHeight: Dp = 44.dp,
+    corner: Dp = 20.dp,
     origin: TransformOrigin = TransformOrigin(1f, 0f)
 ) {
     val pal = LocalPalette.current
@@ -695,16 +765,16 @@ fun BoxScope.GlassMenu(
             )
             .clip(shape)
             .tap(role = null) {}
-            .padding(vertical = 6.dp)
+            .padding(vertical = 5.dp)
     ) {
         entries.forEach { entry ->
             if (entry.header) {
                 Text(
                     text = entry.label,
                     color = pal.muted,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)
                 )
             } else {
                 Row(
@@ -715,16 +785,16 @@ fun BoxScope.GlassMenu(
                             entry.onClick?.invoke()
                             onDismiss()
                         }
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (entry.icon != null) {
                         Glyph(
                             id = entry.icon,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(17.dp),
                             tint = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f)
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                     }
                     Text(
                         text = entry.label,
@@ -736,15 +806,15 @@ fun BoxScope.GlassMenu(
                         modifier = Modifier.weight(1f)
                     )
                     if (entry.checked != null) {
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         if (entry.checked) {
                             Glyph(
-                                id = R.drawable.ic_check,
-                                modifier = Modifier.size(18.dp),
+                                id = Icons.check,
+                                modifier = Modifier.size(16.dp),
                                 tint = pal.text
                             )
                         } else {
-                            Spacer(Modifier.size(18.dp))
+                            Spacer(Modifier.size(16.dp))
                         }
                     }
                 }
@@ -753,46 +823,37 @@ fun BoxScope.GlassMenu(
     }
 }
 
+/** Solid dark bottom sheet (#1C1C1E, 32dp top radius). No glass. */
 @Composable
-fun BoxScope.GlassBottomSheet(
-    backdrop: Backdrop,
+fun BoxScope.SolidBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val pal = LocalPalette.current
     Box(
         modifier = Modifier
             .matchParentSize()
             .tap(role = null) { onDismiss() }
     )
-    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+    val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     Column(
         modifier = modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .glass(
-                backdrop = backdrop,
-                shape = shape,
-                tint = pal.panelTint,
-                blurRadius = 22.dp,
-                lensHeight = 12.dp,
-                lensAmount = 26.dp
-            )
             .clip(shape)
+            .background(DialogColor)
             .tap(role = null) {}
             .navigationBarsPadding(),
         content = content
     )
 }
 
+/** Solid dark dialog card (#1C1C1E). No glass. */
 @Composable
-fun BoxScope.GlassDialog(
-    backdrop: Backdrop,
+fun BoxScope.SolidDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val pal = LocalPalette.current
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -801,27 +862,50 @@ fun BoxScope.GlassDialog(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.28f))
+                .background(Color.Black.copy(alpha = 0.55f))
                 .tap(role = null) { onDismiss() }
         )
-        val shape = RoundedCornerShape(28.dp)
+        val shape = RoundedCornerShape(24.dp)
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 24.dp)
                 .fillMaxWidth()
-                .glass(
-                    backdrop = backdrop,
-                    shape = shape,
-                    tint = pal.panelTint,
-                    blurRadius = 24.dp,
-                    lensHeight = 12.dp,
-                    lensAmount = 26.dp
-                )
                 .clip(shape)
+                .background(DialogColor)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
                 .tap(role = null) {}
-                .padding(22.dp),
+                .padding(horizontal = 22.dp, vertical = 22.dp),
             content = content
+        )
+    }
+}
+
+@Composable
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    background: Color = Color.White,
+    textColor: Color = Color.Black,
+    enabled: Boolean = true
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(shape)
+            .background(if (enabled) background else background.copy(alpha = 0.28f))
+            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) textColor else textColor.copy(alpha = 0.5f),
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }
@@ -861,29 +945,208 @@ fun DarkInputField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    underline: Boolean = false
 ) {
     val pal = LocalPalette.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(46.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(pal.field)
-            .border(1.dp, pal.divider, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        if (value.isEmpty()) {
-            Text(text = placeholder, color = pal.text.copy(alpha = 0.42f), fontSize = 15.sp)
+    if (underline) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        Column(modifier = modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(text = placeholder, color = Color.White.copy(alpha = 0.42f), fontSize = 16.sp)
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    cursorBrush = SolidColor(Blue),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(Blue)
+            )
         }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
-            cursorBrush = SolidColor(pal.text),
-            modifier = Modifier.fillMaxWidth()
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(pal.field)
+                .border(1.dp, pal.divider, RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (value.isEmpty()) {
+                Text(text = placeholder, color = pal.text.copy(alpha = 0.42f), fontSize = 15.sp)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
+                cursorBrush = SolidColor(pal.text),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+fun BoxScope.ConfirmDeleteDialog(
+    title: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    SolidDialog(onDismiss = onDismiss) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
         )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "It will be moved to Recently deleted.",
+            color = MutedText,
+            fontSize = 14.sp,
+            lineHeight = 20.sp
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Cancel",
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .pressTap(role = Role.Button, onClick = onDismiss)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            PillButton(
+                text = "Delete",
+                background = Color.White,
+                textColor = Color.Black,
+                onClick = onConfirm
+            )
+        }
+    }
+}
+
+/** Solid album chooser used by Move to album from selection mode and the viewer. */
+@Composable
+fun BoxScope.AlbumChooserDialog(
+    title: String,
+    albums: List<String>,
+    confirmLabel: String,
+    onChoose: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newAlbum by remember { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    SolidDialog(onDismiss = onDismiss) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(14.dp))
+        if (albums.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 210.dp)
+                    .verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                albums.forEach { album ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .pressTap(role = Role.Button) { onChoose(album) }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Glyph(
+                            id = Icons.folder,
+                            modifier = Modifier.size(18.dp),
+                            tint = Color.White.copy(alpha = 0.8f)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = album,
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        } else {
+            Text(
+                text = "No albums yet. Type a name to make one.",
+                color = MutedText,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        DarkInputField(
+            value = newAlbum,
+            onValueChange = { newAlbum = it },
+            placeholder = "New album name"
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Cancel",
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .pressTap(role = Role.Button, onClick = onDismiss)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            PillButton(
+                text = confirmLabel,
+                background = Blue,
+                textColor = Color.White,
+                enabled = newAlbum.isNotBlank(),
+                onClick = { if (newAlbum.isNotBlank()) onChoose(newAlbum) }
+            )
+        }
     }
 }

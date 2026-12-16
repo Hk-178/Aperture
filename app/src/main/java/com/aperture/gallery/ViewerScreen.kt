@@ -1,12 +1,17 @@
 package com.aperture.gallery
 
-import android.graphics.Color as AndroidColor
+import android.app.WallpaperManager
+import android.content.Context
+import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
-import android.widget.VideoView
+import android.util.Log
+import android.view.Surface
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -17,29 +22,25 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,8 +61,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,8 +78,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -92,16 +94,19 @@ import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import kotlin.math.abs
+
+private const val VIDEO_TAG = "ApertureVideo"
 
 private enum class AlbumAction { MOVE, COPY }
 
 private class VideoHandle(initialMuted: Boolean) {
-    var videoView by mutableStateOf<VideoView?>(null)
+    var textureView by mutableStateOf<TextureView?>(null)
     var player by mutableStateOf<MediaPlayer?>(null)
     var prepared by mutableStateOf(false)
     var playing by mutableStateOf(false)
@@ -110,15 +115,73 @@ private class VideoHandle(initialMuted: Boolean) {
     var speed by mutableFloatStateOf(1f)
     var muted by mutableStateOf(initialMuted)
     var autoStarted by mutableStateOf(false)
+    var aspect by mutableFloatStateOf(16f / 9f)
+    var surfaceTexture: SurfaceTexture? = null
+    private var pendingPlay = false
+
+    fun prepare(context: Context, item: MediaItem, autoPlay: Boolean) {
+        val st = surfaceTexture ?: return
+        if (player != null) return
+        runCatching {
+            val mp = MediaPlayer()
+            player = mp
+            mp.setSurface(Surface(st))
+            mp.setDataSource(context, item.uri)
+            mp.isLooping = true
+            mp.setOnPreparedListener { p ->
+                if (player !== p) return@setOnPreparedListener
+                durationMs = p.duration.coerceAtLeast(0)
+                val vw = p.videoWidth
+                val vh = p.videoHeight
+                if (vw > 0 && vh > 0) aspect = vw.toFloat() / vh.toFloat()
+                applyMuted()
+                applySpeed()
+                prepared = true
+                if (pendingPlay || (autoPlay && !autoStarted)) {
+                    pendingPlay = false
+                    play()
+                }
+            }
+            mp.setOnCompletionListener { playing = false }
+            mp.setOnErrorListener { _, what, extra ->
+                Log.e(VIDEO_TAG, "MediaPlayer error what=$what extra=$extra")
+                playing = false
+                prepared = false
+                true
+            }
+            mp.prepareAsync()
+        }.onFailure {
+            Log.e(VIDEO_TAG, "MediaPlayer prepare failed", it)
+            prepared = false
+        }
+    }
+
+    fun release() {
+        val mp = player
+        player = null
+        prepared = false
+        playing = false
+        if (mp != null) {
+            runCatching { mp.setSurface(null) }
+            runCatching { mp.reset() }
+            runCatching { mp.release() }
+        }
+    }
 
     fun play() {
-        videoView?.start()
+        val mp = player
+        if (mp == null || !prepared) {
+            pendingPlay = true
+            return
+        }
+        runCatching { mp.start() }
         playing = true
         autoStarted = true
     }
 
     fun pause() {
-        videoView?.pause()
+        pendingPlay = false
+        runCatching { player?.pause() }
         playing = false
     }
 
@@ -128,20 +191,33 @@ private class VideoHandle(initialMuted: Boolean) {
 
     fun seekTo(ms: Int) {
         val target = ms.coerceIn(0, durationMs.coerceAtLeast(1))
-        videoView?.seekTo(target)
+        runCatching { player?.seekTo(target) }
         positionMs = target
+    }
+
+    private fun applySpeed() {
+        val mp = player ?: return
+        runCatching {
+            val params = mp.playbackParams
+            params.speed = speed
+            mp.playbackParams = params
+            if (!playing) runCatching { mp.pause() }
+        }
     }
 
     fun changeSpeed(value: Float) {
         speed = value
-        val mp = player ?: return
-        runCatching { mp.playbackParams = mp.playbackParams.setSpeed(value) }
+        applySpeed()
+    }
+
+    private fun applyMuted() {
+        val vol = if (muted) 0f else 1f
+        runCatching { player?.setVolume(vol, vol) }
     }
 
     fun changeMuted(value: Boolean) {
         muted = value
-        val vol = if (value) 0f else 1f
-        runCatching { player?.setVolume(vol, vol) }
+        applyMuted()
     }
 }
 
@@ -150,23 +226,25 @@ fun ViewerScreen(
     items: List<MediaItem>,
     startId: Long,
     origin: Rect?,
+    originFor: (Long) -> Rect?,
     state: GalleryState,
     imageLoader: ImageLoader,
     albumNames: List<String>,
+    onBeforeClose: (Long) -> Unit,
     onClose: () -> Unit,
     onMoveToAlbum: (MediaItem, String) -> Unit,
     onCopyToAlbum: (MediaItem, String) -> Unit,
     onRename: (MediaItem, String) -> Unit,
-    onSetAs: (MediaItem) -> Unit,
     onSetContactAvatar: (MediaItem) -> Unit,
     onConvertPdf: (MediaItem) -> Unit,
-    onSetWallpaper: (MediaItem) -> Unit,
+    onSetWallpaper: (MediaItem, Int) -> Unit,
     onConvertCompatible: (MediaItem) -> Unit,
     onCaptureFrame: (MediaItem, Long) -> Unit,
     onLens: (MediaItem) -> Unit,
     onEdit: (MediaItem) -> Unit,
     onShare: (MediaItem) -> Unit,
-    onTrash: (List<MediaItem>) -> Unit
+    onTrash: (List<MediaItem>) -> Unit,
+    onOpenAlbum: (String) -> Unit
 ) {
     if (items.isEmpty()) {
         LaunchedEffect(Unit) { onClose() }
@@ -176,6 +254,7 @@ fun ViewerScreen(
 
     val animations = LocalAnimationsEnabled.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
     val today = remember(state.refreshTick) { LocalDate.now() }
@@ -193,18 +272,29 @@ fun ViewerScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var infoOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
+    var wallpaperOpen by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<AlbumAction?>(null) }
     var speedOpen by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    var closeOrigin by remember { mutableStateOf<Rect?>(null) }
     var swipeProgress by remember { mutableFloatStateOf(0f) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val videoHandles = remember { mutableStateMapOf<Long, VideoHandle>() }
     val currentVideoHandle = if (currentItem.isVideo) videoHandles[currentItem.id] else null
+    val originForState = rememberUpdatedState(originFor)
+    val beforeCloseState = rememberUpdatedState(onBeforeClose)
 
     val openProgress = remember { Animatable(if (animations && origin != null) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (animations && origin != null) openProgress.animateTo(1f, appSpringSpec(true))
     }
+    val infoProgress by animateFloatAsState(
+        targetValue = if (infoOpen) 1f else 0f,
+        animationSpec = appSpringSpec(animations),
+        label = "info-progress"
+    )
+
     var edgeBouncePx by remember { mutableFloatStateOf(0f) }
     val edgeBounceAnim = remember { Animatable(0f) }
     fun releaseEdgeBounce() {
@@ -227,7 +317,11 @@ fun ViewerScreen(
         if (closing) return
         closing = true
         uiVisible = false
-        if (animations && origin != null) {
+        infoOpen = false
+        val target = originForState.value(currentItem.id) ?: origin
+        beforeCloseState.value(currentItem.id)
+        if (animations && target != null) {
+            closeOrigin = target
             swipeProgress = 0f
             scope.launch {
                 openProgress.animateTo(0f, appSpringSpec(true))
@@ -243,15 +337,18 @@ fun ViewerScreen(
         swipeProgress = 0f
         speedOpen = false
         menuOpen = false
+        infoOpen = false
     }
 
     BackHandler(enabled = true) {
         when {
+            deleteOpen -> deleteOpen = false
+            wallpaperOpen -> wallpaperOpen = false
+            renameOpen -> renameOpen = false
+            albumDialog != null -> albumDialog = null
             menuOpen -> menuOpen = false
             speedOpen -> speedOpen = false
             infoOpen -> infoOpen = false
-            renameOpen -> renameOpen = false
-            albumDialog != null -> albumDialog = null
             else -> requestClose()
         }
     }
@@ -260,12 +357,20 @@ fun ViewerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (openProgress.value * (1f - swipeProgress.coerceIn(0f, 1f) * 0.92f)).coerceIn(0f, 1f)))
+                .background(
+                    Color.Black.copy(
+                        alpha = (openProgress.value * (1f - swipeProgress.coerceIn(0f, 1f) * 0.92f))
+                            .coerceIn(0f, 1f)
+                    )
+                )
         ) {
             val backdrop = rememberLayerBackdrop {
                 drawRect(Color.Black)
                 drawContent()
             }
+
+            val activeOrigin = if (closing) closeOrigin else (originForState.value(currentItem.id) ?: origin)
+            val infoScale = 1f - 0.55f * infoProgress
 
             Box(
                 modifier = Modifier
@@ -277,20 +382,27 @@ fun ViewerScreen(
                         .fillMaxSize()
                         .onGloballyPositioned { containerSize = it.size }
                         .graphicsLayer {
-                            val o = origin
+                            val o = activeOrigin
                             val k = 1f - openProgress.value
+                            var sx = 1f
+                            var sy = 1f
                             var tx = 0f
                             var ty = 0f
                             if (o != null && k > 0f && containerSize.width > 0 && containerSize.height > 0) {
-                                scaleX = 1f + (o.width / containerSize.width - 1f) * k
-                                scaleY = 1f + (o.height / containerSize.height - 1f) * k
+                                sx = 1f + (o.width / containerSize.width - 1f) * k
+                                sy = 1f + (o.height / containerSize.height - 1f) * k
                                 tx = (o.center.x - containerSize.width / 2f) * k
                                 ty = (o.center.y - containerSize.height / 2f) * k
                             }
+                            val h = containerSize.height.toFloat()
+                            scaleX = sx * infoScale
+                            scaleY = sy * infoScale
                             translationX = tx + edgeBouncePx
-                            translationY = ty
+                            translationY = ty - (h * (1f - infoScale) / 2f)
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
                         }
                         .pointerInput(Unit) {
+                            if (infoOpen) return@pointerInput
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
                                 val maxBounce = 96.dp.toPx()
@@ -324,7 +436,7 @@ fun ViewerScreen(
                         modifier = Modifier.fillMaxSize(),
                         beyondViewportPageCount = 1,
                         pageSpacing = 12.dp,
-                        userScrollEnabled = !isZoomed,
+                        userScrollEnabled = !isZoomed && !infoOpen,
                         overscrollEffect = null
                     ) { page ->
                         val item = items.getOrNull(page) ?: return@HorizontalPager
@@ -335,9 +447,15 @@ fun ViewerScreen(
                                     item = item,
                                     autoplay = state.autoplayMuted,
                                     isCurrent = isCurrent,
-                                    overlaysVisible = uiVisible,
+                                    overlaysVisible = uiVisible && !infoOpen,
                                     handles = videoHandles,
-                                    onToggleUi = { uiVisible = !uiVisible }
+                                    onToggleUi = { uiVisible = !uiVisible },
+                                    onSwipeUp = {
+                                        if (isCurrent && !infoOpen) {
+                                            infoOpen = true
+                                            uiVisible = true
+                                        }
+                                    }
                                 )
                             } else {
                                 ZoomableImagePage(
@@ -345,12 +463,22 @@ fun ViewerScreen(
                                     imageLoader = imageLoader,
                                     isCurrent = isCurrent,
                                     animations = animations,
+                                    infoOpen = infoOpen,
                                     onZoomChanged = { zoomed -> if (isCurrent) isZoomed = zoomed },
-                                    onTap = { uiVisible = !uiVisible },
-                                    onSwipeProgress = { progress ->
-                                        if (isCurrent) swipeProgress = progress
+                                    onTap = {
+                                        if (infoOpen) infoOpen = false else uiVisible = !uiVisible
                                     },
-                                    onSwipeClose = { requestClose() }
+                                    onSwipeProgress = { progress ->
+                                        if (isCurrent && !infoOpen) swipeProgress = progress
+                                    },
+                                    onSwipeClose = { requestClose() },
+                                    onSwipeUp = {
+                                        if (isCurrent && !infoOpen) {
+                                            infoOpen = true
+                                            uiVisible = true
+                                        }
+                                    },
+                                    onSwipeDownWhenInfo = { infoOpen = false }
                                 )
                             }
                         }
@@ -360,6 +488,27 @@ fun ViewerScreen(
 
             val enterSpec = if (animations) fadeIn(androidx.compose.animation.core.tween(200)) else fadeIn(androidx.compose.animation.core.tween(0))
             val exitSpec = if (animations) fadeOut(androidx.compose.animation.core.tween(200)) else fadeOut(androidx.compose.animation.core.tween(0))
+
+            if (infoOpen) {
+                InfoPanel(
+                    item = currentItem,
+                    onDismiss = { infoOpen = false },
+                    onOpenAlbum = { bucket ->
+                        infoOpen = false
+                        onOpenAlbum(bucket)
+                        onClose()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.55f)
+                        .graphicsLayer {
+                            translationY = (1f - infoProgress) * 320f
+                            alpha = infoProgress.coerceIn(0f, 1f)
+                        }
+                )
+            }
+
             AnimatedVisibility(
                 visible = uiVisible,
                 enter = enterSpec,
@@ -384,19 +533,6 @@ fun ViewerScreen(
                                 )
                             )
                     )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(navBottom + 300.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.48f to Color.Black.copy(alpha = 0.5f),
-                                    1f to Color.Black.copy(alpha = 0.92f)
-                                )
-                            )
-                    )
 
                     ViewerTopBar(
                         backdrop = backdrop,
@@ -416,7 +552,21 @@ fun ViewerScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                     ) {
-                        if (!currentItem.isVideo) {
+                        if (!infoOpen) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(navBottom + 260.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.55f to Color.Black.copy(alpha = 0.5f),
+                                            1f to Color.Black.copy(alpha = 0.85f)
+                                        )
+                                    )
+                            )
+                        }
+                        if (!infoOpen) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -434,37 +584,34 @@ fun ViewerScreen(
                                     OverlayChip(text = "Google Lens", onClick = { onLens(currentItem) })
                                 }
                             }
-                        } else if (currentVideoHandle != null) {
-                            VideoControls(
-                                handle = currentVideoHandle,
-                                backdrop = backdrop,
-                                onSpeedClick = { speedOpen = true },
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-                            )
+                            if (!currentItem.isVideo) {
+                                Filmstrip(
+                                    items = items,
+                                    imageLoader = imageLoader,
+                                    pagerState = pagerState,
+                                    overlaysVisible = uiVisible,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else if (currentVideoHandle != null) {
+                                VideoControls(
+                                    handle = currentVideoHandle,
+                                    onSpeedClick = { speedOpen = true },
+                                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 2.dp)
+                                )
+                            }
                         }
-                        Filmstrip(
-                            backdrop = backdrop,
-                            items = items,
-                            imageLoader = imageLoader,
-                            pagerState = pagerState,
-                            videoProgress = if (currentItem.isVideo) {
-                                currentVideoHandle?.let { handle ->
-                                    if (handle.durationMs > 0) {
-                                        (handle.positionMs.toFloat() / handle.durationMs).coerceIn(0f, 1f)
-                                    } else 0f
-                                }
-                            } else null,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         ViewerBottomBar(
-                            backdrop = backdrop,
                             item = currentItem,
+                            infoOpen = infoOpen,
                             onShare = { onShare(currentItem) },
                             onFavourite = { state.toggleFavourite(currentItem) },
                             onEdit = { onEdit(currentItem) },
-                            onDelete = { onTrash(listOf(currentItem)) },
-                            onInfo = { infoOpen = true },
+                            onDelete = { deleteOpen = true },
+                            onInfo = {
+                                infoOpen = !infoOpen
+                                if (infoOpen) uiVisible = true
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
@@ -493,7 +640,10 @@ fun ViewerScreen(
                         add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
                         add(MenuEntry(label = "Rename") { renameOpen = true })
                         add(MenuEntry(label = "Convert to PDF") { onConvertPdf(currentItem) })
-                        add(MenuEntry(label = "Set as wallpaper") { onSetWallpaper(currentItem) })
+                        add(MenuEntry(label = "Set as wallpaper") {
+                            if (currentItem.isVideo) onSetWallpaper(currentItem, 0)
+                            else wallpaperOpen = true
+                        })
                         add(MenuEntry(label = "Set as contact avatar") { onSetContactAvatar(currentItem) })
                         add(privateEntry)
                         if (currentItem.isCompatibleCandidate) {
@@ -503,7 +653,7 @@ fun ViewerScreen(
                         add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
                         add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
                         add(MenuEntry(label = "Rename") { renameOpen = true })
-                        add(MenuEntry(label = "Set as wallpaper") { onSetWallpaper(currentItem) })
+                        add(MenuEntry(label = "Set as wallpaper") { onSetWallpaper(currentItem, 0) })
                         add(privateEntry)
                     }
                 }
@@ -513,10 +663,10 @@ fun ViewerScreen(
                     onDismiss = { menuOpen = false },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = statusTop + 68.dp, end = 16.dp),
-                    width = 300.dp,
-                    rowHeight = 52.dp,
-                    corner = 28.dp,
+                        .padding(top = statusTop + 64.dp, end = 16.dp),
+                    width = 200.dp,
+                    rowHeight = 44.dp,
+                    corner = 20.dp,
                     origin = TransformOrigin(1f, 0f)
                 )
             }
@@ -535,28 +685,17 @@ fun ViewerScreen(
                     onDismiss = { speedOpen = false },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = navBottom + 214.dp),
-                    width = 170.dp,
-                    rowHeight = 48.dp,
-                    corner = 26.dp,
+                        .padding(end = 12.dp, bottom = navBottom + 182.dp),
+                    width = 140.dp,
+                    rowHeight = 40.dp,
+                    corner = 20.dp,
                     origin = TransformOrigin(1f, 1f)
-                )
-            }
-
-            if (infoOpen) {
-                InfoSheet(
-                    backdrop = backdrop,
-                    item = currentItem,
-                    onDismiss = { infoOpen = false }
                 )
             }
 
             if (renameOpen) {
                 var name by remember(currentItem.id) { mutableStateOf(currentItem.name) }
-                GlassDialog(
-                    backdrop = backdrop,
-                    onDismiss = { renameOpen = false }
-                ) {
+                SolidDialog(onDismiss = { renameOpen = false }) {
                     Text(
                         text = "Rename",
                         color = Color.White,
@@ -575,16 +714,17 @@ fun ViewerScreen(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlassPillButton(
+                        PillButton(
                             text = "Cancel",
-                            backdrop = backdrop,
-                            onClick = { renameOpen = false },
-                            primary = false
+                            background = Color(0xFF3A3A3C),
+                            textColor = Color.White,
+                            onClick = { renameOpen = false }
                         )
                         Spacer(Modifier.width(10.dp))
-                        GlassPillButton(
+                        PillButton(
                             text = "Rename",
-                            backdrop = backdrop,
+                            background = Blue,
+                            textColor = Color.White,
                             enabled = name.isNotBlank(),
                             onClick = {
                                 if (name.isNotBlank()) {
@@ -599,106 +739,78 @@ fun ViewerScreen(
 
             if (albumDialog != null) {
                 val action = albumDialog ?: AlbumAction.MOVE
-                var newAlbum by remember(action) { mutableStateOf("") }
-                val listScroll = rememberScrollState()
                 val choose: (String) -> Unit = { album ->
                     if (action == AlbumAction.MOVE) onMoveToAlbum(currentItem, album)
                     else onCopyToAlbum(currentItem, album)
                     albumDialog = null
                 }
-                GlassDialog(
-                    backdrop = backdrop,
+                AlbumChooserDialog(
+                    title = if (action == AlbumAction.MOVE) "Move to album" else "Copy to album",
+                    albums = albumNames,
+                    confirmLabel = if (action == AlbumAction.MOVE) "Move" else "Copy",
+                    onChoose = choose,
                     onDismiss = { albumDialog = null }
-                ) {
+                )
+            }
+
+            if (wallpaperOpen) {
+                SolidDialog(onDismiss = { wallpaperOpen = false }) {
                     Text(
-                        text = if (action == AlbumAction.MOVE) "Move to album" else "Copy to album",
+                        text = "Set as wallpaper",
                         color = Color.White,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = currentItem.name,
-                        color = MutedText,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                     Spacer(Modifier.height(14.dp))
-                    if (albumNames.isNotEmpty()) {
-                        Column(
+                    listOf(
+                        "Home screen" to WallpaperManager.FLAG_SYSTEM,
+                        "Lock screen" to WallpaperManager.FLAG_LOCK,
+                        "Home and lock screen" to (WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+                    ).forEach { (label, flag) ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 210.dp)
-                                .verticalScroll(listScroll),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            albumNames.forEach { album ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .pressTap(role = Role.Button) { choose(album) }
-                                        .padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Glyph(
-                                        id = R.drawable.ic_folder,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = Color.White.copy(alpha = 0.8f)
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = album,
-                                        color = Color.White,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .pressTap(role = Role.Button) {
+                                    wallpaperOpen = false
+                                    onSetWallpaper(currentItem, flag)
                                 }
-                            }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = label,
+                                color = Color.White,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
-                        Spacer(Modifier.height(14.dp))
-                    } else {
-                        Text(
-                            text = "No albums yet. Type a name to make one.",
-                            color = MutedText,
-                            fontSize = 13.sp
-                        )
-                        Spacer(Modifier.height(12.dp))
                     }
-                    DarkInputField(
-                        value = newAlbum,
-                        onValueChange = { newAlbum = it },
-                        placeholder = "New album name"
-                    )
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        GlassPillButton(
+                        PillButton(
                             text = "Cancel",
-                            backdrop = backdrop,
-                            onClick = { albumDialog = null },
-                            primary = false
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        GlassPillButton(
-                            text = if (action == AlbumAction.MOVE) "Move" else "Copy",
-                            backdrop = backdrop,
-                            enabled = newAlbum.isNotBlank(),
-                            onClick = {
-                                if (newAlbum.isNotBlank()) choose(newAlbum)
-                            }
+                            background = Color(0xFF3A3A3C),
+                            textColor = Color.White,
+                            onClick = { wallpaperOpen = false }
                         )
                     }
                 }
+            }
+
+            if (deleteOpen) {
+                ConfirmDeleteDialog(
+                    title = if (currentItem.isVideo) "Delete this video?" else "Delete this photo?",
+                    onConfirm = {
+                        deleteOpen = false
+                        onTrash(listOf(currentItem))
+                    },
+                    onDismiss = { deleteOpen = false }
+                )
             }
         }
     }
@@ -760,7 +872,7 @@ private fun ViewerTopBar(
     ) {
         GlassCircleButton(
             backdrop = backdrop,
-            icon = R.drawable.ic_back,
+            icon = Icons.back,
             contentDescription = "Back",
             onClick = onBack,
             tint = Color.White
@@ -787,7 +899,7 @@ private fun ViewerTopBar(
         if (onCapture != null) {
             GlassCircleButton(
                 backdrop = backdrop,
-                icon = R.drawable.ic_camera,
+                icon = Icons.camera,
                 contentDescription = "Save current frame",
                 onClick = onCapture,
                 tint = Color.White
@@ -796,7 +908,7 @@ private fun ViewerTopBar(
         }
         GlassCircleButton(
             backdrop = backdrop,
-            icon = R.drawable.ic_more,
+            icon = Icons.more,
             contentDescription = "More options",
             onClick = onMenu,
             tint = Color.White
@@ -807,7 +919,6 @@ private fun ViewerTopBar(
 @Composable
 private fun VideoControls(
     handle: VideoHandle,
-    backdrop: Backdrop,
     onSpeedClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -816,14 +927,7 @@ private fun VideoControls(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
-            .glass(
-                backdrop = backdrop,
-                shape = shape,
-                tint = Color(0x66000000),
-                blurRadius = 14.dp,
-                lensHeight = 8.dp,
-                lensAmount = 18.dp
-            )
+            .background(Color(0xD90C0C0E), shape)
             .clip(shape)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -836,33 +940,30 @@ private fun VideoControls(
             contentAlignment = Alignment.Center
         ) {
             Glyph(
-                id = if (handle.playing) R.drawable.ic_pause else R.drawable.ic_play,
+                id = if (handle.playing) Icons.pause else Icons.play,
                 modifier = Modifier.size(18.dp),
                 tint = Color.White,
                 contentDescription = if (handle.playing) "Pause" else "Play"
             )
         }
         Spacer(Modifier.width(4.dp))
-        Text(
-            text = formatDuration(handle.positionMs.toLong()),
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
-        Text(
-            text = " / ",
-            color = Color.White.copy(alpha = 0.6f),
-            fontSize = 12.sp,
-            maxLines = 1
-        )
-        Text(
-            text = formatDuration(handle.durationMs.toLong()),
-            color = Color.White.copy(alpha = 0.58f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
+        if (handle.durationMs <= 0) {
+            Text(
+                text = formatDuration(handle.durationMs.toLong()),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        } else {
+            Text(
+                text = "${formatDuration(handle.positionMs.toLong())} / ${formatDuration(handle.durationMs.toLong())}",
+                color = Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
         Spacer(Modifier.width(10.dp))
         SeekBar(
             handle = handle,
@@ -887,7 +988,7 @@ private fun VideoControls(
             contentAlignment = Alignment.Center
         ) {
             Glyph(
-                id = if (handle.muted) R.drawable.ic_mute else R.drawable.ic_volume,
+                id = if (handle.muted) Icons.mute else Icons.volume,
                 modifier = Modifier.size(18.dp),
                 tint = Color.White,
                 contentDescription = if (handle.muted) "Unmute" else "Mute"
@@ -905,7 +1006,6 @@ private fun SeekBar(
     val fraction = if (handle.durationMs > 0) {
         (handle.positionMs.toFloat() / handle.durationMs).coerceIn(0f, 1f)
     } else 0f
-    val durationState = rememberUpdatedState(handle.durationMs)
     Box(
         modifier = modifier
             .height(28.dp)
@@ -952,115 +1052,63 @@ private fun SeekBar(
     }
 }
 
+/** Photos only: tiny thumbnails in a semi-transparent black strip. Updates in place. */
 @Composable
 private fun Filmstrip(
-    backdrop: Backdrop,
     items: List<MediaItem>,
     imageLoader: ImageLoader,
-    pagerState: androidx.compose.foundation.pager.PagerState,
-    videoProgress: Float?,
+    pagerState: PagerState,
+    overlaysVisible: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val stripState = rememberLazyListState()
-    var touching by remember { mutableStateOf(false) }
-    var centerCoordinate by remember { mutableStateOf<Float?>(null) }
-
-    LaunchedEffect(stripState, pagerState.currentPage, touching) {
-        if (touching) return@LaunchedEffect
-        snapshotFlow {
-            stripState.layoutInfo.visibleItemsInfo
-                .firstOrNull { it.index == pagerState.currentPage }
-                ?.let { it.offset + it.size / 2f }
-        }.collect { value ->
-            if (value != null) centerCoordinate = value
-        }
-    }
-
-    LaunchedEffect(stripState, items.size) {
-        snapshotFlow {
-            Triple(touching, stripState.firstVisibleItemIndex, stripState.firstVisibleItemScrollOffset)
-        }.collect { (isTouching, _, _) ->
-            if (isTouching) {
-                val info = stripState.layoutInfo
-                if (info.visibleItemsInfo.isNotEmpty() && info.viewportSize.width > 0) {
-                    val center = centerCoordinate ?: (info.viewportSize.width / 2f)
-                    val nearest = info.visibleItemsInfo.minByOrNull {
-                        abs((it.offset + it.size / 2f) - center)
-                    }
-                    if (nearest != null &&
-                        nearest.index in items.indices &&
-                        nearest.index != pagerState.currentPage
-                    ) {
-                        pagerState.scrollToPage(nearest.index)
-                    }
-                }
+    val animations = LocalAnimationsEnabled.current
+    val bounce = remember { Animatable(1f) }
+    LaunchedEffect(overlaysVisible) {
+        if (overlaysVisible) {
+            if (animations) {
+                bounce.snapTo(0.9f)
+                bounce.animateTo(1f, appSpringSpec(true))
+            } else {
+                bounce.snapTo(1f)
             }
         }
     }
+    val current = pagerState.currentPage
+    val halfWindow = 8
+    val start = (current - halfWindow).coerceAtLeast(0)
+    val end = (current + halfWindow + 1).coerceAtMost(items.size)
+    val window = items.subList(start, end)
 
-    val stripShape = RoundedCornerShape(50)
-    BoxWithConstraints(
+    Box(
         modifier = modifier
-            .padding(horizontal = 14.dp)
-            .height(76.dp)
-            .glass(
-                backdrop = backdrop,
-                shape = stripShape,
-                tint = Color(0x66000000),
-                blurRadius = 16.dp,
-                lensHeight = 10.dp,
-                lensAmount = 20.dp
-            )
-            .clip(stripShape)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(
-                        requireUnconsumed = false,
-                        pass = PointerEventPass.Initial
-                    )
-                    touching = true
-                    try {
-                        var pressed = true
-                        while (pressed) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            pressed = event.changes.any { it.pressed }
-                        }
-                    } finally {
-                        touching = false
-                    }
-                }
+            .height(56.dp)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .graphicsLayer {
+                scaleX = bounce.value
+                scaleY = bounce.value
             }
+            .clipToBounds(),
+        contentAlignment = Alignment.Center
     ) {
-        val sidePadding = ((maxWidth - 64.dp) / 2).coerceAtLeast(12.dp)
-
-        LaunchedEffect(pagerState.currentPage, items.size, touching, sidePadding) {
-            if (items.isEmpty() || touching) return@LaunchedEffect
-            val page = pagerState.currentPage.coerceIn(0, items.lastIndex)
-            withFrameNanos { }
-            stripState.animateScrollToItem(page, 0)
-        }
-
-        LazyRow(
-            state = stripState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = sidePadding),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
-                val current = index == pagerState.currentPage
+            window.forEachIndexed { offset, item ->
+                val index = start + offset
+                val isCurrent = index == current
                 val thumbSize by animateDpAsState(
-                    targetValue = if (current) 64.dp else 48.dp,
+                    targetValue = if (isCurrent) 40.dp else 32.dp,
                     animationSpec = appSpringDp(),
                     label = "filmstrip-size"
                 )
-                val thumbShape = RoundedCornerShape(12.dp)
+                val thumbShape = RoundedCornerShape(7.dp)
                 val request = remember(item.id, item.uri) {
                     ImageRequest.Builder(context)
                         .data(item.uri)
-                        .size(128)
+                        .size(96)
                         .build()
                 }
                 Box(
@@ -1069,7 +1117,7 @@ private fun Filmstrip(
                         .clip(thumbShape)
                         .background(Color(0xFF1A1A1C))
                         .border(
-                            width = if (current) 2.dp else 0.dp,
+                            width = if (isCurrent) 1.5.dp else 0.dp,
                             color = Color.White.copy(alpha = 0.95f),
                             shape = thumbShape
                         )
@@ -1088,26 +1136,16 @@ private fun Filmstrip(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(4.dp)
-                                .size(18.dp)
+                                .padding(2.dp)
+                                .size(13.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f)),
+                                .background(Color.Black.copy(alpha = 0.6f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Glyph(
-                                id = R.drawable.ic_video,
-                                modifier = Modifier.size(11.dp),
+                                id = Icons.video,
+                                modifier = Modifier.size(9.dp),
                                 tint = Color.White
-                            )
-                        }
-                        if (current && videoProgress != null) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .offset(x = thumbSize * videoProgress.coerceIn(0f, 1f))
-                                    .width(2.dp)
-                                    .fillMaxHeight()
-                                    .background(Color.White)
                             )
                         }
                     }
@@ -1119,8 +1157,8 @@ private fun Filmstrip(
 
 @Composable
 private fun ViewerBottomBar(
-    backdrop: Backdrop,
     item: MediaItem,
+    infoOpen: Boolean,
     onShare: () -> Unit,
     onFavourite: () -> Unit,
     onEdit: () -> Unit,
@@ -1132,14 +1170,10 @@ private fun ViewerBottomBar(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        GlassCircleButton(
-            backdrop = backdrop,
-            icon = R.drawable.ic_share,
-            contentDescription = "Share",
-            onClick = onShare,
-            size = 48.dp,
-            iconSize = 20.dp,
-            tint = Color.White
+        DarkCircleButton(
+            icon = Icons.share,
+            description = "Share",
+            onClick = onShare
         )
         Spacer(Modifier.width(10.dp))
         val shape = RoundedCornerShape(50)
@@ -1147,46 +1181,76 @@ private fun ViewerBottomBar(
             modifier = Modifier
                 .weight(1f)
                 .height(52.dp)
-                .glass(
-                    backdrop = backdrop,
-                    shape = shape,
-                    tint = GlassTint,
-                    blurRadius = 14.dp,
-                    lensHeight = 10.dp,
-                    lensAmount = 22.dp
-                )
+                .background(Color(0xD90C0C0E), shape)
                 .clip(shape),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ToolbarAction(
-                icon = if (item.isFavourite) R.drawable.ic_heart_fill else R.drawable.ic_heart,
+                icon = if (item.isFavourite) Icons.heartFill else Icons.heart,
                 description = if (item.isFavourite) "Remove from favourites" else "Add to favourites",
                 tint = if (item.isFavourite) HeartRed else Color.White,
                 modifier = Modifier.weight(1f),
                 onClick = onFavourite
             )
             ToolbarAction(
-                icon = R.drawable.ic_edit,
+                icon = Icons.edit,
                 description = "Edit",
                 modifier = Modifier.weight(1f),
                 onClick = onEdit
             )
             ToolbarAction(
-                icon = R.drawable.ic_delete,
+                icon = Icons.delete,
                 description = "Delete",
                 modifier = Modifier.weight(1f),
                 onClick = onDelete
             )
         }
         Spacer(Modifier.width(10.dp))
-        GlassCircleButton(
-            backdrop = backdrop,
-            icon = R.drawable.ic_info,
-            contentDescription = "Info",
-            onClick = onInfo,
-            size = 48.dp,
-            iconSize = 20.dp,
-            tint = Color.White
+        if (infoOpen) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .pressTap(role = Role.Button, onClick = onInfo),
+                contentAlignment = Alignment.Center
+            ) {
+                Glyph(
+                    id = Icons.info,
+                    modifier = Modifier.size(20.dp),
+                    tint = Color.Black,
+                    contentDescription = "Close info"
+                )
+            }
+        } else {
+            DarkCircleButton(
+                icon = Icons.info,
+                description = "Info",
+                onClick = onInfo
+            )
+        }
+    }
+}
+
+@Composable
+private fun DarkCircleButton(
+    icon: Int,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .pressTap(role = Role.Button, onClick = onClick)
+            .clip(CircleShape)
+            .background(Color(0xD90C0C0E)),
+        contentAlignment = Alignment.Center
+    ) {
+        Glyph(
+            id = icon,
+            modifier = Modifier.size(20.dp),
+            tint = Color.White,
+            contentDescription = description
         )
     }
 }
@@ -1226,10 +1290,13 @@ private fun ZoomableImagePage(
     imageLoader: ImageLoader,
     isCurrent: Boolean,
     animations: Boolean,
+    infoOpen: Boolean,
     onZoomChanged: (Boolean) -> Unit,
     onTap: () -> Unit,
     onSwipeProgress: (Float) -> Unit,
-    onSwipeClose: () -> Unit
+    onSwipeClose: () -> Unit,
+    onSwipeUp: () -> Unit,
+    onSwipeDownWhenInfo: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
@@ -1242,7 +1309,10 @@ private fun ZoomableImagePage(
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnSwipeProgress by rememberUpdatedState(onSwipeProgress)
     val currentOnSwipeClose by rememberUpdatedState(onSwipeClose)
+    val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
+    val currentOnSwipeDownWhenInfo by rememberUpdatedState(onSwipeDownWhenInfo)
     val currentIsCurrent by rememberUpdatedState(isCurrent)
+    val infoOpenState = rememberUpdatedState(infoOpen)
 
     fun springValues(
         targetScale: Float,
@@ -1292,6 +1362,7 @@ private fun ZoomableImagePage(
                 detectTapGestures(
                     onTap = { currentOnTap() },
                     onDoubleTap = { position ->
+                        if (infoOpenState.value) return@detectTapGestures
                         if (scale > 1.01f) {
                             springValues(1f, 0f, 0f) { currentOnZoomChanged(false) }
                         } else {
@@ -1318,7 +1389,7 @@ private fun ZoomableImagePage(
                     do {
                         val event = awaitPointerEvent()
                         pressed = event.changes.count { it.pressed }
-                        if (pressed >= 2 || scale > 1.01f) {
+                        if (pressed >= 2 && !infoOpenState.value) {
                             val old = scale
                             val raw = old * event.calculateZoom()
                             val new = rubberBand(raw, 1f, 5f)
@@ -1382,28 +1453,44 @@ private fun ZoomableImagePage(
                         }
                         if (dragging) {
                             dragY = totalY
-                            val progress = (abs(totalY) / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            currentOnSwipeProgress(progress)
+                            if (dragY > 0 && !infoOpenState.value) {
+                                val progress = (abs(dragY) / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                currentOnSwipeProgress(progress)
+                            } else {
+                                currentOnSwipeProgress(0f)
+                            }
                             change.consume()
                         } else if (abs(totalX) > slop && abs(totalX) > abs(totalY)) {
                             active = false
                         }
                     }
                     if (dragging) {
-                        val progress = abs(dragY) / size.height.coerceAtLeast(1)
-                        if (progress > 0.16f) {
+                        val upward = dragY < 0
+                        val threshold = size.height.coerceAtLeast(1) * 0.08f
+                        if (infoOpenState.value) {
                             dragY = 0f
                             currentOnSwipeProgress(0f)
-                            currentOnSwipeClose()
-                        } else {
+                            if (upward || abs(totalY) > slop * 4) currentOnSwipeDownWhenInfo()
+                        } else if (upward) {
+                            dragY = 0f
                             currentOnSwipeProgress(0f)
-                            if (!animations) {
+                            if (abs(totalY) > threshold) currentOnSwipeUp()
+                        } else {
+                            val progress = abs(dragY) / size.height.coerceAtLeast(1)
+                            if (progress > 0.16f) {
                                 dragY = 0f
+                                currentOnSwipeProgress(0f)
+                                currentOnSwipeClose()
                             } else {
-                                scope.launch {
-                                    dragAnim.snapTo(dragY)
-                                    dragAnim.animateTo(0f, appSpringSpec(true)) { dragY = dragAnim.value }
+                                currentOnSwipeProgress(0f)
+                                if (!animations) {
                                     dragY = 0f
+                                } else {
+                                    scope.launch {
+                                        dragAnim.snapTo(dragY)
+                                        dragAnim.animateTo(0f, appSpringSpec(true)) { dragY = dragAnim.value }
+                                        dragY = 0f
+                                    }
                                 }
                             }
                         }
@@ -1437,14 +1524,32 @@ private fun VideoPage(
     isCurrent: Boolean,
     overlaysVisible: Boolean,
     handles: MutableMap<Long, VideoHandle>,
-    onToggleUi: () -> Unit
+    onToggleUi: () -> Unit,
+    onSwipeUp: () -> Unit
 ) {
+    val context = LocalContext.current
     val handle = remember(item.id) { VideoHandle(autoplay) }
+    val isCurrentState = rememberUpdatedState(isCurrent)
+    val autoplayState = rememberUpdatedState(autoplay)
+    val onSwipeUpState = rememberUpdatedState(onSwipeUp)
+
     DisposableEffect(item.id) {
         handles[item.id] = handle
         onDispose {
             handles.remove(item.id)
-            runCatching { handle.videoView?.stopPlayback() }
+            handle.release()
+            handle.textureView = null
+            handle.surfaceTexture = null
+        }
+    }
+
+    LaunchedEffect(isCurrent) {
+        if (isCurrent) {
+            if (handle.surfaceTexture != null) {
+                handle.prepare(context, item, autoplayState.value)
+            }
+        } else {
+            handle.release()
         }
     }
 
@@ -1460,11 +1565,13 @@ private fun VideoPage(
     LaunchedEffect(isCurrent, handle.prepared) {
         if (!isCurrent) return@LaunchedEffect
         while (true) {
-            handle.videoView?.let { vv ->
-                val pos = runCatching { vv.currentPosition }.getOrDefault(handle.positionMs)
+            handle.player?.let { mp ->
+                val pos = runCatching { mp.currentPosition }.getOrDefault(handle.positionMs)
                 if (pos != handle.positionMs) handle.positionMs = pos
+                val playing = runCatching { mp.isPlaying }.getOrDefault(handle.playing)
+                if (playing != handle.playing) handle.playing = playing
             }
-            delay(80)
+            delay(200)
         }
     }
 
@@ -1473,145 +1580,210 @@ private fun VideoPage(
             .fillMaxSize()
             .background(Color.Black)
             .tap(role = null, onClick = onToggleUi)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        setBackgroundColor(AndroidColor.BLACK)
-                        setVideoURI(item.uri)
-                        handle.videoView = this
-                        setOnPreparedListener { mp ->
-                            handle.player = mp
-                            mp.isLooping = true
-                            handle.durationMs = mp.duration.coerceAtLeast(0)
-                            handle.changeMuted(handle.muted)
-                            handle.changeSpeed(handle.speed)
-                            handle.prepared = true
-                        }
-                        setOnCompletionListener { handle.playing = false }
-                        setOnErrorListener { _, _, _ ->
-                            handle.playing = false
-                            handle.prepared = false
-                            true
-                        }
+            .pointerInput(item.id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
+                    var totalX = 0f
+                    var totalY = 0f
+                    var active = true
+                    while (active) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        totalX += change.position.x - change.previousPosition.x
+                        totalY += change.position.y - change.previousPosition.y
+                        if (abs(totalX) > slop && abs(totalX) > abs(totalY)) active = false
                     }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight(),
-                onRelease = {
-                    handle.videoView = null
-                    handle.player = null
-                    it.stopPlayback()
-                },
-                update = {}
-            )
-        }
-
-        if (handle.prepared && !handle.playing && overlaysVisible) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(68.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.52f))
-                    .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
-                    .pressTap(role = Role.Button) { handle.play() }
-                    .padding(22.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Glyph(
-                    id = R.drawable.ic_play,
-                    modifier = Modifier.fillMaxSize(),
-                    tint = Color.White,
-                    contentDescription = "Play video"
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.InfoSheet(
-    backdrop: Backdrop,
-    item: MediaItem,
-    onDismiss: () -> Unit
-) {
-    GlassBottomSheet(
-        backdrop = backdrop,
-        onDismiss = onDismiss,
-        modifier = Modifier.padding(horizontal = 14.dp)
+                    if (totalY < -slop * 3 && abs(totalY) > abs(totalX)) {
+                        onSwipeUpState.value()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Column(
+        AndroidView(
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                            handle.textureView = this@apply
+                            handle.surfaceTexture = st
+                            if (isCurrentState.value) {
+                                handle.prepare(ctx, item, autoplayState.value)
+                            }
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                            handle.release()
+                            handle.surfaceTexture = null
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                    }
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 22.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(38.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.28f))
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Details",
-                color = Color.White,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(8.dp))
-            InfoRow(label = "Name", value = item.name)
-            InfoRow(label = "Date", value = formatFullDate(item.dateMillis))
-            InfoRow(label = "Size", value = formatSize(item.size))
-            InfoRow(
-                label = "Resolution",
-                value = if (item.width > 0 && item.height > 0) "${item.width} × ${item.height}" else "Unknown"
-            )
-            InfoRow(label = "Path", value = item.path.ifBlank { "Unknown" }, last = true)
-        }
+                .aspectRatio(handle.aspect.coerceIn(0.25f, 4f)),
+            onRelease = {
+                handle.release()
+            }
+        )
     }
 }
 
 @Composable
-private fun InfoRow(
-    label: String,
-    value: String,
-    last: Boolean = false
+private fun BoxScope.InfoPanel(
+    item: MediaItem,
+    onDismiss: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var info by remember(item.id) { mutableStateOf<PhotoInfo?>(null) }
+    LaunchedEffect(item.id) {
+        info = withContext(Dispatchers.IO) { runCatching { loadPhotoInfo(context, item) }.getOrNull() }
+    }
+    val loaded = info
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 9.dp)
+        modifier = modifier
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = { onDismiss() },
+                    onVerticalDrag = { change, _ -> change.consume() }
+                )
+            }
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp)
+            .padding(top = 18.dp, bottom = navBottomPadding() + 84.dp)
     ) {
         Text(
-            text = label.uppercase(),
-            color = MutedText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.7.sp
+            text = formatInfoDate(item.dateMillis),
+            color = Color.White,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 25.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = item.name,
+            color = Color.White,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 20.sp
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = value,
-            color = Color.White,
-            fontSize = 14.5.sp,
+            text = loaded?.gps ?: "No location information",
+            color = MutedText,
+            fontSize = 13.5.sp,
             lineHeight = 19.sp
         )
-        if (!last) {
-            Spacer(Modifier.height(9.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(Color.White.copy(alpha = 0.07f))
+
+        InfoDivider()
+
+        Text(
+            text = loaded?.cameraTitle ?: "No camera information",
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+        if (loaded?.cameraDetails != null) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = loaded.cameraDetails.orEmpty(),
+                color = MutedText,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = loaded?.resolutionLine ?: "${item.width} × ${item.height} | ${formatSize(item.size)}",
+            color = MutedText,
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp
+        )
+
+        InfoDivider()
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Glyph(
+                id = Icons.folder,
+                modifier = Modifier.size(19.dp),
+                tint = Color.White
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = shortenPath(item.path),
+                color = Color.White,
+                fontSize = 14.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Glyph(
+                id = Icons.chevronRight,
+                modifier = Modifier.size(17.dp),
+                tint = MutedText
+            )
+        }
+
+        InfoDivider()
+
+        val bucket = item.bucket
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .pressTap(role = Role.Button) {
+                    if (bucket.isNotBlank()) onOpenAlbum(bucket)
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Glyph(
+                id = Icons.albums,
+                modifier = Modifier.size(19.dp),
+                tint = Color.White
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = MutedText)) { append("From \"") }
+                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) { append(bucket) }
+                    withStyle(SpanStyle(color = MutedText)) { append("\" album") }
+                },
+                fontSize = 14.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Glyph(
+                id = Icons.chevronRight,
+                modifier = Modifier.size(17.dp),
+                tint = MutedText
             )
         }
     }
+}
+
+@Composable
+private fun InfoDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+            .height(1.dp)
+            .background(Color.White.copy(alpha = 0.1f))
+    )
 }
