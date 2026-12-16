@@ -114,6 +114,7 @@ All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icon
 
 ### 2026-12-16
 
+- `e9a143c` — Repository page app icon and Android/Kotlin/Compose/Material badges; added `CONTRIBUTORS.md`; renamed release APK to `dist/aperture.apk` (GitHub release asset `aperture.apk`).
 - `b7defd3` — Strictly black-and-white Create page cards and icons; white favourite heart.
 - `b7b2b32` — Remove viewer edit action, expand Create page cards with descriptions, remove unimplemented Sharing and Private album settings, stop media-type card press-scale wiggle during scroll.
 - `818a3ee` — Dedicated Media Type sub-pages backed by platform metadata/XMP classification (Live & motion photos, GIFs, Panoramas, Screen recordings, HDR photos & videos); intrinsic-height pinned album grid so last-row counts never clip; seamless viewer open/close handoff without blank frames; Custom layout sheet slides down on close; New album dialog animated like delete confirmation.
