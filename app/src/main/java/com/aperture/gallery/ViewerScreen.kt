@@ -86,6 +86,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -103,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -123,7 +125,7 @@ private const val VIDEO_TAG = "ApertureVideo"
 
 private enum class AlbumAction { MOVE, COPY }
 
-private class VideoHandle(initialMuted: Boolean) {
+private class VideoHandle(initialMuted: Boolean, initialAspect: Float = 16f / 9f) {
     var textureView by mutableStateOf<TextureView?>(null)
     var player by mutableStateOf<MediaPlayer?>(null)
     var prepared by mutableStateOf(false)
@@ -133,7 +135,7 @@ private class VideoHandle(initialMuted: Boolean) {
     var speed by mutableFloatStateOf(1f)
     var muted by mutableStateOf(initialMuted)
     var autoStarted by mutableStateOf(false)
-    var aspect by mutableFloatStateOf(16f / 9f)
+    var aspect by mutableFloatStateOf(initialAspect)
     var surfaceTexture: SurfaceTexture? = null
     private var pendingPlay = false
 
@@ -618,6 +620,7 @@ fun ViewerScreen(
                                     if (item.isVideo) {
                                         VideoPage(
                                             item = item,
+                                            imageLoader = imageLoader,
                                             autoplay = state.autoplayMuted,
                                             isCurrent = isCurrent,
                                             overlaysVisible = uiVisible && !infoOpen,
@@ -711,13 +714,27 @@ fun ViewerScreen(
                         .memoryCacheKey(mediaMemoryKey(currentItem))
                         .build()
                 }
+                // Resolve the actual decoded (EXIF-oriented) aspect from the same thumbnail bitmap
+                // the grid already loaded. MediaStore WIDTH/HEIGHT can be rotated/swapped for large
+                // portrait photos, which otherwise makes the clip target disagree with the bitmap.
+                var overlayAspect by remember(currentItem.id) {
+                    mutableFloatStateOf(
+                        cachedMediaAspect(imageLoader, currentItem) ?: aspectOf(currentItem)
+                    )
+                }
+                val onOverlayImageLoaded: (Int, Int) -> Unit = { imageW, imageH ->
+                    if (imageW > 0 && imageH > 0) {
+                        val actual = imageW.toFloat() / imageH.toFloat()
+                        if (abs(actual - overlayAspect) > 0.0001f) overlayAspect = actual
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithContent {
                             val w = size.width
                             val h = size.height
-                            val aspect = aspectOf(currentItem)
+                            val aspect = overlayAspect
                             val fitP = if (transitionState.phase == ViewerPhase.Closing) {
                                 closingFitProgress
                             } else {
@@ -744,8 +761,8 @@ fun ViewerScreen(
                             }
                         }
                 ) {
-                    val baseFit = remember(containerSize, currentItem.width, currentItem.height) {
-                        fitRectFor(containerSize, currentItem)
+                    val baseFit = remember(containerSize, overlayAspect) {
+                        fitRectFor(containerSize, overlayAspect)
                     } ?: Rect.Zero
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black))
                     // Fit content, mapped so its fit rect matches the animated clip rect.
@@ -755,7 +772,7 @@ fun ViewerScreen(
                             .graphicsLayer {
                                 val w = size.width
                                 val h = size.height
-                                val aspect = aspectOf(currentItem)
+                                val aspect = overlayAspect
                                 val fitP = if (transitionState.phase == ViewerPhase.Closing) {
                                     closingFitProgress
                                 } else {
@@ -785,6 +802,12 @@ fun ViewerScreen(
                             contentDescription = currentItem.name,
                             imageLoader = imageLoader,
                             contentScale = ContentScale.Fit,
+                            onSuccess = { success ->
+                                onOverlayImageLoaded(
+                                    success.result.image.width,
+                                    success.result.image.height
+                                )
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -795,7 +818,7 @@ fun ViewerScreen(
                             .graphicsLayer {
                                 val w = size.width
                                 val h = size.height
-                                val aspect = aspectOf(currentItem)
+                                val aspect = overlayAspect
                                 val fitP = if (transitionState.phase == ViewerPhase.Closing) {
                                     closingFitProgress
                                 } else {
@@ -826,6 +849,12 @@ fun ViewerScreen(
                             contentDescription = currentItem.name,
                             imageLoader = imageLoader,
                             contentScale = ContentScale.Crop,
+                            onSuccess = { success ->
+                                onOverlayImageLoaded(
+                                    success.result.image.width,
+                                    success.result.image.height
+                                )
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1675,6 +1704,10 @@ private fun ZoomableImagePage(
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
     var offsetX by remember(item.id) { mutableFloatStateOf(0f) }
     var offsetY by remember(item.id) { mutableFloatStateOf(0f) }
+    // Actual decoded (EXIF-oriented) dimensions; MediaStore metadata can be rotated/swapped.
+    var imageAspect by remember(item.id) {
+        mutableFloatStateOf(cachedMediaAspect(imageLoader, item) ?: aspectOf(item))
+    }
     val springAnim = remember(item.id) { Animatable(0f) }
     val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
     val currentOnTap by rememberUpdatedState(onTap)
@@ -1934,13 +1967,21 @@ private fun ZoomableImagePage(
             contentDescription = item.name,
             imageLoader = imageLoader,
             contentScale = ContentScale.Fit,
+            onSuccess = { success ->
+                val iw = success.result.image.width
+                val ih = success.result.image.height
+                if (iw > 0 && ih > 0) {
+                    val actual = iw.toFloat() / ih.toFloat()
+                    if (abs(actual - imageAspect) > 0.0001f) imageAspect = actual
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val w = size.width
                     val h = size.height
                     if (w > 0f && h > 0f) {
-                        val aspect = aspectOf(item)
+                        val aspect = imageAspect
                         val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f)
                         val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitProgress())
                         if (baseFit != null && targetFit != null && baseFit.width > 0f) {
@@ -1959,6 +2000,7 @@ private fun ZoomableImagePage(
 @Composable
 private fun VideoPage(
     item: MediaItem,
+    imageLoader: ImageLoader,
     autoplay: Boolean,
     isCurrent: Boolean,
     overlaysVisible: Boolean,
@@ -1970,7 +2012,11 @@ private fun VideoPage(
     onSwipeUp: () -> Unit
 ) {
     val context = LocalContext.current
-    val handle = remember(item.id) { VideoHandle(autoplay) }
+    val initialAspect = remember(item.id) {
+        (cachedMediaAspect(imageLoader, item) ?: aspectOf(item)).coerceIn(0.1f, 10f)
+    }
+    val handle = remember(item.id) { VideoHandle(autoplay, initialAspect) }
+    val aspect = handle.aspect.coerceIn(0.1f, 10f)
     val isCurrentState = rememberUpdatedState(isCurrent)
     val autoplayState = rememberUpdatedState(autoplay)
     val onSwipeUpState = rememberUpdatedState(onSwipeUp)
@@ -2044,6 +2090,8 @@ private fun VideoPage(
             },
         contentAlignment = Alignment.Center
     ) {
+        // The TextureView itself is always laid out at the video's own aspect ratio (never stretched
+        // to fill the screen) and the layer transform is uniform, so the video can never skew.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2051,16 +2099,12 @@ private fun VideoPage(
                     val w = size.width
                     val h = size.height
                     if (w > 0f && h > 0f) {
-                        val aspect = if (item.width > 0 && item.height > 0) {
-                            item.width.toFloat() / item.height.toFloat()
-                        } else {
-                            handle.aspect.coerceIn(0.25f, 4f)
-                        }
                         val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f)
                         val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitProgress())
-                        if (targetFit != null && baseFit != null) {
-                            scaleX = if (baseFit.width > 0f) targetFit.width / w else 1f
-                            scaleY = if (baseFit.height > 0f) targetFit.height / h else 1f
+                        if (targetFit != null && baseFit != null && baseFit.width > 0f) {
+                            val s = targetFit.width / baseFit.width
+                            scaleX = s
+                            scaleY = s
                             translationX = targetFit.center.x - w / 2f
                             translationY = targetFit.center.y - h / 2f
                         }
@@ -2068,35 +2112,56 @@ private fun VideoPage(
                 },
             contentAlignment = Alignment.Center
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    TextureView(ctx).apply {
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                                handle.textureView = this@apply
-                                handle.surfaceTexture = st
-                                if (isCurrentState.value) {
-                                    handle.prepare(ctx, item, autoplayState.value)
-                                }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layout { measurable, constraints ->
+                        val cw = constraints.maxWidth
+                        val ch = constraints.maxHeight
+                        val fit = photoFitRect(cw.toFloat(), ch.toFloat(), aspect, 0f, 0f, 0f)
+                        if (cw <= 0 || ch <= 0 || fit == null) {
+                            val placeable = measurable.measure(constraints)
+                            layout(cw, ch) { placeable.place(0, 0) }
+                        } else {
+                            val pw = fit.width.roundToInt().coerceAtLeast(1)
+                            val ph = fit.height.roundToInt().coerceAtLeast(1)
+                            val placeable = measurable.measure(Constraints.fixed(pw, ph))
+                            layout(cw, ch) {
+                                placeable.place((cw - pw) / 2, (ch - ph) / 2)
                             }
-
-                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                handle.release()
-                                handle.surfaceTexture = null
-                                return true
-                            }
-
-                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
                         }
                     }
-                },
-                modifier = Modifier.fillMaxSize(),
-                onRelease = {
-                    handle.release()
-                }
-            )
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                    handle.textureView = this@apply
+                                    handle.surfaceTexture = st
+                                    if (isCurrentState.value) {
+                                        handle.prepare(ctx, item, autoplayState.value)
+                                    }
+                                }
+
+                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+
+                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                    handle.release()
+                                    handle.surfaceTexture = null
+                                    return true
+                                }
+
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    onRelease = {
+                        handle.release()
+                    }
+                )
+            }
         }
     }
 }
@@ -2334,11 +2399,8 @@ private fun InfoDivider() {
 }
 
 /** Area where a fitted (ContentScale.Fit) image is drawn inside the full-screen viewer. */
-private fun fitRectFor(container: IntSize, item: MediaItem): Rect? {
-    if (container.width <= 0 || container.height <= 0) return null
-    val aspect = if (item.width > 0 && item.height > 0) {
-        item.width.toFloat() / item.height.toFloat()
-    } else 1f
+private fun fitRectFor(container: IntSize, aspect: Float): Rect? {
+    if (container.width <= 0 || container.height <= 0 || aspect <= 0f) return null
     val cw = container.width.toFloat()
     val ch = container.height.toFloat()
     return if (cw / ch > aspect) {
@@ -2352,6 +2414,14 @@ private fun fitRectFor(container: IntSize, item: MediaItem): Rect? {
         val top = (ch - h) / 2f
         Rect(0f, top, w, top + h)
     }
+}
+
+/** Actual decoded (EXIF-oriented) aspect from the shared thumbnail memory cache, if present. */
+private fun cachedMediaAspect(imageLoader: ImageLoader, item: MediaItem): Float? {
+    val image = imageLoader.memoryCache?.get(MemoryCache.Key(mediaMemoryKey(item)))?.image
+        ?: return null
+    if (image.width <= 0 || image.height <= 0) return null
+    return image.width.toFloat() / image.height.toFloat()
 }
 
 private fun aspectOf(item: MediaItem): Float =
