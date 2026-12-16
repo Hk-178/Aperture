@@ -1,6 +1,8 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,9 +25,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +39,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -47,12 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private enum class SettingsMenu { SORT, EDIT }
 
 private enum class AboutSubPage(val title: String) {
-    AGREEMENT("Photos User Agreement"),
-    PRIVACY("Photos Privacy Notice"),
+    AGREEMENT("Aperture User Agreement"),
+    PRIVACY("Aperture Privacy Notice"),
     LICENCES("Open source licences")
 }
 
@@ -64,21 +72,72 @@ fun SettingsScreen(
     onOpenPermissions: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
+    val animations = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
     var aboutOpen by remember { mutableStateOf(false) }
     var aboutSub by remember { mutableStateOf<AboutSubPage?>(null) }
+    // Previous pages stay composed underneath. These values scrub their open transition.
+    val aboutProgress = remember { Animatable(if (animations) 0f else 1f) }
+    val subProgress = remember { Animatable(if (animations) 0f else 1f) }
 
-    BackHandler(enabled = true) {
-        when {
-            aboutSub != null -> aboutSub = null
-            aboutOpen -> aboutOpen = false
-            else -> onBack()
+    LaunchedEffect(aboutOpen) {
+        if (aboutOpen) {
+            if (animations) aboutProgress.animateTo(1f, appSpringSpec(true)) else aboutProgress.snapTo(1f)
+        }
+    }
+    LaunchedEffect(aboutSub) {
+        if (aboutSub != null) {
+            if (animations) subProgress.animateTo(1f, appSpringSpec(true)) else subProgress.snapTo(1f)
         }
     }
 
-    when {
-        aboutSub != null -> AboutSubScreen(page = aboutSub!!, onBack = { aboutSub = null })
-        aboutOpen -> AboutScreen(onBack = { aboutOpen = false }, onOpenSub = { aboutSub = it })
-        else -> SettingsMain(
+    fun closeSub() {
+        scope.launch {
+            if (animations) subProgress.animateTo(0f, appSpringSpec(true)) else subProgress.snapTo(0f)
+            aboutSub = null
+            subProgress.snapTo(0f)
+        }
+    }
+
+    fun closeAbout() {
+        scope.launch {
+            if (animations) aboutProgress.animateTo(0f, appSpringSpec(true)) else aboutProgress.snapTo(0f)
+            aboutOpen = false
+            aboutProgress.snapTo(0f)
+        }
+    }
+
+    /* Predictive back: scrub the top page's open transition, then close it. */
+    val topSub = aboutSub
+    PredictiveBackHandler(enabled = topSub != null || aboutOpen) { flow ->
+        val anim = if (topSub != null) subProgress else aboutProgress
+        var committed = false
+        try {
+            flow.collect { event ->
+                val q = event.progress.coerceIn(0f, 1f)
+                anim.snapTo((1f - q).coerceIn(0f, 1f))
+            }
+            committed = true
+        } catch (e: CancellationException) {
+            scope.launch {
+                if (animations) anim.animateTo(1f, appSpringSpec(true)) else anim.snapTo(1f)
+            }
+            throw e
+        }
+        if (committed) {
+            if (animations) anim.animateTo(0f, appSpringSpec(true)) else anim.snapTo(0f)
+            if (topSub != null) {
+                aboutSub = null
+                subProgress.snapTo(0f)
+            } else {
+                aboutOpen = false
+                aboutProgress.snapTo(0f)
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        SettingsMain(
             state = state,
             onBack = onBack,
             onOpenGooglePhotos = onOpenGooglePhotos,
@@ -86,6 +145,41 @@ fun SettingsScreen(
             onOpenAbout = { aboutOpen = true },
             onOpenUrl = onOpenUrl
         )
+
+        if (aboutOpen || aboutProgress.value > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .graphicsLayer {
+                        val p = aboutProgress.value.coerceIn(0f, 1f)
+                        alpha = p
+                        scaleX = 0.94f + 0.06f * p
+                        scaleY = 0.94f + 0.06f * p
+                    }
+            ) {
+                AboutScreen(
+                    onBack = { closeAbout() },
+                    onOpenSub = { aboutSub = it }
+                )
+            }
+        }
+
+        if (aboutSub != null || subProgress.value > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .graphicsLayer {
+                        val p = subProgress.value.coerceIn(0f, 1f)
+                        alpha = p
+                        scaleX = 0.94f + 0.06f * p
+                        scaleY = 0.94f + 0.06f * p
+                    }
+            ) {
+                AboutSubScreen(page = aboutSub ?: AboutSubPage.AGREEMENT, onBack = { closeSub() })
+            }
+        }
     }
 }
 
@@ -109,10 +203,13 @@ private fun SettingsMain(
 
     BackHandler(enabled = openMenu != null) { openMenu = null }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(pal.bg)
             drawContent()
+        }
+        val blurVisible by remember {
+            derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
 
         Box(
@@ -199,7 +296,7 @@ private fun SettingsMain(
                 Spacer(Modifier.height(22.dp))
                 SettingsCard {
                     SettingsNavRow(
-                        title = "About Photos",
+                        title = "About Aperture",
                         onClick = onOpenAbout
                     )
                     CardDivider()
@@ -211,7 +308,7 @@ private fun SettingsMain(
 
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    text = "Photos 1.0",
+                    text = "Aperture 1.0",
                     color = pal.text.copy(alpha = 0.35f),
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -220,18 +317,11 @@ private fun SettingsMain(
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(statusTop + 96.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to pal.bg,
-                            0.72f to pal.bg.copy(alpha = 0.9f),
-                            1f to Color.Transparent
-                        )
-                    )
+            ProgressiveBlurHeader(
+                backdrop = backdrop,
+                height = statusTop + 96.dp,
+                visible = blurVisible,
+                modifier = Modifier.align(Alignment.TopCenter)
             )
         }
 
@@ -303,10 +393,14 @@ private fun AboutScreen(
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: "1.0"
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    val scrollState = rememberScrollState()
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
             drawContent()
+        }
+        val blurVisible by remember {
+            derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
         Box(
             modifier = Modifier
@@ -316,18 +410,18 @@ private fun AboutScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(start = 16.dp, end = 16.dp, top = statusTop + 88.dp, bottom = navBottom + 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Image(
                     painter = painterResource(Icons.appIcon),
-                    contentDescription = "Photos icon",
+                    contentDescription = "Aperture icon",
                     modifier = Modifier.size(88.dp)
                 )
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "Photos",
+                    text = "Aperture",
                     color = Color.White,
                     fontSize = 32.sp,
                     fontWeight = FontWeight.Bold
@@ -341,12 +435,12 @@ private fun AboutScreen(
                 Spacer(Modifier.height(28.dp))
                 SettingsCard {
                     SettingsNavRow(
-                        title = "Photos User Agreement",
+                        title = "Aperture User Agreement",
                         onClick = { onOpenSub(AboutSubPage.AGREEMENT) }
                     )
                     CardDivider()
                     SettingsNavRow(
-                        title = "Photos Privacy Notice",
+                        title = "Aperture Privacy Notice",
                         onClick = { onOpenSub(AboutSubPage.PRIVACY) }
                     )
                     CardDivider()
@@ -356,10 +450,16 @@ private fun AboutScreen(
                     )
                 }
             }
+            ProgressiveBlurHeader(
+                backdrop = backdrop,
+                height = statusTop + 96.dp,
+                visible = blurVisible,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
         PageHeader(
             backdrop = backdrop,
-            title = "About Photos",
+            title = "About Aperture",
             statusTop = statusTop,
             onBack = onBack
         )
@@ -374,10 +474,14 @@ private fun AboutSubScreen(
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
-    Box(modifier = Modifier.fillMaxSize()) {
+    val scrollState = rememberScrollState()
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
             drawContent()
+        }
+        val blurVisible by remember {
+            derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
         Box(
             modifier = Modifier
@@ -387,7 +491,7 @@ private fun AboutSubScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(start = 22.dp, end = 22.dp, top = statusTop + 90.dp, bottom = navBottom + 32.dp)
             ) {
                 val bodyStyle = 15.sp
@@ -396,29 +500,29 @@ private fun AboutSubScreen(
                 when (page) {
                     AboutSubPage.AGREEMENT -> {
                         Paragraph(
-                            "Photos is a local gallery app for the photos and videos on this device. By using the app you agree to use it only with media you have the right to view and change.",
+                            "Aperture is a local gallery app for the photos and videos on this device. By using Aperture you agree to use it only with media you have the right to view and change.",
                             body, bodyStyle, line
                         )
                         Paragraph(
-                            "The app is provided as it is, without a warranty. You are responsible for any file you delete, move, rename, convert or share with the app.",
+                            "Aperture is provided as it is, without a warranty. You are responsible for any file you delete, move, rename, convert or share with Aperture.",
                             body, bodyStyle, line
                         )
                         Paragraph(
-                            "The app does not create an account, does not connect to a server and does not show ads.",
+                            "Aperture does not create an account, does not connect to a server and does not show ads.",
                             body, bodyStyle, line
                         )
                     }
                     AboutSubPage.PRIVACY -> {
                         Paragraph(
-                            "Photos works fully offline. It reads the photos and videos on this device and shows them to you. It does not upload any file or any data.",
+                            "Aperture works fully offline. It reads the photos and videos on this device and shows them to you. It does not upload any file or any data.",
                             body, bodyStyle, line
                         )
                         Paragraph(
-                            "The app collects nothing: no account, no analytics, no crash reports, no advertising identifiers and no location data. Settings and small lists (such as pinned albums and hidden items) stay only on this device.",
+                            "Aperture collects nothing: no account, no analytics, no crash reports, no advertising identifiers and no location data. Settings and small lists (such as pinned albums and hidden items) stay only on this device.",
                             body, bodyStyle, line
                         )
                         Paragraph(
-                            "The app only uses the network when you tap a link or an external app, such as Google Lens, Google Photos or the issues page. Those apps have their own privacy rules.",
+                            "Aperture only uses the network when you tap a link or an external app, such as Google Lens, Google Photos or the issues page. Those apps have their own privacy rules.",
                             body, bodyStyle, line
                         )
                     }
@@ -434,6 +538,12 @@ private fun AboutSubScreen(
                     }
                 }
             }
+            ProgressiveBlurHeader(
+                backdrop = backdrop,
+                height = statusTop + 96.dp,
+                visible = blurVisible,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
         PageHeader(
             backdrop = backdrop,

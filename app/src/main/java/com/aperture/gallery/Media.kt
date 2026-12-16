@@ -29,6 +29,9 @@ import kotlin.math.roundToInt
 
 const val THUMB_PX = 240
 
+/** Shared Coil memory cache key so the grid thumbnail and the viewer handoff use one bitmap. */
+fun mediaMemoryKey(item: MediaItem): String = "aperture-media-${item.id}"
+
 const val ALBUM_RECENT = "sys:recent"
 const val ALBUM_CAMERA = "sys:camera"
 const val ALBUM_VIDEOS = "sys:videos"

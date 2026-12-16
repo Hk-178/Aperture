@@ -1,6 +1,7 @@
 package com.aperture.gallery
 
 import android.content.Context
+import android.os.Build
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +53,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -73,8 +77,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.RectangleShape
@@ -82,6 +89,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -97,6 +105,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.effects.vibrancy
 import kotlinx.coroutines.launch
 
@@ -195,17 +204,127 @@ fun Modifier.glass(
     onDrawSurface = { drawRect(tint) }
 )
 
-/** Blurred backdrop with no lens. Used for the progressive blur header. */
-fun Modifier.progressiveBlur(
+/** True continuous progressive blur shader (API 33+): blur radius and alpha ease to zero at the bottom. */
+private const val PROGRESSIVE_BLUR_SHADER = """
+uniform shader content;
+uniform float2 size;
+uniform float maxRadius;
+
+const float TAPS = 28.0;
+
+half4 main(float2 coord) {
+    float h = max(size.y, 1.0);
+    float t = clamp(1.0 - coord.y / h, 0.0, 1.0);
+    float m = t * t * (3.0 - 2.0 * t);
+    half4 base = content.eval(coord);
+    if (m <= 0.002) return base;
+    float r = maxRadius * m;
+    half4 acc = base;
+    float wsum = 1.0;
+    for (int i = 1; i <= 28; i++) {
+        float fi = float(i);
+        float a = fi * 2.39996323;
+        float rad = sqrt(fi / TAPS) * r;
+        float2 off = float2(cos(a), sin(a)) * rad;
+        float w = 1.0 - 0.7 * (rad / max(r, 0.001));
+        acc += content.eval(coord + off) * w;
+        wsum += w;
+    }
+    return mix(base, acc / wsum, m);
+}
+"""
+
+private fun Modifier.progressiveBlurAgsL(backdrop: Backdrop, maxRadiusPx: Float): Modifier =
+    drawBackdrop(
+        backdrop = backdrop,
+        shape = { RectangleShape },
+        effects = {
+            val w = size.width
+            val h = size.height
+            runtimeShaderEffect(
+                key = "aperture-progressive-blur-v1",
+                shaderString = PROGRESSIVE_BLUR_SHADER,
+                uniformShaderName = "content"
+            ) {
+                setFloatUniform("size", w, h)
+                setFloatUniform("maxRadius", maxRadiusPx)
+            }
+        }
+    )
+
+/** Blurred backdrop with no lens. Used by the 16-layer fallback on Android 12 and older. */
+fun Modifier.progressiveBlurLayer(
     backdrop: Backdrop,
-    radius: Dp,
-    tintAlpha: Float = 0f
+    radius: Dp
 ): Modifier = drawBackdrop(
     backdrop = backdrop,
     shape = { RectangleShape },
-    effects = { blur(radius.toPx()) },
-    onDrawSurface = { if (tintAlpha > 0f) drawRect(Color.Black.copy(alpha = tintAlpha)) }
+    effects = { blur(radius.toPx()) }
 )
+
+/**
+ * Continuous progressive blur header, strongest at the top edge and fully clear at the bottom.
+ * Android 13+ uses an AGSL RuntimeShader blur; older versions stack 16 eased blur layers.
+ * The black tint follows the same eased curve. Hidden at rest (visible <= 0).
+ */
+@Composable
+fun ProgressiveBlurHeader(
+    backdrop: Backdrop,
+    height: Dp,
+    visible: Float,
+    modifier: Modifier = Modifier
+) {
+    val v = visible.coerceIn(0f, 1f)
+    if (v <= 0.001f) return
+    val density = LocalDensity.current
+    val maxRadius = with(density) { 30.dp.toPx() }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clipToBounds()
+            .graphicsLayer { alpha = v }
+    ) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .progressiveBlurAgsL(backdrop, maxRadius)
+            )
+        } else {
+            // 16 small blur steps, each fading out toward its lower edge.
+            for (i in 0 until 16) {
+                val f = (i + 1) / 16f
+                val layerHeight = height * (1f - i / 16f * 0.94f)
+                val radius = (30f * f * 0.95f).dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(layerHeight)
+                        .graphicsLayer { alpha = 1f / (1f + i * 0.55f) }
+                        .progressiveBlurLayer(backdrop, radius)
+                )
+            }
+        }
+        // Black tint with the same smooth eased falloff as the blur mask.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.86f),
+                        0.18f to Color.Black.copy(alpha = 0.72f),
+                        0.36f to Color.Black.copy(alpha = 0.50f),
+                        0.54f to Color.Black.copy(alpha = 0.28f),
+                        0.72f to Color.Black.copy(alpha = 0.10f),
+                        0.88f to Color.Black.copy(alpha = 0.02f),
+                        1.00f to Color.Transparent
+                    )
+                )
+        )
+    }
+}
 
 fun Modifier.tap(
     enabled: Boolean = true,
@@ -379,8 +498,8 @@ fun PageHeader(
         Text(
             text = title,
             color = pal.text,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -437,8 +556,8 @@ fun MainTopBar(
                 Text(
                     text = title,
                     color = pal.text,
-                    fontSize = if (leadingBack != null) 28.sp else titleSize,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = if (leadingBack != null) 24.sp else titleSize,
+                    fontWeight = if (leadingBack != null) FontWeight.SemiBold else FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -731,6 +850,7 @@ fun BoxScope.GlassMenu(
     width: Dp = 200.dp,
     rowHeight: Dp = 44.dp,
     corner: Dp = 20.dp,
+    maxHeight: Dp = 480.dp,
     origin: TransformOrigin = TransformOrigin(1f, 0f)
 ) {
     val pal = LocalPalette.current
@@ -767,54 +887,60 @@ fun BoxScope.GlassMenu(
             .tap(role = null) {}
             .padding(vertical = 5.dp)
     ) {
-        entries.forEach { entry ->
-            if (entry.header) {
-                Text(
-                    text = entry.label,
-                    color = pal.muted,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(rowHeight)
-                        .pressTap(enabled = entry.enabled, role = Role.Button) {
-                            entry.onClick?.invoke()
-                            onDismiss()
-                        }
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (entry.icon != null) {
-                        Glyph(
-                            id = entry.icon,
-                            modifier = Modifier.size(17.dp),
-                            tint = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                    }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+        ) {
+            items(entries) { entry ->
+                if (entry.header) {
                     Text(
                         text = entry.label,
-                        color = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f),
-                        fontSize = 15.sp,
+                        color = pal.muted,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)
                     )
-                    if (entry.checked != null) {
-                        Spacer(Modifier.width(6.dp))
-                        if (entry.checked) {
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(rowHeight)
+                            .pressTap(enabled = entry.enabled, role = Role.Button) {
+                                entry.onClick?.invoke()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (entry.icon != null) {
                             Glyph(
-                                id = Icons.check,
-                                modifier = Modifier.size(16.dp),
-                                tint = pal.text
+                                id = entry.icon,
+                                modifier = Modifier.size(17.dp),
+                                tint = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f)
                             )
-                        } else {
-                            Spacer(Modifier.size(16.dp))
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(
+                            text = entry.label,
+                            color = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (entry.checked != null) {
+                            Spacer(Modifier.width(6.dp))
+                            if (entry.checked) {
+                                Glyph(
+                                    id = Icons.check,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = pal.text
+                                )
+                            } else {
+                                Spacer(Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
@@ -1009,46 +1135,111 @@ fun DarkInputField(
 @Composable
 fun BoxScope.ConfirmDeleteDialog(
     title: String,
+    origin: Offset? = null,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    SolidDialog(onDismiss = onDismiss) {
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
+    val animations = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val progress = remember { Animatable(if (animations) 0f else 1f) }
+    var closing by remember { mutableStateOf(false) }
+    var scrimTarget by remember { mutableFloatStateOf(0f) }
+    val scrim by animateFloatAsState(
+        targetValue = scrimTarget,
+        animationSpec = tween(durationMillis = 150),
+        label = "delete-scrim"
+    )
+    LaunchedEffect(Unit) {
+        scrimTarget = 1f
+        if (animations) progress.animateTo(1f, appSpringSpec(true))
+    }
+    fun closeThen(after: () -> Unit) {
+        if (closing) return
+        closing = true
+        scrimTarget = 0f
+        scope.launch {
+            if (animations) progress.animateTo(0f, appSpringSpec(true))
+            after()
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = true) {
+        closeThen(onDismiss)
+    }
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .imePadding()
+            .graphicsLayer {
+                val width = size.width.coerceAtLeast(1f)
+                val height = size.height.coerceAtLeast(1f)
+                val ox = origin?.x ?: (width / 2f)
+                val oy = origin?.y ?: (height / 2f)
+                transformOrigin = TransformOrigin(
+                    (ox / width).coerceIn(0f, 1f),
+                    (oy / height).coerceIn(0f, 1f)
+                )
+                val p = progress.value.coerceIn(0f, 1f)
+                scaleX = 0.85f + 0.15f * p
+                scaleY = 0.85f + 0.15f * p
+                alpha = p
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color.Black.copy(alpha = 0.55f * scrim.coerceIn(0f, 1f)))
+                .tap(role = null) { closeThen(onDismiss) }
         )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "It will be moved to Recently deleted.",
-            color = MutedText,
-            fontSize = 14.sp,
-            lineHeight = 20.sp
-        )
-        Spacer(Modifier.height(20.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
+        val shape = RoundedCornerShape(24.dp)
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(DialogColor)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+                .tap(role = null) {}
+                .padding(horizontal = 22.dp, vertical = 22.dp)
         ) {
             Text(
-                text = "Cancel",
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .pressTap(role = Role.Button, onClick = onDismiss)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                text = title,
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.width(8.dp))
-            PillButton(
-                text = "Delete",
-                background = Color.White,
-                textColor = Color.Black,
-                onClick = onConfirm
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "It will be moved to Recently deleted.",
+                color = MutedText,
+                fontSize = 14.sp,
+                lineHeight = 20.sp
             )
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Cancel",
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .pressTap(role = Role.Button) { closeThen(onDismiss) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                PillButton(
+                    text = "Delete",
+                    background = Color.White,
+                    textColor = Color.Black,
+                    onClick = { closeThen(onConfirm) }
+                )
+            }
         }
     }
 }

@@ -8,10 +8,12 @@ import android.util.Log
 import android.view.Surface
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -23,6 +25,10 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -65,6 +71,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -75,8 +84,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -94,12 +105,17 @@ import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.max
 
 private const val VIDEO_TAG = "ApertureVideo"
 
@@ -227,10 +243,12 @@ fun ViewerScreen(
     startId: Long,
     origin: Rect?,
     originFor: (Long) -> Rect?,
+    transition: ViewerTransitionState,
     state: GalleryState,
     imageLoader: ImageLoader,
     albumNames: List<String>,
     onBeforeClose: (Long) -> Unit,
+    onThumbHidden: (Long?) -> Unit,
     onClose: () -> Unit,
     onMoveToAlbum: (MediaItem, String) -> Unit,
     onCopyToAlbum: (MediaItem, String) -> Unit,
@@ -276,19 +294,16 @@ fun ViewerScreen(
     var wallpaperOpen by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<AlbumAction?>(null) }
     var speedOpen by remember { mutableStateOf(false) }
-    var closing by remember { mutableStateOf(false) }
-    var closeOrigin by remember { mutableStateOf<Rect?>(null) }
-    var swipeProgress by remember { mutableFloatStateOf(0f) }
+    var deleteOrigin by remember { mutableStateOf<Offset?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val videoHandles = remember { mutableStateMapOf<Long, VideoHandle>() }
     val currentVideoHandle = if (currentItem.isVideo) videoHandles[currentItem.id] else null
     val originForState = rememberUpdatedState(originFor)
     val beforeCloseState = rememberUpdatedState(onBeforeClose)
+    val thumbHiddenState = rememberUpdatedState(onThumbHidden)
+    val closeCallbackState = rememberUpdatedState(onClose)
+    val transitionState = transition
 
-    val openProgress = remember { Animatable(if (animations && origin != null) 0f else 1f) }
-    LaunchedEffect(Unit) {
-        if (animations && origin != null) openProgress.animateTo(1f, appSpringSpec(true))
-    }
     val infoProgress by animateFloatAsState(
         targetValue = if (infoOpen) 1f else 0f,
         animationSpec = appSpringSpec(animations),
@@ -313,34 +328,140 @@ fun ViewerScreen(
         }
     }
 
-    fun requestClose() {
-        if (closing) return
-        closing = true
+    /** Spring the current drag/predictive values back to the open state. Must run inside transition.mutex. */
+    suspend fun settleBack(velocity: Offset) {
+        if (transitionState.phase != ViewerPhase.Dragging && transitionState.phase != ViewerPhase.Settling) return
+        transitionState.phase = ViewerPhase.Settling
+        val h = containerSize.height.toFloat().coerceAtLeast(1f)
+        if (!animations) {
+            transitionState.translation.snapTo(Offset.Zero)
+            transitionState.scale.snapTo(1f)
+            transitionState.dragProgress = 0f
+            transitionState.phase = ViewerPhase.Open
+            return
+        }
+        val v = if (velocity.y > 0f) velocity else Offset.Zero
+        coroutineScope {
+            launch {
+                transitionState.translation.animateTo(
+                    targetValue = Offset.Zero,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
+                    initialVelocity = v
+                ) {
+                    transitionState.dragProgress = transitionState.progressFor(transitionState.translation.value.y, h)
+                }
+            }
+            launch {
+                transitionState.scale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f)
+                )
+            }
+        }
+        transitionState.translation.snapTo(Offset.Zero)
+        transitionState.scale.snapTo(1f)
+        transitionState.dragProgress = 0f
+        transitionState.phase = ViewerPhase.Open
+    }
+
+    /**
+     * Runs the container transform from the CURRENT translation/scale to the grid thumbnail.
+     * Must run inside transition.mutex. The viewer is removed first in the finish callback,
+     * then the values reset while it is no longer visible.
+     */
+    suspend fun runClosing(velocity: Offset) {
+        val id = currentItem.id
+        transitionState.phase = ViewerPhase.Closing
+        transitionState.releaseVelocity = velocity
         uiVisible = false
         infoOpen = false
-        val target = originForState.value(currentItem.id) ?: origin
-        beforeCloseState.value(currentItem.id)
-        if (animations && target != null) {
-            closeOrigin = target
-            swipeProgress = 0f
-            scope.launch {
-                openProgress.animateTo(0f, appSpringSpec(true))
-                onClose()
+        menuOpen = false
+        speedOpen = false
+
+        // Read the thumbnail bounds at release time. Scroll the grid and wait if it is offscreen.
+        var thumb = originForState.value(id)
+        if (thumb == null) {
+            beforeCloseState.value(id)
+            val deadline = android.os.SystemClock.uptimeMillis() + 700L
+            while (thumb == null && android.os.SystemClock.uptimeMillis() < deadline) {
+                delay(16L)
+                thumb = originForState.value(id)
+            }
+        }
+        if (thumb != null) transitionState.thumbRect = thumb
+        val targetThumb = thumb ?: transitionState.thumbRect
+        val h = containerSize.height.toFloat().coerceAtLeast(1f)
+        Log.d(
+            "ApertureViewerTransition",
+            "close start phase=${transitionState.phase} offset=${transitionState.translation.value} " +
+                "scale=${transitionState.scale.value} progress=${transitionState.dragProgress} thumb=$targetThumb"
+        )
+        if (targetThumb == null) {
+            // No thumbnail target: close immediately.
+            thumbHiddenState.value(null)
+            closeCallbackState.value()
+            transitionState.phase = ViewerPhase.Closed
+            withContext(NonCancellable) {
+                transitionState.translation.snapTo(Offset.Zero)
+                transitionState.scale.snapTo(1f)
+                transitionState.clipProgress.snapTo(0f)
+                transitionState.dragProgress = 0f
+                transitionState.itemId = null
+            }
+            return
+        }
+        val clipVelocity = (-velocity.y * 2f / h).coerceIn(-8f, 8f)
+        if (transitionState.clipProgress.value > 0.999f) transitionState.clipProgress.snapTo(1f)
+        if (animations) {
+            transitionState.clipProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
+                initialVelocity = clipVelocity
+            ) {
+                Log.d(
+                    "ApertureViewerTransition",
+                    "close frame phase=${transitionState.phase} offset=${transitionState.translation.value} " +
+                        "scale=${transitionState.scale.value} clip=${transitionState.clipProgress.value}"
+                )
             }
         } else {
-            onClose()
+            transitionState.clipProgress.snapTo(0f)
+        }
+        // Finish callback: remove the viewer FIRST, then reset while it is no longer visible.
+        // NonCancellable keeps the reset running after this composable's scope is cancelled.
+        thumbHiddenState.value(null)
+        closeCallbackState.value()
+        transitionState.phase = ViewerPhase.Closed
+        withContext(NonCancellable) {
+            transitionState.translation.snapTo(Offset.Zero)
+            transitionState.scale.snapTo(1f)
+            transitionState.clipProgress.snapTo(0f)
+            transitionState.dragProgress = 0f
+            transitionState.releaseVelocity = Offset.Zero
+            transitionState.thumbRect = null
+            transitionState.itemId = null
+        }
+    }
+
+    fun requestClose(velocity: Offset = Offset.Zero) {
+        if (transitionState.phase == ViewerPhase.Closing) return
+        transitionState.phase = ViewerPhase.Closing
+        uiVisible = false
+        infoOpen = false
+        scope.launch {
+            transitionState.mutex.withLock { runClosing(velocity) }
         }
     }
 
     LaunchedEffect(pagerState.currentPage) {
         isZoomed = false
-        swipeProgress = 0f
         speedOpen = false
         menuOpen = false
         infoOpen = false
     }
 
-    BackHandler(enabled = true) {
+    val overlayDialogOpen = deleteOpen || wallpaperOpen || renameOpen || albumDialog != null || menuOpen || speedOpen || infoOpen
+    BackHandler(enabled = overlayDialogOpen) {
         when {
             deleteOpen -> deleteOpen = false
             wallpaperOpen -> wallpaperOpen = false
@@ -349,27 +470,71 @@ fun ViewerScreen(
             menuOpen -> menuOpen = false
             speedOpen -> speedOpen = false
             infoOpen -> infoOpen = false
-            else -> requestClose()
         }
+    }
+
+    // Predictive back drives the same translation/scale/dragProgress as a finger drag.
+    PredictiveBackHandler(enabled = !overlayDialogOpen) { flow ->
+        var committed = false
+        try {
+            transitionState.mutex.withLock {
+                try {
+                    flow.collect { event ->
+                        val q = event.progress.coerceIn(0f, 1f)
+                        val h = containerSize.height.toFloat().coerceAtLeast(1f)
+                        if (transitionState.phase != ViewerPhase.Dragging) {
+                            transitionState.translation.stop()
+                            transitionState.scale.stop()
+                            transitionState.phase = ViewerPhase.Dragging
+                            uiVisible = false
+                        }
+                        transitionState.translation.snapTo(Offset(0f, q * h / 2f))
+                        transitionState.scale.snapTo(1f + (0.85f - 1f) * q)
+                        transitionState.dragProgress = q
+                    }
+                    committed = true
+                } finally {
+                    if (!committed && !uiVisible) uiVisible = true
+                }
+                if (committed) {
+                    runClosing(Offset.Zero)
+                }
+            }
+        } catch (e: CancellationException) {
+            if (!committed) {
+                scope.launch {
+                    transitionState.mutex.withLock {
+                        settleBack(Offset.Zero)
+                        uiVisible = true
+                    }
+                }
+            }
+            throw e
+        }
+    }
+
+    val clipValue = transitionState.clipProgress.value
+    val dragValue = transitionState.dragProgress.coerceIn(0f, 1f)
+    val bgAlpha = (clipValue.coerceIn(0f, 1f) * (1f - dragValue)).coerceIn(0f, 1f)
+    val overlayActive = transitionState.thumbRect != null &&
+        transitionState.phase != ViewerPhase.Closed &&
+        clipValue < 0.999f
+
+    LaunchedEffect(overlayActive, currentItem.id) {
+        if (overlayActive) thumbHiddenState.value(currentItem.id) else thumbHiddenState.value(null)
     }
 
     CompositionLocalProvider(LocalPalette provides DarkPalette) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Color.Black.copy(
-                        alpha = (openProgress.value * (1f - swipeProgress.coerceIn(0f, 1f) * 0.92f))
-                            .coerceIn(0f, 1f)
-                    )
-                )
+                .background(Color.Black.copy(alpha = bgAlpha))
         ) {
             val backdrop = rememberLayerBackdrop {
                 drawRect(Color.Black)
                 drawContent()
             }
 
-            val activeOrigin = if (closing) closeOrigin else (originForState.value(currentItem.id) ?: origin)
             val infoScale = 1f - 0.55f * infoProgress
 
             Box(
@@ -380,26 +545,19 @@ fun ViewerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .onGloballyPositioned { containerSize = it.size }
+                        .onGloballyPositioned {
+                            containerSize = it.size
+                            if (it.size.height > 0) transitionState.screenHeight = it.size.height.toFloat()
+                        }
                         .graphicsLayer {
-                            val o = activeOrigin
-                            val k = 1f - openProgress.value
-                            var sx = 1f
-                            var sy = 1f
-                            var tx = 0f
-                            var ty = 0f
-                            if (o != null && k > 0f && containerSize.width > 0 && containerSize.height > 0) {
-                                sx = 1f + (o.width / containerSize.width - 1f) * k
-                                sy = 1f + (o.height / containerSize.height - 1f) * k
-                                tx = (o.center.x - containerSize.width / 2f) * k
-                                ty = (o.center.y - containerSize.height / 2f) * k
-                            }
                             val h = containerSize.height.toFloat()
-                            scaleX = sx * infoScale
-                            scaleY = sy * infoScale
-                            translationX = tx + edgeBouncePx
-                            translationY = ty - (h * (1f - infoScale) / 2f)
+                            val p = infoScale
+                            scaleX = transitionState.scale.value * p
+                            scaleY = transitionState.scale.value * p
+                            translationX = transitionState.translation.value.x + edgeBouncePx
+                            translationY = transitionState.translation.value.y - (h * (1f - p) / 2f)
                             transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            alpha = if (overlayActive) 0f else 1f
                         }
                         .pointerInput(Unit) {
                             if (infoOpen) return@pointerInput
@@ -436,7 +594,10 @@ fun ViewerScreen(
                         modifier = Modifier.fillMaxSize(),
                         beyondViewportPageCount = 1,
                         pageSpacing = 12.dp,
-                        userScrollEnabled = !isZoomed && !infoOpen,
+                        userScrollEnabled = !isZoomed && !infoOpen && !overlayActive &&
+                            transitionState.phase != ViewerPhase.Dragging &&
+                            transitionState.phase != ViewerPhase.Settling &&
+                            transitionState.phase != ViewerPhase.Closing,
                         overscrollEffect = null
                     ) { page ->
                         val item = items.getOrNull(page) ?: return@HorizontalPager
@@ -464,24 +625,107 @@ fun ViewerScreen(
                                     isCurrent = isCurrent,
                                     animations = animations,
                                     infoOpen = infoOpen,
+                                    transition = transitionState,
                                     onZoomChanged = { zoomed -> if (isCurrent) isZoomed = zoomed },
                                     onTap = {
                                         if (infoOpen) infoOpen = false else uiVisible = !uiVisible
                                     },
-                                    onSwipeProgress = { progress ->
-                                        if (isCurrent && !infoOpen) swipeProgress = progress
+                                    onSwipeClose = { velocity ->
+                                        if (isCurrent) requestClose(velocity)
                                     },
-                                    onSwipeClose = { requestClose() },
                                     onSwipeUp = {
                                         if (isCurrent && !infoOpen) {
                                             infoOpen = true
                                             uiVisible = true
                                         }
-                                    },
-                                    onSwipeDownWhenInfo = { infoOpen = false }
+                                    }
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // Container transform overlay: clip rectangle morphs from the thumbnail bounds to the
+            // image's current (offset + scaled) bounds while content crossfades crop -> fit.
+            val fitRect = remember(containerSize, currentItem.width, currentItem.height) {
+                fitRectFor(containerSize, currentItem)
+            }
+            val liveThumb = transitionState.thumbRect
+            if (overlayActive && liveThumb != null && fitRect != null) {
+                val t = clipValue.coerceIn(0f, 1f)
+                val movedFit = scaleRectAboutCenter(
+                    fitRect,
+                    transitionState.scale.value,
+                    transitionState.translation.value
+                )
+                val clipRectValue = lerpRect(liveThumb, movedFit, t)
+                val overlayRequest = remember(currentItem.id, currentItem.uri) {
+                    ImageRequest.Builder(context)
+                        .data(currentItem.uri)
+                        .size(THUMB_PX)
+                        .memoryCacheKey(mediaMemoryKey(currentItem))
+                        .build()
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            clipRect(
+                                left = clipRectValue.left,
+                                top = clipRectValue.top,
+                                right = clipRectValue.right,
+                                bottom = clipRectValue.bottom,
+                                clipOp = ClipOp.Intersect
+                            ) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                ) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF141416)))
+                    // Fit content, mapped so its fit rect matches the animated clip rect.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val s = if (fitRect.width > 0f) clipRectValue.width / fitRect.width else 1f
+                                scaleX = s
+                                scaleY = s
+                                translationX = clipRectValue.center.x - fitRect.center.x * s
+                                translationY = clipRectValue.center.y - fitRect.center.y * s
+                                alpha = t
+                            }
+                    ) {
+                        AsyncImage(
+                            model = overlayRequest,
+                            contentDescription = currentItem.name,
+                            imageLoader = imageLoader,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    // Center-crop content, covering the animated clip rect like the grid thumbnail.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val w = size.width.coerceAtLeast(1f)
+                                val h = size.height.coerceAtLeast(1f)
+                                val s = max(clipRectValue.width / w, clipRectValue.height / h).coerceAtLeast(0.0001f)
+                                scaleX = s
+                                scaleY = s
+                                translationX = clipRectValue.center.x - w / 2f * s
+                                translationY = clipRectValue.center.y - h / 2f * s
+                                alpha = 1f - t
+                            }
+                    ) {
+                        AsyncImage(
+                            model = overlayRequest,
+                            contentDescription = currentItem.name,
+                            imageLoader = imageLoader,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }
@@ -497,6 +741,8 @@ fun ViewerScreen(
                         infoOpen = false
                         onOpenAlbum(bucket)
                         onClose()
+                        transitionState.phase = ViewerPhase.Closed
+                        scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -510,7 +756,7 @@ fun ViewerScreen(
             }
 
             AnimatedVisibility(
-                visible = uiVisible,
+                visible = uiVisible && !overlayActive,
                 enter = enterSpec,
                 exit = exitSpec,
                 modifier = Modifier.fillMaxSize()
@@ -518,7 +764,7 @@ fun ViewerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = (1f - swipeProgress * 1.6f).coerceIn(0f, 1f) }
+                        .graphicsLayer { alpha = (1f - dragValue).coerceIn(0f, 1f) }
                 ) {
                     Box(
                         modifier = Modifier
@@ -552,20 +798,6 @@ fun ViewerScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                     ) {
-                        if (!infoOpen) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(navBottom + 260.dp)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            0f to Color.Transparent,
-                                            0.55f to Color.Black.copy(alpha = 0.5f),
-                                            1f to Color.Black.copy(alpha = 0.85f)
-                                        )
-                                    )
-                            )
-                        }
                         if (!infoOpen) {
                             Box(
                                 modifier = Modifier
@@ -608,6 +840,7 @@ fun ViewerScreen(
                             onFavourite = { state.toggleFavourite(currentItem) },
                             onEdit = { onEdit(currentItem) },
                             onDelete = { deleteOpen = true },
+                            onDeleteBounds = { deleteOrigin = it.center },
                             onInfo = {
                                 infoOpen = !infoOpen
                                 if (infoOpen) uiVisible = true
@@ -805,6 +1038,7 @@ fun ViewerScreen(
             if (deleteOpen) {
                 ConfirmDeleteDialog(
                     title = if (currentItem.isVideo) "Delete this video?" else "Delete this photo?",
+                    origin = deleteOrigin,
                     onConfirm = {
                         deleteOpen = false
                         onTrash(listOf(currentItem))
@@ -1052,7 +1286,7 @@ private fun SeekBar(
     }
 }
 
-/** Photos only: tiny thumbnails in a semi-transparent black strip. Updates in place. */
+/** Photos only: tiny thumbnails on a fully transparent strip. Only the active one has an outline. */
 @Composable
 private fun Filmstrip(
     items: List<MediaItem>,
@@ -1084,7 +1318,6 @@ private fun Filmstrip(
     Box(
         modifier = modifier
             .height(56.dp)
-            .background(Color.Black.copy(alpha = 0.45f))
             .graphicsLayer {
                 scaleX = bounce.value
                 scaleY = bounce.value
@@ -1116,10 +1349,10 @@ private fun Filmstrip(
                         .size(thumbSize)
                         .clip(thumbShape)
                         .background(Color(0xFF1A1A1C))
-                        .border(
-                            width = if (isCurrent) 1.5.dp else 0.dp,
-                            color = Color.White.copy(alpha = 0.95f),
-                            shape = thumbShape
+                        .then(
+                            if (isCurrent) {
+                                Modifier.border(1.5.dp, Color.White.copy(alpha = 0.95f), thumbShape)
+                            } else Modifier
                         )
                         .tap(role = Role.Button) {
                             scope.launch { pagerState.animateScrollToPage(index) }
@@ -1163,6 +1396,7 @@ private fun ViewerBottomBar(
     onFavourite: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onDeleteBounds: (Rect) -> Unit = {},
     onInfo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1201,7 +1435,9 @@ private fun ViewerBottomBar(
             ToolbarAction(
                 icon = Icons.delete,
                 description = "Delete",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .onGloballyPositioned { onDeleteBounds(it.boundsInRoot()) },
                 onClick = onDelete
             )
         }
@@ -1291,28 +1527,29 @@ private fun ZoomableImagePage(
     isCurrent: Boolean,
     animations: Boolean,
     infoOpen: Boolean,
+    transition: ViewerTransitionState,
     onZoomChanged: (Boolean) -> Unit,
     onTap: () -> Unit,
-    onSwipeProgress: (Float) -> Unit,
-    onSwipeClose: () -> Unit,
-    onSwipeUp: () -> Unit,
-    onSwipeDownWhenInfo: () -> Unit
+    onSwipeClose: (Offset) -> Unit,
+    onSwipeUp: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
     var offsetX by remember(item.id) { mutableFloatStateOf(0f) }
     var offsetY by remember(item.id) { mutableFloatStateOf(0f) }
-    var dragY by remember(item.id) { mutableFloatStateOf(0f) }
     val springAnim = remember(item.id) { Animatable(0f) }
-    val dragAnim = remember(item.id) { Animatable(0f) }
     val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
     val currentOnTap by rememberUpdatedState(onTap)
-    val currentOnSwipeProgress by rememberUpdatedState(onSwipeProgress)
     val currentOnSwipeClose by rememberUpdatedState(onSwipeClose)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
-    val currentOnSwipeDownWhenInfo by rememberUpdatedState(onSwipeDownWhenInfo)
-    val currentIsCurrent by rememberUpdatedState(isCurrent)
     val infoOpenState = rememberUpdatedState(infoOpen)
+    val imageRequest = remember(item.id, item.uri) {
+        ImageRequest.Builder(context)
+            .data(item.uri)
+            .placeholderMemoryCacheKey(mediaMemoryKey(item))
+            .build()
+    }
 
     fun springValues(
         targetScale: Float,
@@ -1350,8 +1587,41 @@ private fun ZoomableImagePage(
             scale = 1f
             offsetX = 0f
             offsetY = 0f
-            dragY = 0f
         }
+    }
+
+    suspend fun springBackFromDrag(velocity: Offset, heightPx: Float) {
+        if (transition.phase != ViewerPhase.Dragging && transition.phase != ViewerPhase.Settling) return
+        transition.phase = ViewerPhase.Settling
+        if (!animations) {
+            transition.translation.snapTo(Offset.Zero)
+            transition.scale.snapTo(1f)
+            transition.dragProgress = 0f
+            transition.phase = ViewerPhase.Open
+            return
+        }
+        val v = velocity
+        coroutineScope {
+            launch {
+                transition.translation.animateTo(
+                    targetValue = Offset.Zero,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
+                    initialVelocity = v
+                ) {
+                    transition.dragProgress = transition.progressFor(transition.translation.value.y, heightPx)
+                }
+            }
+            launch {
+                transition.scale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f)
+                )
+            }
+        }
+        transition.translation.snapTo(Offset.Zero)
+        transition.scale.snapTo(1f)
+        transition.dragProgress = 0f
+        transition.phase = ViewerPhase.Open
     }
 
     Box(
@@ -1389,7 +1659,7 @@ private fun ZoomableImagePage(
                     do {
                         val event = awaitPointerEvent()
                         pressed = event.changes.count { it.pressed }
-                        if (pressed >= 2 && !infoOpenState.value) {
+                        if (pressed >= 2 && !infoOpenState.value && transition.phase == ViewerPhase.Open) {
                             val old = scale
                             val raw = old * event.calculateZoom()
                             val new = rubberBand(raw, 1f, 5f)
@@ -1409,7 +1679,7 @@ private fun ZoomableImagePage(
                             offsetX = movedX
                             offsetY = movedY
                             if (pressed >= 2) multi = true
-                            currentOnZoomChanged(currentIsCurrent && new > 1.02f)
+                            currentOnZoomChanged(isCurrent && new > 1.02f)
                             event.changes.forEach { change ->
                                 if (change.positionChanged()) change.consume()
                             }
@@ -1424,7 +1694,7 @@ private fun ZoomableImagePage(
                         val tx = if (target <= 1.001f) 0f else offsetX.coerceIn(-maxX, maxX)
                         val ty = if (target <= 1.001f) 0f else offsetY.coerceIn(-maxY, maxY)
                         springValues(target, tx, ty) {
-                            currentOnZoomChanged(currentIsCurrent && target > 1.02f)
+                            currentOnZoomChanged(isCurrent && target > 1.02f)
                         }
                     }
                 }
@@ -1433,66 +1703,89 @@ private fun ZoomableImagePage(
                 if (!isCurrent) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (scale > 1.01f || infoOpenState.value) return@awaitEachGesture
+                    val phaseNow = transition.phase
+                    if (phaseNow != ViewerPhase.Open && phaseNow != ViewerPhase.Settling) return@awaitEachGesture
                     val slop = viewConfiguration.touchSlop
-                    var totalY = 0f
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val flingThreshold = 1200.dp.toPx()
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
                     var totalX = 0f
-                    var dragging = false
-                    var active = true
-                    while (active) {
+                    var totalY = 0f
+                    var mode = 0 // 0 undecided, 1 vertical drag, 2 horizontal pager
+                    while (mode == 0) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        tracker.addPosition(change.uptimeMillis, change.position)
                         if (!change.pressed) break
-                        val dx = change.position.x - change.previousPosition.x
-                        val dy = change.position.y - change.previousPosition.y
-                        totalX += dx
-                        totalY += dy
-                        if (!dragging && scale <= 1.01f &&
-                            abs(totalY) > slop && abs(totalY) > abs(totalX)
-                        ) {
-                            dragging = true
-                        }
-                        if (dragging) {
-                            dragY = totalY
-                            if (dragY > 0 && !infoOpenState.value) {
-                                val progress = (abs(dragY) / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                currentOnSwipeProgress(progress)
-                            } else {
-                                currentOnSwipeProgress(0f)
-                            }
+                        totalX += change.position.x - change.previousPosition.x
+                        totalY += change.position.y - change.previousPosition.y
+                        if (abs(totalY) > slop && abs(totalY) > abs(totalX)) {
+                            mode = 1
                             change.consume()
-                        } else if (abs(totalX) > slop && abs(totalX) > abs(totalY)) {
-                            active = false
-                        }
-                    }
-                    if (dragging) {
-                        val upward = dragY < 0
-                        val threshold = size.height.coerceAtLeast(1) * 0.08f
-                        if (infoOpenState.value) {
-                            dragY = 0f
-                            currentOnSwipeProgress(0f)
-                            if (upward || abs(totalY) > slop * 4) currentOnSwipeDownWhenInfo()
-                        } else if (upward) {
-                            dragY = 0f
-                            currentOnSwipeProgress(0f)
-                            if (abs(totalY) > threshold) currentOnSwipeUp()
-                        } else {
-                            val progress = abs(dragY) / size.height.coerceAtLeast(1)
-                            if (progress > 0.16f) {
-                                dragY = 0f
-                                currentOnSwipeProgress(0f)
-                                currentOnSwipeClose()
-                            } else {
-                                currentOnSwipeProgress(0f)
-                                if (!animations) {
-                                    dragY = 0f
-                                } else {
-                                    scope.launch {
-                                        dragAnim.snapTo(dragY)
-                                        dragAnim.animateTo(0f, appSpringSpec(true)) { dragY = dragAnim.value }
-                                        dragY = 0f
+                            val base = transition.translation.value
+                            var offset = Offset(base.x + totalX, base.y + totalY)
+                            // PointerInputScope is a restricted suspension scope, so Animatables are
+                            // written in launched coroutines; launches keep FIFO order.
+                            fun push(off: Offset) {
+                                val progress = transition.progressFor(off.y, h)
+                                scope.launch {
+                                    transition.mutex.withLock {
+                                        transition.translation.stop()
+                                        transition.scale.stop()
+                                        transition.clipProgress.stop()
+                                        transition.phase = ViewerPhase.Dragging
+                                        transition.translation.snapTo(off)
+                                        transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                        transition.dragProgress = progress
                                     }
                                 }
                             }
+                            push(offset)
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                tracker.addPosition(ch.uptimeMillis, ch.position)
+                                if (!ch.pressed) break
+                                if (ev.changes.count { it.pressed } > 1) break
+                                offset += Offset(
+                                    ch.position.x - ch.previousPosition.x,
+                                    ch.position.y - ch.previousPosition.y
+                                )
+                                push(offset)
+                                ch.consume()
+                            }
+                            val tracked = tracker.calculateVelocity()
+                            val velocity = Offset(tracked.x, tracked.y)
+                            val progress = transition.progressFor(offset.y, h)
+                            val openInfo = offset.y < -h * 0.08f
+                            if (offset.y > 0f && (progress > 0.25f || velocity.y > flingThreshold)) {
+                                scope.launch {
+                                    transition.mutex.withLock {
+                                        transition.translation.stop()
+                                        transition.scale.stop()
+                                        transition.clipProgress.stop()
+                                        transition.translation.snapTo(offset)
+                                        transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                        transition.dragProgress = progress
+                                        transition.phase = ViewerPhase.Dragging
+                                    }
+                                }
+                                currentOnSwipeClose(velocity)
+                            } else {
+                                scope.launch {
+                                    transition.mutex.withLock {
+                                        transition.translation.snapTo(offset)
+                                        transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                        transition.dragProgress = progress
+                                        springBackFromDrag(velocity, h)
+                                    }
+                                }
+                                if (openInfo) currentOnSwipeUp()
+                            }
+                        } else if (abs(totalX) > slop && abs(totalX) > abs(totalY)) {
+                            mode = 2
                         }
                     }
                 }
@@ -1500,18 +1793,19 @@ private fun ZoomableImagePage(
         contentAlignment = Alignment.Center
     ) {
         AsyncImage(
-            model = item.uri,
+            model = imageRequest,
             contentDescription = item.name,
             imageLoader = imageLoader,
-            contentScale = ContentScale.FillWidth,
+            contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val shrink = 1f - (abs(dragY) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f) * 0.28f
-                    scaleX = scale * shrink
-                    scaleY = scale * shrink
-                    translationX = offsetX
-                    translationY = offsetY + dragY
+                    val dragScale = transition.scale.value
+                    val target = transition.translation.value
+                    scaleX = scale * dragScale
+                    scaleY = scale * dragScale
+                    translationX = offsetX + target.x
+                    translationY = offsetY + target.y
                 }
         )
     }
@@ -1644,21 +1938,101 @@ private fun BoxScope.InfoPanel(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val animations = LocalAnimationsEnabled.current
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val settle = remember { Animatable(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var closing by remember { mutableStateOf(false) }
+    var panelHeight by remember { mutableIntStateOf(0) }
+    val closeThreshold = with(density) { 84.dp.toPx() }
+    val flingThreshold = with(density) { 900.dp.toPx() }
     var info by remember(item.id) { mutableStateOf<PhotoInfo?>(null) }
     LaunchedEffect(item.id) {
         info = withContext(Dispatchers.IO) { runCatching { loadPhotoInfo(context, item) }.getOrNull() }
+    }
+    LaunchedEffect(item.id) {
+        settle.snapTo(0f)
+        dragY = 0f
+        closing = false
+    }
+    fun springBack() {
+        if (!animations) {
+            dragY = 0f
+            return
+        }
+        scope.launch {
+            settle.snapTo(dragY)
+            settle.animateTo(0f, appSpringSpec(true)) { dragY = settle.value }
+            dragY = 0f
+        }
+    }
+    fun closePanel() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            val target = if (panelHeight > 0) panelHeight.toFloat() else with(density) { 480.dp.toPx() }
+            if (animations) {
+                settle.snapTo(dragY)
+                settle.animateTo(target, androidx.compose.animation.core.tween(170)) { dragY = settle.value }
+            }
+            onDismiss()
+        }
+    }
+    val nested = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && dragY > 0f) {
+                    scope.launch { settle.stop() }
+                    val consumed = available.y.coerceAtLeast(-dragY)
+                    dragY += consumed
+                    if (dragY <= 0f) dragY = 0f
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (available.y > 0f && scrollState.value == 0 && !closing) {
+                    scope.launch { settle.stop() }
+                    dragY += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+        }
     }
     val loaded = info
     Column(
         modifier = modifier
             .background(Color.Black)
+            .onGloballyPositioned { panelHeight = it.size.height }
+            .graphicsLayer { translationY = dragY }
+            .nestedScroll(nested)
             .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = { onDismiss() },
-                    onVerticalDrag = { change, _ -> change.consume() }
-                )
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        if (!change.pressed) break
+                    }
+                    val vy = tracker.calculateVelocity().y
+                    if (closing) return@awaitEachGesture
+                    if (dragY > 0f || (scrollState.value == 0 && vy > flingThreshold)) {
+                        if (dragY > closeThreshold || vy > flingThreshold) closePanel() else springBack()
+                    }
+                }
             }
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 22.dp)
             .padding(top = 18.dp, bottom = navBottomPadding() + 84.dp)
     ) {
@@ -1787,3 +2161,41 @@ private fun InfoDivider() {
             .background(Color.White.copy(alpha = 0.1f))
     )
 }
+
+/** Area where a fitted (ContentScale.Fit) image is drawn inside the full-screen viewer. */
+private fun fitRectFor(container: IntSize, item: MediaItem): Rect? {
+    if (container.width <= 0 || container.height <= 0) return null
+    val aspect = if (item.width > 0 && item.height > 0) {
+        item.width.toFloat() / item.height.toFloat()
+    } else 1f
+    val cw = container.width.toFloat()
+    val ch = container.height.toFloat()
+    return if (cw / ch > aspect) {
+        val h = ch
+        val w = h * aspect
+        val left = (cw - w) / 2f
+        Rect(left, 0f, left + w, h)
+    } else {
+        val w = cw
+        val h = w / aspect
+        val top = (ch - h) / 2f
+        Rect(0f, top, w, top + h)
+    }
+}
+
+private fun scaleRectAboutCenter(rect: Rect, scale: Float, translation: Offset): Rect {
+    val cx = rect.center.x
+    val cy = rect.center.y
+    val left = cx + (rect.left - cx) * scale + translation.x
+    val right = cx + (rect.right - cx) * scale + translation.x
+    val top = cy + (rect.top - cy) * scale + translation.y
+    val bottom = cy + (rect.bottom - cy) * scale + translation.y
+    return Rect(left, top, right, bottom)
+}
+
+private fun lerpRect(a: Rect, b: Rect, t: Float): Rect = Rect(
+    a.left + (b.left - a.left) * t,
+    a.top + (b.top - a.top) * t,
+    a.right + (b.right - a.right) * t,
+    a.bottom + (b.bottom - a.bottom) * t
+)

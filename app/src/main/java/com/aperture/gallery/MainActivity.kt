@@ -29,6 +29,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +38,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -74,10 +76,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -90,6 +94,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -99,11 +104,13 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -281,6 +288,13 @@ private fun AppContent(
     var viewerScrollId by remember { mutableStateOf<Long?>(null) }
     var viewerScrollNonce by remember { mutableIntStateOf(0) }
     val tileBounds = remember { HashMap<Long, ComposeRect>() }
+    // Viewer transition state lives here, in the host, so pager pages never reset it.
+    val viewerTransition = remember { ViewerTransitionState() }
+    var hiddenThumbId by remember { mutableStateOf<Long?>(null) }
+    // Only the open item id survives rotation / process death; gesture values are never saved.
+    var savedViewerId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteOrigin by remember { mutableStateOf<Offset?>(null) }
+    val pageProgress = remember { Animatable(1f) }
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -753,6 +767,8 @@ private fun AppContent(
         state.clearSelection()
         state.closeSearch()
         photosMenu = null
+        tab = MainTab.PHOTOS
+        albumPage = null
         overlay = OverlayPage.Settings
     }
 
@@ -776,25 +792,81 @@ private fun AppContent(
         state.items.filter { it.id in ids }
     }
 
+    fun openViewer(list: List<MediaItem>, index: Int, origin: ComposeRect?) {
+        val item = list.getOrNull(index) ?: return
+        viewerIds = list.map { it.id }
+        viewerStartId = item.id
+        viewerOrigin = origin
+        savedViewerId = item.id
+        viewerTransition.open(scope, animations, item.id, origin, viewerTransition.screenHeight)
+    }
+
+    // After rotation / process death: restore only the open item id at phase Open, identity values.
+    LaunchedEffect(savedViewerId, state.items) {
+        val id = savedViewerId ?: return@LaunchedEffect
+        if (viewerIds != null || viewerTransition.phase != ViewerPhase.Closed) return@LaunchedEffect
+        val item = state.items.firstOrNull { it.id == id }
+        if (item != null) {
+            viewerIds = listOf(id)
+            viewerStartId = id
+            viewerOrigin = null
+            viewerTransition.open(scope, animations = false, id = id, origin = null, heightPx = 0f)
+        } else if (state.loadedOnce) {
+            savedViewerId = null
+        }
+    }
+
     val overlayBlocking = overlay != OverlayPage.None || albumPage != null || pickerAlbum != null
     val showBottomBar = !overlayBlocking && !state.selecting
     val showSelectionBar = !overlayBlocking && state.selecting
 
-    // System back for pages without their own handler (Settings handles itself).
     val dialogOpen = customizeOpen || newAlbumOpen || moveDialogOpen || pendingDeleteConfirm.isNotEmpty()
-    val simpleOverlay = overlay == OverlayPage.MoreAlbums || overlay == OverlayPage.Cleanup || overlay == OverlayPage.Trash
-    BackHandler(enabled = dialogOpen || pickerAlbum != null || albumPage != null || simpleOverlay) {
+    val topPageOpen = pickerAlbum != null || albumPage != null || overlay != OverlayPage.None
+    BackHandler(enabled = dialogOpen) {
         when {
             customizeOpen -> customizeOpen = false
             newAlbumOpen -> newAlbumOpen = false
             moveDialogOpen -> moveDialogOpen = false
-            pendingDeleteConfirm.isNotEmpty() -> pendingDeleteConfirm = emptyList()
-            pickerAlbum != null -> {
-                pickerAlbum = null
-                state.clearSelection()
+            pendingDeleteConfirm.isNotEmpty() -> { pendingDeleteConfirm = emptyList(); pendingDeleteOrigin = null }
+        }
+    }
+
+    // Predictive back for Settings, More albums, Cleanup, Recently deleted, album pages and picker.
+    PredictiveBackHandler(enabled = topPageOpen && !dialogOpen) { flow ->
+        var committed = false
+        try {
+            pageProgress.snapTo(1f)
+            flow.collect { event ->
+                pageProgress.snapTo((1f - event.progress.coerceIn(0f, 1f)).coerceIn(0f, 1f))
             }
-            albumPage != null -> albumPage = null
-            simpleOverlay -> overlay = OverlayPage.None
+            committed = true
+        } catch (e: CancellationException) {
+            scope.launch {
+                if (animations) pageProgress.animateTo(1f, appSpringSpec(true)) else pageProgress.snapTo(1f)
+            }
+            throw e
+        }
+        if (committed) {
+            if (animations) pageProgress.animateTo(0f, appSpringSpec(true)) else pageProgress.snapTo(0f)
+            when {
+                pickerAlbum != null -> {
+                    pickerAlbum = null
+                    state.clearSelection()
+                }
+                overlay != OverlayPage.None -> {
+                    val wasSettings = overlay == OverlayPage.Settings
+                    overlay = OverlayPage.None
+                    if (wasSettings) {
+                        albumPage = null
+                        tab = MainTab.PHOTOS
+                    }
+                }
+                albumPage != null -> {
+                    albumPage = null
+                    tab = MainTab.ALBUMS
+                }
+            }
+            pageProgress.snapTo(1f)
         }
     }
 
@@ -830,14 +902,10 @@ private fun AppContent(
                         title = "Photos",
                         viewerOpen = viewerIds != null,
                         tileBounds = tileBounds,
+                        hiddenThumbId = hiddenThumbId,
                         scrollToId = viewerScrollId,
                         scrollNonce = viewerScrollNonce,
-                        onOpenViewer = { list, index, origin ->
-                            val item = list.getOrNull(index) ?: return@PhotosScreen
-                            viewerIds = list.map { it.id }
-                            viewerStartId = item.id
-                            viewerOrigin = origin
-                        },
+                        onOpenViewer = { list, index, origin -> openViewer(list, index, origin) },
                         onOpenSettings = { openSettings() }
                     )
 
@@ -978,71 +1046,74 @@ private fun AppContent(
             SelectionBar(
                 enabled = selectedItems.isNotEmpty(),
                 onShare = { shareItems(selectedItems) },
-                onDelete = { pendingDeleteConfirm = selectedItems },
+                onDelete = { rect ->
+                    pendingDeleteOrigin = rect.center
+                    pendingDeleteConfirm = selectedItems
+                },
                 onMove = { moveDialogOpen = true }
             )
         }
 
-        // Album page (shared element expand/shrink)
+        // Album page (shared element expand/shrink), wrapped for predictive-back scrub.
         val page = albumPage
         if (page != null) {
-            AlbumPageHost(
-                state = state,
-                imageLoader = imageLoader,
-                page = page,
-                tileBounds = tileBounds,
-                viewerOpen = viewerIds != null,
-                scrollToId = viewerScrollId,
-                scrollNonce = viewerScrollNonce,
-                onClose = {
-                    albumPage = null
-                    tab = MainTab.ALBUMS
-                },
-                onAddItems = { name ->
-                    state.selectedIds = emptySet()
-                    pickerAlbum = name
-                },
-                onOpenViewer = { list, index, origin ->
-                    val item = list.getOrNull(index) ?: return@AlbumPageHost
-                    viewerIds = list.map { it.id }
-                    viewerStartId = item.id
-                    viewerOrigin = origin
-                },
-                onOpenSettings = { openSettings() }
-            )
+            PredictivePage(pageProgress) {
+                AlbumPageHost(
+                    state = state,
+                    imageLoader = imageLoader,
+                    page = page,
+                    tileBounds = tileBounds,
+                    viewerOpen = viewerIds != null,
+                    hiddenThumbId = hiddenThumbId,
+                    scrollToId = viewerScrollId,
+                    scrollNonce = viewerScrollNonce,
+                    onClose = {
+                        albumPage = null
+                        tab = MainTab.ALBUMS
+                    },
+                    onAddItems = { name ->
+                        state.selectedIds = emptySet()
+                        pickerAlbum = name
+                    },
+                    onOpenViewer = { list, index, origin -> openViewer(list, index, origin) },
+                    onOpenSettings = { openSettings() }
+                )
+            }
         }
 
         // Picker mode: pick photos to add to an empty album.
         val pickingFor = pickerAlbum
         if (pickingFor != null) {
-            PhotosScreen(
-                state = state,
-                imageLoader = imageLoader,
-                baseItems = state.items.filter { it.id !in hiddenIds },
-                title = pickingFor,
-                viewerOpen = false,
-                tileBounds = tileBounds,
-                pickerMode = true,
-                pickerCount = state.selectedIds.size,
-                onBack = {
-                    pickerAlbum = null
-                    state.selectedIds = emptySet()
-                },
-                onConfirmPick = {
-                    val chosen = state.items.filter { it.id in state.selectedIds }
-                    val albumName = pickingFor
-                    pickerAlbum = null
-                    albumPage = AlbumPageState(BUCKET_PREFIX + albumName, null)
-                    moveToAlbum(chosen, albumName, forcePictures = true)
-                },
-                onOpenViewer = { _, _, _ -> },
-                onOpenSettings = {}
-            )
+            PredictivePage(pageProgress) {
+                PhotosScreen(
+                    state = state,
+                    imageLoader = imageLoader,
+                    baseItems = state.items.filter { it.id !in hiddenIds },
+                    title = pickingFor,
+                    viewerOpen = false,
+                    tileBounds = tileBounds,
+                    pickerMode = true,
+                    pickerCount = state.selectedIds.size,
+                    onBack = {
+                        pickerAlbum = null
+                        state.selectedIds = emptySet()
+                    },
+                    onConfirmPick = {
+                        val chosen = state.items.filter { it.id in state.selectedIds }
+                        val albumName = pickingFor
+                        pickerAlbum = null
+                        albumPage = AlbumPageState(BUCKET_PREFIX + albumName, null)
+                        moveToAlbum(chosen, albumName, forcePictures = true)
+                    },
+                    onOpenViewer = { _, _, _ -> },
+                    onOpenSettings = {}
+                )
+            }
         }
 
         // Overlay pages
         when (overlay) {
-            OverlayPage.Settings -> SettingsScreen(
+            OverlayPage.Settings -> PredictivePage(pageProgress) { SettingsScreen(
                 state = state,
                 onBack = {
                     overlay = OverlayPage.None
@@ -1070,9 +1141,9 @@ private fun AppContent(
                     runCatching { context.startActivity(intent) }
                         .onFailure { toast("No browser found") }
                 }
-            )
+            ) }
 
-            OverlayPage.MoreAlbums -> MoreAlbumsScreen(
+            OverlayPage.MoreAlbums -> PredictivePage(pageProgress) { MoreAlbumsScreen(
                 state = state,
                 imageLoader = imageLoader,
                 onBack = { overlay = OverlayPage.None },
@@ -1084,16 +1155,19 @@ private fun AppContent(
                     overlay = OverlayPage.None
                     albumPage = AlbumPageState(album.key, origin)
                 }
-            )
+            ) }
 
-            OverlayPage.Cleanup -> CleanupScreen(
+            OverlayPage.Cleanup -> PredictivePage(pageProgress) { CleanupScreen(
                 state = state,
                 imageLoader = imageLoader,
                 onBack = { overlay = OverlayPage.None },
-                onDelete = { items -> pendingDeleteConfirm = items }
-            )
+                onDelete = { items ->
+                    pendingDeleteOrigin = null
+                    pendingDeleteConfirm = items
+                }
+            ) }
 
-            OverlayPage.Trash -> TrashScreen(
+            OverlayPage.Trash -> PredictivePage(pageProgress) { TrashScreen(
                 state = state,
                 imageLoader = imageLoader,
                 onBack = { overlay = OverlayPage.None },
@@ -1111,18 +1185,20 @@ private fun AppContent(
                     }
                 },
                 onDeletePermanently = { item -> permanentDelete(item) }
-            )
+            ) }
 
             OverlayPage.None -> Unit
         }
 
-        // Viewer sits on top of everything.
-        if (viewerIds != null) {
+        // Viewer sits on top of everything. Phase decides visibility so the exit animation can finish.
+        val viewerActive = viewerIds != null || viewerTransition.phase != ViewerPhase.Closed
+        if (viewerActive) {
             ViewerScreen(
                 items = viewerItems,
                 startId = viewerStartId,
                 origin = viewerOrigin,
                 originFor = { id -> tileBounds[id] },
+                transition = viewerTransition,
                 state = state,
                 imageLoader = imageLoader,
                 albumNames = albumNamesForChooser,
@@ -1130,9 +1206,12 @@ private fun AppContent(
                     viewerScrollId = id
                     viewerScrollNonce++
                 },
+                onThumbHidden = { id -> hiddenThumbId = id },
                 onClose = {
                     viewerIds = null
                     viewerOrigin = null
+                    savedViewerId = null
+                    hiddenThumbId = null
                 },
                 onMoveToAlbum = { item, rawAlbum ->
                     moveToAlbum(listOf(item), rawAlbum)
@@ -1182,8 +1261,12 @@ private fun AppContent(
                 onOpenAlbum = { bucket ->
                     viewerIds = null
                     viewerOrigin = null
+                    savedViewerId = null
+                    hiddenThumbId = null
                     albumPage = AlbumPageState(BUCKET_PREFIX + bucket, null)
                     tab = MainTab.ALBUMS
+                    viewerTransition.phase = ViewerPhase.Closed
+                    scope.launch { viewerTransition.mutex.withLock { viewerTransition.resetHidden() } }
                 }
             )
         }
@@ -1221,13 +1304,44 @@ private fun AppContent(
             val targets = pendingDeleteConfirm
             ConfirmDeleteDialog(
                 title = if (targets.size == 1) "Delete this item?" else "Delete ${targets.size} items?",
+                origin = pendingDeleteOrigin,
                 onConfirm = {
                     pendingDeleteConfirm = emptyList()
+                    pendingDeleteOrigin = null
                     trash(targets)
                 },
-                onDismiss = { pendingDeleteConfirm = emptyList() }
+                onDismiss = {
+                    pendingDeleteConfirm = emptyList()
+                    pendingDeleteOrigin = null
+                }
             )
         }
+    }
+}
+
+/** Opaque page wrapper whose scale and alpha scrub with predictive back progress. */
+@Composable
+private fun PredictivePage(
+    progress: Animatable<Float, AnimationVector1D>,
+    content: @Composable () -> Unit
+) {
+    val animations = LocalAnimationsEnabled.current
+    LaunchedEffect(Unit) {
+        progress.snapTo(0f)
+        if (animations) progress.animateTo(1f, appSpringSpec(true)) else progress.snapTo(1f)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .graphicsLayer {
+                val p = progress.value.coerceIn(0f, 1f)
+                alpha = p
+                scaleX = 0.94f + 0.06f * p
+                scaleY = 0.94f + 0.06f * p
+            }
+    ) {
+        content()
     }
 }
 
@@ -1235,7 +1349,7 @@ private fun AppContent(
 private fun SelectionBar(
     enabled: Boolean,
     onShare: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (ComposeRect) -> Unit,
     onMove: () -> Unit
 ) {
     val shape = RoundedCornerShape(50)
@@ -1252,19 +1366,19 @@ private fun SelectionBar(
             .clip(shape),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SelectionAction(Icons.share, "Share", enabled, fg, Modifier.weight(1f), onShare)
+        SelectionAction(Icons.share, "Share", enabled, fg, Modifier.weight(1f)) { onShare() }
         Box(
             modifier = Modifier
                 .size(width = 1.dp, height = 24.dp)
                 .background(Color.White.copy(alpha = 0.08f))
         )
-        SelectionAction(Icons.delete, "Delete", enabled, fg, Modifier.weight(1f), onDelete)
+        SelectionAction(Icons.delete, "Delete", enabled, fg, Modifier.weight(1f)) { rect -> onDelete(rect) }
         Box(
             modifier = Modifier
                 .size(width = 1.dp, height = 24.dp)
                 .background(Color.White.copy(alpha = 0.08f))
         )
-        SelectionAction(Icons.folderArrow, "Move to album", enabled, fg, Modifier.weight(1f), onMove)
+        SelectionAction(Icons.folderArrow, "Move to album", enabled, fg, Modifier.weight(1f)) { onMove() }
     }
 }
 
@@ -1275,12 +1389,14 @@ private fun androidx.compose.foundation.layout.RowScope.SelectionAction(
     enabled: Boolean,
     tint: Color,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: (ComposeRect) -> Unit
 ) {
+    var bounds by remember { mutableStateOf(ComposeRect.Zero) }
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick),
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .pressTap(enabled = enabled, role = Role.Button) { onClick(bounds) },
         contentAlignment = Alignment.Center
     ) {
         Glyph(
@@ -1299,6 +1415,7 @@ private fun AlbumPageHost(
     page: AlbumPageState,
     tileBounds: HashMap<Long, ComposeRect>,
     viewerOpen: Boolean,
+    hiddenThumbId: Long?,
     scrollToId: Long?,
     scrollNonce: Int,
     onClose: () -> Unit,
@@ -1366,6 +1483,7 @@ private fun AlbumPageHost(
                 title = title,
                 viewerOpen = viewerOpen,
                 tileBounds = tileBounds,
+                hiddenThumbId = hiddenThumbId,
                 backLabel = "Albums",
                 onBack = { close() },
                 scrollToId = scrollToId,
@@ -1484,7 +1602,7 @@ private fun PermissionScreen(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Photos needs access to the photos and videos on this device so it can show them. Nothing is uploaded.",
+                text = "Aperture needs access to the photos and videos on this device so it can show them. Nothing is uploaded.",
                 color = MutedText,
                 fontSize = 14.5.sp,
                 textAlign = TextAlign.Center,

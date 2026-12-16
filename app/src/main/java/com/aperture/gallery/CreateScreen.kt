@@ -69,7 +69,7 @@ fun CreateScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
             drawContent()
@@ -96,24 +96,13 @@ fun CreateScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0xFF231238), Color(0xFF0B0614), Color.Black)
-                                )
-                            )
+                            .background(Color.Black)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad)
                         ) {
-                            Text(
-                                text = "Create",
-                                color = Color.White,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
-                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -221,26 +210,18 @@ private fun CreateTile(
         modifier = modifier
             .height(118.dp)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.09f))
+            .background(DialogColor)
             .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
             .pressTap(role = Role.Button, onClick = onClick)
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF7C4DFF).copy(alpha = 0.28f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Glyph(
-                id = tool.icon,
-                modifier = Modifier.size(22.dp),
-                tint = Color.White
-            )
-        }
+        Glyph(
+            id = tool.icon,
+            modifier = Modifier.size(24.dp),
+            tint = Color.White
+        )
         Spacer(Modifier.height(9.dp))
         Text(
             text = tool.label,

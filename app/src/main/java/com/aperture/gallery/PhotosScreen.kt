@@ -33,7 +33,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +90,7 @@ fun PhotosScreen(
     viewerOpen: Boolean,
     tileBounds: HashMap<Long, Rect>,
     backLabel: String? = null,
+    hiddenThumbId: Long? = null,
     pickerMode: Boolean = false,
     pickerCount: Int = 0,
     onConfirmPick: () -> Unit = {},
@@ -173,6 +176,13 @@ fun PhotosScreen(
         }
     }
 
+    val blurVisible by remember {
+        derivedStateOf {
+            (if (gridState.firstVisibleItemIndex > 0) 1f else gridState.firstVisibleItemScrollOffset / 70f)
+                .coerceIn(0f, 1f)
+        }
+    }
+
     val scrolling = gridState.isScrollInProgress
     val headerAlpha by animateFloatAsState(
         targetValue = if (scrolling) 0.35f else 1f,
@@ -197,7 +207,7 @@ fun PhotosScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(pal.bg)
             drawContent()
@@ -300,6 +310,9 @@ fun PhotosScreen(
                                 }
                             }
                             items(list, key = { it.id }) { item ->
+                                DisposableEffect(item.id) {
+                                    onDispose { tileBounds.remove(item.id) }
+                                }
                                 val index = displayItems.indexOfFirst { it.id == item.id }
                                 val selecting = pickerMode || state.selecting
                                 val isSelected = item.id in state.selectedIds
@@ -308,6 +321,7 @@ fun PhotosScreen(
                                     imageLoader = imageLoader,
                                     selecting = selecting,
                                     selected = isSelected,
+                                    hidden = item.id == hiddenThumbId,
                                     modifier = Modifier.fillMaxWidth(),
                                     onBounds = { rect -> tileBounds[item.id] = rect },
                                     onClick = {
@@ -329,20 +343,7 @@ fun PhotosScreen(
                 }
             }
 
-            // Soft fades keep the title and glass bars readable over thumbnails.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(statusTop + 118.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to pal.bg,
-                            0.72f to pal.bg.copy(alpha = 0.9f),
-                            1f to Color.Transparent
-                        )
-                    )
-            )
+            // Bottom fade keeps the glass bar readable over thumbnails.
             if (hasBottomBar) {
                 Box(
                     modifier = Modifier
@@ -366,6 +367,13 @@ fun PhotosScreen(
                     .background(Color.Black.copy(alpha = 0.4f * dim))
             )
         }
+
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 104.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         when {
             pickerMode -> {
@@ -490,6 +498,7 @@ private fun PhotoTile(
     imageLoader: ImageLoader,
     selecting: Boolean,
     selected: Boolean,
+    hidden: Boolean = false,
     modifier: Modifier = Modifier,
     onBounds: (Rect) -> Unit,
     onClick: () -> Unit,
@@ -500,15 +509,17 @@ private fun PhotoTile(
         ImageRequest.Builder(context)
             .data(item.uri)
             .size(THUMB_PX)
+            .memoryCacheKey(mediaMemoryKey(item))
             .build()
     }
     Box(
         modifier = modifier
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .aspectRatio(1f)
-            .background(Color(0xFF141416))
+            .background(if (hidden) Color.Transparent else Color(0xFF141416))
             .longPressTap(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     ) {
+        if (hidden) return@Box
         AsyncImage(
             model = request,
             contentDescription = item.name,

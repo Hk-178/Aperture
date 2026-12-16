@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,20 +22,27 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +64,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +82,9 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 fun Modifier.softBottomFade(fadeStart: Float = 0.55f): Modifier =
@@ -84,41 +95,6 @@ fun Modifier.softBottomFade(fadeStart: Float = 0.55f): Modifier =
         )
         .graphicsLayer { }
         .let { it }
-
-/** Progressive blur overlay: black fading to stronger blur toward the top edge. */
-@Composable
-fun ProgressiveBlurHeader(
-    backdrop: Backdrop,
-    height: androidx.compose.ui.unit.Dp,
-    visible: Float,
-    modifier: Modifier = Modifier
-) {
-    if (visible <= 0.001f) return
-    val layers = listOf(
-        Triple(1.0f, 4.dp, 0.10f),
-        Triple(0.84f, 7.dp, 0.16f),
-        Triple(0.68f, 11.dp, 0.22f),
-        Triple(0.52f, 16.dp, 0.30f),
-        Triple(0.36f, 22.dp, 0.40f)
-    )
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .graphicsLayer { alpha = visible.coerceIn(0f, 1f) }
-            .clipToBounds()
-    ) {
-        layers.forEach { (fraction, radius, alpha) ->
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(height * fraction)
-                    .progressiveBlur(backdrop, radius, tintAlpha = alpha)
-            )
-        }
-    }
-}
 
 @Composable
 fun AlbumsScreen(
@@ -170,11 +146,12 @@ fun AlbumsScreen(
         if (query.isEmpty()) albums.more
         else albums.more.filter { it.name.lowercase(Locale.ROOT).contains(query) }
     }
-    val blurVisible by androidx.compose.runtime.derivedStateOf {
-        (contentScroll.value / 70f).coerceIn(0f, 1f)
+    val blurVisible by remember {
+        derivedStateOf { (contentScroll.value / 70f).coerceIn(0f, 1f) }
     }
+    val maxAdjustHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(pal.bg)
             drawContent()
@@ -271,6 +248,7 @@ fun AlbumsScreen(
                         end = 16.dp
                     ),
                 width = 220.dp,
+                maxHeight = maxAdjustHeight,
                 origin = TransformOrigin(1f, 0f)
             )
         }
@@ -684,85 +662,112 @@ fun ReorderableAlbumGrid(
     val rects = remember { mutableStateMapOf<String, Rect>() }
     val density = LocalDensity.current
     val animations = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
 
-    Box(
+    fun finishDrag() {
+        val k = dragKey ?: return
+        val target = rects[k]
+        if (target == null) {
+            dragKey = null
+            onReorder(order)
+            return
+        }
+        val start = dragRoot
+        val end = target.topLeft + grabOffset
+        scope.launch {
+            if (animations) {
+                val anim = Animatable(0f)
+                anim.animateTo(1f, appSpringSpec(true)) {
+                    dragRoot = Offset(
+                        start.x + (end.x - start.x) * anim.value,
+                        start.y + (end.y - start.y) * anim.value
+                    )
+                }
+            }
+            dragRoot = end
+            dragKey = null
+            onReorder(order)
+        }
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { gridOrigin = it.positionInRoot() }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ordered.chunked(3).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    rowItems.forEach { album ->
-                        val dragging = dragKey == album.key
-                        AlbumCard(
-                            album = album,
-                            imageLoader = imageLoader,
-                            modifier = Modifier
-                                .weight(1f)
-                                .onGloballyPositioned { coords ->
-                                    rects[album.key] = coords.boundsInRoot()
-                                }
-                                .then(
-                                    if (animations) {
-                                        Modifier.pointerInput(album.key) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = { local ->
-                                                    val rect = rects[album.key]
-                                                    if (rect != null) {
-                                                        dragKey = album.key
-                                                        dragSize = IntSize(
-                                                            rect.width.roundToInt(),
-                                                            rect.height.roundToInt()
-                                                        )
-                                                        grabOffset = local
-                                                        dragRoot = rect.topLeft + local
-                                                    }
-                                                },
-                                                onDrag = { change, amount ->
-                                                    change.consume()
-                                                    dragRoot += amount
-                                                    val k = dragKey ?: return@detectDragGesturesAfterLongPress
-                                                    val target = rects.entries
-                                                        .firstOrNull { it.key != k && it.value.contains(dragRoot) }
-                                                        ?.key
-                                                    if (target != null) {
-                                                        val from = order.indexOf(k)
-                                                        val to = order.indexOf(target)
-                                                        if (from >= 0 && to >= 0 && from != to) {
-                                                            order = order.toMutableList().apply {
-                                                                removeAt(from)
-                                                                add(to, k)
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = {
-                                                    dragKey = null
-                                                    onReorder(order)
-                                                },
-                                                onDragCancel = {
-                                                    dragKey = null
-                                                    onReorder(order)
-                                                }
-                                            )
-                                        }
-                                    } else Modifier
-                                )
-                                .graphicsLayer {
-                                    alpha = if (dragging) 0f else 1f
-                                },
-                            onCoverBounds = { rect -> onCoverBounds(album.key, rect) },
-                            onClick = { if (dragKey == null) onOpen(album) }
+        val rows = ceil(ordered.size / 3f).toInt().coerceAtLeast(1)
+        val cellWidth = (maxWidth - 24.dp) / 3
+        val cellHeight = cellWidth + 44.dp
+        val gridHeight = if (ordered.isEmpty()) 0.dp else cellHeight * rows + 16.dp * (rows - 1)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            userScrollEnabled = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(gridHeight),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            gridItems(ordered, key = { it.key }) { album ->
+                val dragging = dragKey == album.key
+                AlbumCard(
+                    album = album,
+                    imageLoader = imageLoader,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (dragging) 3f else 0f)
+                        .animateItem(
+                            placementSpec = appSpringFor<IntOffset>(animations)
                         )
-                    }
-                    repeat(3 - rowItems.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
+                        .onGloballyPositioned { coords ->
+                            rects[album.key] = coords.boundsInRoot()
+                        }
+                        .then(
+                            if (animations) {
+                                Modifier.pointerInput(album.key) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { local ->
+                                            val rect = rects[album.key]
+                                            if (rect != null) {
+                                                dragKey = album.key
+                                                dragSize = IntSize(
+                                                    rect.width.roundToInt(),
+                                                    rect.height.roundToInt()
+                                                )
+                                                grabOffset = local
+                                                dragRoot = rect.topLeft + local
+                                            }
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            dragRoot += amount
+                                            val k = dragKey ?: return@detectDragGesturesAfterLongPress
+                                            val target = rects.entries
+                                                .firstOrNull { it.key != k && it.value.contains(dragRoot) }
+                                                ?.key
+                                            if (target != null) {
+                                                val from = order.indexOf(k)
+                                                val to = order.indexOf(target)
+                                                if (from >= 0 && to >= 0 && from != to) {
+                                                    order = order.toMutableList().apply {
+                                                        removeAt(from)
+                                                        add(to, k)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onDragEnd = { finishDrag() },
+                                        onDragCancel = { finishDrag() }
+                                    )
+                                }
+                            } else Modifier
+                        )
+                        .graphicsLayer {
+                            alpha = if (dragging) 0f else 1f
+                        },
+                    onCoverBounds = { rect -> onCoverBounds(album.key, rect) },
+                    onClick = { if (dragKey == null) onOpen(album) }
+                )
             }
         }
 
@@ -953,24 +958,28 @@ fun AlbumsCustomSheet(
                 modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
             )
             val cardShape = RoundedCornerShape(20.dp)
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height((working.size * 56 + 8).dp)
                     .clip(cardShape)
-                    .background(Color(0xFF111113))
-                    .padding(vertical = 4.dp)
+                    .background(Color(0xFF111113)),
+                contentPadding = PaddingValues(vertical = 4.dp)
             ) {
-                working.forEachIndexed { index, section ->
+                itemsIndexed(working, key = { _, key -> key }) { _, section ->
                     val isDrag = dragKey == section
                     val isHidden = section in hidden
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp)
+                            .zIndex(if (isDrag) 2f else 0f)
+                            .animateItem(
+                                placementSpec = appSpringFor<IntOffset>(animatedSections)
+                            )
                             .graphicsLayer {
                                 translationY = if (isDrag) dragOffset else 0f
                             }
-                            .zIndex(if (isDrag) 2f else 0f)
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1076,6 +1085,8 @@ fun MoreAlbumsScreen(
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
+    val scrollState = rememberScrollState()
+    val blurVisible by remember { derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) } }
     val coverBounds = remember { mutableMapOf<String, Rect>() }
     val albums = remember(
         state.items, state.hiddenIds, state.showPrivateAlbum,
@@ -1102,7 +1113,7 @@ fun MoreAlbumsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(top = statusTop + 84.dp, bottom = navBottom + 28.dp)
         ) {
             ReorderableAlbumGrid(
@@ -1114,6 +1125,12 @@ fun MoreAlbumsScreen(
                 onReorder = { keys -> state.saveMoreOrder(keys) }
             )
         }
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 88.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         PageHeader(
             backdrop = backdrop,
             title = "More albums",
@@ -1142,6 +1159,13 @@ fun CleanupScreen(
     val total = remember(suggestions) { suggestions.sumOf { it.size } }
     var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val selectedItems = remember(suggestions, selected) { suggestions.filter { it.id in selected } }
+    val gridState = rememberLazyGridState()
+    val blurVisible by remember {
+        derivedStateOf {
+            (if (gridState.firstVisibleItemIndex > 0) 1f else gridState.firstVisibleItemScrollOffset / 70f)
+                .coerceIn(0f, 1f)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
@@ -1173,8 +1197,9 @@ fun CleanupScreen(
                     )
                 }
             } else {
-                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                    columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    state = gridState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(
                         start = 2.dp, end = 2.dp, top = 8.dp,
@@ -1198,6 +1223,12 @@ fun CleanupScreen(
                 }
             }
         }
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 88.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         PageHeader(
             backdrop = backdrop,
             title = "Cleanup suggestions",
@@ -1239,6 +1270,8 @@ fun TrashScreen(
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
     val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val blurVisible by remember { derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) } }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
@@ -1249,7 +1282,7 @@ fun TrashScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(
                     start = 16.dp, end = 16.dp,
                     top = statusTop + 88.dp, bottom = navBottom + 28.dp
@@ -1330,6 +1363,12 @@ fun TrashScreen(
                 }
             }
         }
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 88.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         PageHeader(
             backdrop = backdrop,
             title = "Recently deleted",
