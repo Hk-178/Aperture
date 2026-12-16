@@ -1322,13 +1322,24 @@ private fun AppContent(
                     tab = MainTab.PHOTOS
                 },
                 onOpenGooglePhotos = {
-                    val intent = context.packageManager.getLaunchIntentForPackage(PHOTOS_PACKAGE)
-                    if (intent != null) {
-                        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            .onFailure { toast("Could not open Google Photos") }
+                    val launch = context.packageManager.getLaunchIntentForPackage(PHOTOS_PACKAGE)
+                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val opened = if (launch != null) {
+                        runCatching { context.startActivity(launch) }.isSuccess
                     } else {
-                        toast("Google Photos is not installed")
+                        // Google Photos is not installed: open its Play Store page instead.
+                        val market = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("market://details?id=$PHOTOS_PACKAGE")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val web = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=$PHOTOS_PACKAGE")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(market) }.isSuccess ||
+                            runCatching { context.startActivity(web) }.isSuccess
                     }
+                    if (!opened) toast("Could not open Google Photos")
                 },
                 onOpenPermissions = {
                     val intent = Intent(
