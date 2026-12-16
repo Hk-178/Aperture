@@ -326,11 +326,20 @@ private fun AboutScreen(
                     .padding(start = 16.dp, end = 16.dp, top = statusTop + 88.dp, bottom = navBottom + 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Image(
-                    painter = painterResource(Icons.appIcon),
-                    contentDescription = "Aperture icon",
-                    modifier = Modifier.size(88.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.Black)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(Icons.appIcon),
+                        contentDescription = "Aperture app icon",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     text = "Aperture",
@@ -344,7 +353,23 @@ private fun AboutScreen(
                     color = MutedText,
                     fontSize = 14.sp
                 )
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = "Your photos and videos, kept local.",
+                    color = pal.text.copy(alpha = 0.88f),
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "No account. No cloud uploads. No ads.",
+                    color = pal.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(26.dp))
                 SettingsCard {
                     SettingsNavRow(
                         title = "Aperture User Agreement",

@@ -9,7 +9,7 @@ import androidx.annotation.DrawableRes
  */
 object Icons {
     @DrawableRes val albums = R.drawable.ic_albums
-    @DrawableRes val appIcon = R.drawable.ic_app_icon
+    @DrawableRes val appIcon = R.drawable.ic_launcher_foreground
     @DrawableRes val back = R.drawable.ic_back
     @DrawableRes val broom = R.drawable.ic_broom
     @DrawableRes val camera = R.drawable.ic_camera
