@@ -125,7 +125,6 @@ import kotlin.math.min
 
 private const val PHOTOS_PACKAGE = "com.google.android.apps.photos"
 private const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
-private const val REQUEST_MANAGE_MEDIA_ACTION = "android.provider.action.REQUEST_MANAGE_MEDIA"
 
 class MainActivity : ComponentActivity() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -262,8 +261,7 @@ private fun AppContent(
     val navBottom = navBottomPadding()
     val hasPermission = remember(permissionTick) { hasMediaPermission(context) }
     val hasAllFiles = remember(permissionTick) { hasAllFilesAccess() }
-    val hasManageMedia = remember(permissionTick) { hasManageMediaPermission(context) }
-    val needsSetup = hasPermission && (!hasAllFiles || (Build.VERSION.SDK_INT >= 32 && !hasManageMedia))
+    val needsSetup = hasPermission && !hasAllFiles
     var permissionsSkipped by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -300,24 +298,12 @@ private fun AppContent(
         }
     }
 
-    fun openManageMediaSettings() {
-        val intent = Intent(
-            REQUEST_MANAGE_MEDIA_ACTION,
-            Uri.parse("package:${context.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }.onFailure {
-            openAllFilesSettings()
-        }
-    }
-
     if (!hasPermission || (needsSetup && !permissionsSkipped)) {
         PermissionScreen(
             hasMedia = hasPermission,
             hasAllFiles = hasAllFiles,
-            hasManageMedia = hasManageMedia,
             onAllowMedia = { runCatching { permissionLauncher.launch(requiredMediaPermissions()) } },
             onOpenAllFiles = { openAllFilesSettings() },
-            onOpenManageMedia = { openManageMediaSettings() },
             onContinue = { permissionsSkipped = true }
         )
         return
@@ -363,7 +349,6 @@ private fun AppContent(
 
     var pendingWrite by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var pendingStorageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var pendingTrash by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
 
     val writePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -424,11 +409,6 @@ private fun AppContent(
         }
     }
 
-    fun hasManageMedia(): Boolean =
-        Build.VERSION.SDK_INT >= 32 &&
-            ContextCompat.checkSelfPermission(context, "android.permission.MANAGE_MEDIA") ==
-            PackageManager.PERMISSION_GRANTED
-
     fun directTrash(targets: List<MediaItem>): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         return targets.all { item ->
@@ -473,54 +453,21 @@ private fun AppContent(
 
     fun trash(targets: List<MediaItem>) {
         if (targets.isEmpty()) return
-        if (Build.VERSION.SDK_INT >= 32) {
-            if (hasManageMedia()) {
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) { directTrash(targets) }
-                    if (ok) {
-                        state.clearSelection()
-                        delay(120)
-                        state.refresh()
-                    } else {
-                        systemTrash(targets)
-                    }
-                }
-                return
-            }
-            if (!state.manageMediaAsked) {
-                state.markManageMediaAsked()
-                pendingTrash = targets
-                val intent = Intent(
-                    REQUEST_MANAGE_MEDIA_ACTION,
-                    Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val opened = runCatching { context.startActivity(intent) }.isSuccess
-                if (!opened) {
-                    pendingTrash = emptyList()
-                    systemTrash(targets)
-                }
-                return
-            }
-        }
-        systemTrash(targets)
-    }
-
-    LaunchedEffect(permissionTick) {
-        if (pendingTrash.isNotEmpty()) {
-            val targets = pendingTrash
-            pendingTrash = emptyList()
-            if (hasManageMedia()) {
+        // All files access is enough to trash through MediaStore without the system dialog.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasAllFilesAccess()) {
+            scope.launch {
                 val ok = withContext(Dispatchers.IO) { directTrash(targets) }
                 if (ok) {
                     state.clearSelection()
+                    delay(120)
                     state.refresh()
                 } else {
                     systemTrash(targets)
                 }
-            } else {
-                systemTrash(targets)
             }
+            return
         }
+        systemTrash(targets)
     }
 
     fun performWrite(uri: Uri, values: ContentValues, successMessage: String) {
@@ -1577,10 +1524,8 @@ private fun EmptyAlbumPage(
 private fun PermissionScreen(
     hasMedia: Boolean,
     hasAllFiles: Boolean,
-    hasManageMedia: Boolean,
     onAllowMedia: () -> Unit,
     onOpenAllFiles: () -> Unit,
-    onOpenManageMedia: () -> Unit,
     onContinue: () -> Unit
 ) {
     Box(
@@ -1613,10 +1558,6 @@ private fun PermissionScreen(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Spacer(Modifier.height(10.dp))
                 PermissionStep("2. All files access", hasAllFiles, if (hasAllFiles) "Granted" else "Open", onOpenAllFiles)
-            }
-            if (Build.VERSION.SDK_INT >= 32) {
-                Spacer(Modifier.height(10.dp))
-                PermissionStep("3. Manage media", hasManageMedia, if (hasManageMedia) "Granted" else "Open", onOpenManageMedia)
             }
             Spacer(Modifier.height(24.dp))
             if (hasMedia) {

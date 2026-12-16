@@ -65,7 +65,6 @@ private const val KEY_PINNED_ORDER = "pinned_order"
 private const val KEY_MORE_ORDER = "more_order"
 private const val KEY_SECTION_ORDER = "section_order"
 private const val KEY_SECTION_HIDDEN = "section_hidden"
-private const val KEY_MANAGE_ASKED = "manage_media_asked"
 
 private val SYSTEM_BUCKETS = setOf(
     "camera", "screenshots", "screenshot", "screen recordings", "screen recordings",
@@ -225,8 +224,6 @@ class GalleryState(
         private set
     var sectionHidden by mutableStateOf(prefs.getStringSet(KEY_SECTION_HIDDEN, emptySet()).orEmpty().toSet())
         private set
-    var manageMediaAsked by mutableStateOf(prefs.getBoolean(KEY_MANAGE_ASKED, false))
-        private set
     var trashed by mutableStateOf<List<MediaItem>>(emptyList())
         private set
     var quickType by mutableStateOf<QuickType?>(null)
@@ -340,11 +337,6 @@ class GalleryState(
     fun updateEditSaving(value: EditSaving) {
         editSaving = value
         prefs.edit().putString(KEY_EDIT_SAVING, value.name).apply()
-    }
-
-    fun markManageMediaAsked() {
-        manageMediaAsked = true
-        prefs.edit().putBoolean(KEY_MANAGE_ASKED, true).apply()
     }
 
     fun addEmptyAlbum(rawName: String): Boolean {
@@ -813,11 +805,6 @@ fun requiredMediaPermissions(): Array<String> = when {
 
 fun hasAllFilesAccess(): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.R || runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
-
-fun hasManageMediaPermission(context: Context): Boolean =
-    Build.VERSION.SDK_INT >= 32 &&
-        ContextCompat.checkSelfPermission(context, "android.permission.MANAGE_MEDIA") ==
-        PackageManager.PERMISSION_GRANTED
 
 fun hasMediaPermission(context: Context): Boolean {
     val permissions = when {
