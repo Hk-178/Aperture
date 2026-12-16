@@ -22,6 +22,21 @@ No account. No cloud uploads. No ads.
 - **Requires:** Android 8.0 or newer
 - Signed release build with all four common CPU architectures.
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/01-photos.png" width="240" alt="Photos grid">
+  <img src="screenshots/02-albums.png" width="240" alt="Albums">
+  <img src="screenshots/03-photo-viewer.png" width="240" alt="Photo viewer">
+</p>
+<p align="center">
+  <img src="screenshots/04-video-player.png" width="240" alt="Video player">
+  <img src="screenshots/05-create.png" width="240" alt="Create">
+  <img src="screenshots/06-photo-info.png" width="240" alt="Photo info">
+</p>
+
+Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
+
 ## Features
 
 - **Photos:** dark 4-column grid, newest at the bottom, sticky date headers, video duration badges, pinch to change between 2–6 columns, fast-scroll date bubble, search by name, album, year or month, filters, and long-press multi-selection for share, delete or move.
@@ -81,10 +96,6 @@ Aperture is still growing. These features are not available yet:
 - UI icons: [Phosphor Icons](https://phosphoricons.com) (MIT License). The launcher and Google Photos marks are custom vectors.
 
 Made with love 💗
-
-## Demo media for screenshots
-
-A safe sample library for emulator testing and store screenshots lives in [`demo-media/`](demo-media/). It includes sample photos, a panorama, videos and a GIF plus a `push-demo-media.sh` script, so your personal gallery stays untouched. See [`demo-media/CREDITS.md`](demo-media/CREDITS.md) for sources and licenses.
 
 ## Contributors
 
