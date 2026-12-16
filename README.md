@@ -7,6 +7,7 @@ No account. No cloud uploads. No ads.
 ## Download
 
 - **Latest APK:** [`dist/app-release.apk`](dist/app-release.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/app-release.apk)
+- **GitHub release:** [Aperture releases](https://github.com/Hk-178/Aperture/releases/latest)
 - **Requires:** Android 8.0 or newer
 - Signed release build with all four common CPU architectures.
 
@@ -20,7 +21,8 @@ No account. No cloud uploads. No ads.
 - **Info panel:** shows date, file name, camera/location details, resolution, size, type, path and album. Swipe down on the photo or the sheet to close it.
 - **Delete and recover:** animated delete, Recently deleted with restore or permanent delete, bulk actions and selective restore. With All files access, deletion and restore go directly through media storage; otherwise Android's confirmation dialog is used.
 - **Settings:** Back up to Google Photos, sort order, muted autoplay, edited-file saving behaviour, permissions, About, and Help & feedback.
-- **Create:** large Photo Editor, Video Editor and Collage Maker cards with short descriptions; each opens a Coming soon page for now.
+- **Create:** large black-and-white Photo Editor, Video Editor and Collage Maker cards with monochrome white icons and short descriptions; each opens a Coming soon page for now.
+- **Glass on older Android:** liquid glass blur and lens effects work where Android supports them (blur on Android 12+, lens refraction on Android 13+). On older versions, glass surfaces fall back to dark translucent or solid surfaces; the rest of the app works normally.
 - **Motion:** Aperture respects Android's "Remove animations" setting and skips transitions when it is enabled.
 
 ## Back up to Google Photos

@@ -70,7 +70,7 @@ Contains all composable functions organized by concern:
 
 **Main layout** (`MainActivity.kt` `AppContent` composable):
 - Uses `AnimatedContent` for tab transitions (horizontal slide with spring/fade)
-- Three main tabs: `MainTab.PHOTOS`, `MainTab.ALBUMS`, `MainTab.CREATE`; Create shows large Photo Editor / Video Editor / Collage Maker cards with descriptions, each opening a Coming soon page.
+- Three main tabs: `MainTab.PHOTOS`, `MainTab.ALBUMS`, `MainTab.CREATE`; Create shows large strictly black-and-white Photo Editor / Video Editor / Collage Maker cards with white monochrome icons and descriptions, each opening a Coming soon page.
 - Bottom bar slides down in selection mode
 - Selection bar slides up when selection mode is active
 - Overlay pages: `Settings`, `MoreAlbums`, `Cleanup`, `Trash`

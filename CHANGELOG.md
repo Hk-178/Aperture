@@ -6,8 +6,8 @@ This file contains Aperture's release history, implementation details, build ins
 
 - **Version/date:** 2026-12-16
 - **APK:** `dist/app-release.apk`
-- **Size:** 1,502,846 bytes (~1.43 MiB)
-- **SHA-256:** `1a3791454f9da88e9ccdcdebfa335881abcc8716267042017dca159aba087250`
+- **Size:** 1,502,650 bytes (~1.43 MiB)
+- **SHA-256:** `cc3aa0d1f2cd3ef183cf3e131889946852ab9ed2d1d7c4bc3b4e56a6cab5d7e7`
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
 - **Signing certificate SHA-256:** `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
 
@@ -88,8 +88,8 @@ See [`architecture.md`](architecture.md) and [`agent.md`](agent.md) for the deta
 - **Viewer paging:** `HorizontalPager` with adjacent-page composition; the filmstrip is a `LazyRow` that stays synced to the current page and clamps indices when the list shrinks.
 - **Photo delete animation:** grid removal is immediate with frozen `DeletingPhoto` ghost tiles that shrink/fade while `animateItem` springs remaining tiles into place.
 - **Animations:** shared spring `dampingRatio = 0.82f`, `stiffness = 300f` via `appSpringSpec` / `appSpringDp`; all motion respects `LocalAnimationsEnabled` ("Remove animations"). The album Custom layout sheet animates open and slides down to close; the New album dialog uses the same fade/scrim/spring-scale close animation as the delete confirmation popup.
-- **Album rows and cards:** Media type / More card rows use plain clickable without press-scale so starting a scroll over the card no longer wiggles it. Create uses large gradient cards with descriptions that route to the existing Coming soon page. The viewer bottom toolbar has share, favourite, info and delete (no edit action); the Settings UI only exposes implemented options (sharing toggles and Private album toggle are hidden while their internal preferences remain readable).
-- **Glass and blur:** liquid glass is limited to the bottom nav bar, round top buttons and small popup menus. The progressive blur header uses AGSL on Android 13+ with a 16-layer fallback. Viewer transitions skip the underlying glass blur to avoid flicker.
+- **Album rows and cards:** Media type / More card rows use plain clickable without press-scale so starting a scroll over the card no longer wiggles it. Create uses large strictly black-and-white gradient cards with white monochrome icons and descriptions that route to the existing Coming soon page. All UI icons are monochrome white/black; the viewer favourite heart stays white in both outline and filled states. The viewer bottom toolbar has share, favourite, info and delete (no edit action); the Settings UI only exposes implemented options (sharing toggles and Private album toggle are hidden while their internal preferences remain readable).
+- **Glass and blur:** liquid glass is limited to the bottom nav bar, round top buttons and small popup menus. Backdrop uses `RenderEffect` blur on Android 12+ and lens refraction on Android 13+; on Android 8–11 surfaces fall back to dark translucent/solid tints without blur, and the app still runs normally. The progressive blur header uses AGSL on Android 13+ with a 16-layer fallback on Android 12 and older. Viewer transitions skip the underlying glass blur to avoid flicker.
 - **Themes:** dark-only palette; settings and hidden-item lists are stored in `SharedPreferences`.
 - **Hidden items:** app-level filtering only; files are not encrypted or removed from other apps.
 
@@ -114,6 +114,7 @@ All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icon
 
 ### 2026-12-16
 
+- `b7defd3` — Strictly black-and-white Create page cards and icons; white favourite heart.
 - `b7b2b32` — Remove viewer edit action, expand Create page cards with descriptions, remove unimplemented Sharing and Private album settings, stop media-type card press-scale wiggle during scroll.
 - `818a3ee` — Dedicated Media Type sub-pages backed by platform metadata/XMP classification (Live & motion photos, GIFs, Panoramas, Screen recordings, HDR photos & videos); intrinsic-height pinned album grid so last-row counts never clip; seamless viewer open/close handoff without blank frames; Custom layout sheet slides down on close; New album dialog animated like delete confirmation.
 - `05d9f3e` — Open Google Photos Backup correctly on Android 11+ (`<queries>` package visibility), with Play Store fallback if Google Photos is not installed.
