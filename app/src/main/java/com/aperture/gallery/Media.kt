@@ -291,7 +291,13 @@ class GalleryState(
     fun setRefreshPaused(paused: Boolean) {
         if (refreshPaused == paused) return
         refreshPaused = paused
-        if (!paused && pendingRefresh) {
+        if (paused) {
+            // A scan already in flight must not replace the list while the viewer is open.
+            if (refreshJob?.isActive == true) {
+                refreshJob?.cancel()
+                pendingRefresh = true
+            }
+        } else if (pendingRefresh) {
             pendingRefresh = false
             refresh()
         }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -31,6 +30,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +44,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -292,6 +295,10 @@ fun ViewerScreen(
         initialPage = startIndex,
         pageCount = { items.size }
     )
+    LaunchedEffect(items.size) {
+        val last = items.lastIndex
+        if (last >= 0 && pagerState.currentPage > last) pagerState.scrollToPage(last)
+    }
     val currentItem = items.getOrNull(pagerState.currentPage) ?: items.first()
     val trashMode = onRestore != null && onDeletePermanently != null
 
@@ -1464,6 +1471,7 @@ private fun Filmstrip(
     overlaysVisible: Boolean,
     modifier: Modifier = Modifier
 ) {
+    if (items.isEmpty()) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val animations = LocalAnimationsEnabled.current
@@ -1478,14 +1486,24 @@ private fun Filmstrip(
             }
         }
     }
-    val current = pagerState.currentPage
-    val halfWindow = 8
-    val start = (current - halfWindow).coerceAtLeast(0)
-    val end = (current + halfWindow + 1).coerceAtMost(items.size)
-    val window = items.subList(start, end)
-    val dragThreshold = with(LocalDensity.current) { 28.dp.toPx() }
-    var dragAccum by remember { mutableFloatStateOf(0f) }
-    var dragSwitched by remember { mutableStateOf(false) }
+    val lastIndex = items.lastIndex
+    // Pager state can briefly hold a page from a longer list after the viewer list shrinks.
+    val current = pagerState.currentPage.coerceIn(0, lastIndex)
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (current - 2).coerceIn(0, lastIndex)
+    )
+    LaunchedEffect(current, items.size) {
+        val layout = listState.layoutInfo
+        val fullyVisible = layout.visibleItemsInfo.any { info ->
+            info.index == current &&
+                info.offset >= layout.viewportStartOffset &&
+                info.offset + info.size <= layout.viewportEndOffset
+        }
+        if (!fullyVisible) {
+            val target = (current - 2).coerceAtLeast(0)
+            if (animations) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -1494,46 +1512,15 @@ private fun Filmstrip(
                 scaleX = bounce.value
                 scaleY = bounce.value
             }
-            .padding(horizontal = 16.dp)
-            .pointerInput(items.size) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        dragAccum = 0f
-                        dragSwitched = false
-                    },
-                    onDragCancel = {
-                        dragAccum = 0f
-                        dragSwitched = false
-                    },
-                    onDragEnd = {
-                        dragAccum = 0f
-                        dragSwitched = false
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        if (!dragSwitched) {
-                            dragAccum += dragAmount
-                            if (dragAccum <= -dragThreshold) {
-                                dragSwitched = true
-                                val next = (pagerState.currentPage + 1).coerceAtMost(items.lastIndex)
-                                if (next != pagerState.currentPage) scope.launch { pagerState.animateScrollToPage(next) }
-                            } else if (dragAccum >= dragThreshold) {
-                                dragSwitched = true
-                                val next = (pagerState.currentPage - 1).coerceAtLeast(0)
-                                if (next != pagerState.currentPage) scope.launch { pagerState.animateScrollToPage(next) }
-                            }
-                        }
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            window.forEachIndexed { offset, item ->
-                val index = start + offset
+            itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
                 val isCurrent = index == current
                 val thumbSize by animateDpAsState(
                     targetValue = if (isCurrent) 40.dp else 32.dp,
@@ -1558,7 +1545,10 @@ private fun Filmstrip(
                             } else Modifier
                         )
                         .tap(role = Role.Button) {
-                            scope.launch { pagerState.animateScrollToPage(index) }
+                            scope.launch {
+                                val target = index.coerceAtMost(items.lastIndex)
+                                if (target != pagerState.currentPage) pagerState.animateScrollToPage(target)
+                            }
                         }
                 ) {
                     AsyncImage(
