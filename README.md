@@ -82,6 +82,10 @@ Aperture is still growing. These features are not available yet:
 
 Made with love 💗
 
+## Demo media for screenshots
+
+A safe sample library for emulator testing and store screenshots lives in [`demo-media/`](demo-media/). It includes sample photos, a panorama, videos and a GIF plus a `push-demo-media.sh` script, so your personal gallery stays untouched. See [`demo-media/CREDITS.md`](demo-media/CREDITS.md) for sources and licenses.
+
 ## Contributors
 
 See [`CONTRIBUTORS.md`](CONTRIBUTORS.md) for the people and AI coding agents who helped build Aperture.
