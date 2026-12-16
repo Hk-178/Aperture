@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,8 +59,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
@@ -83,6 +88,10 @@ private sealed interface GridRow {
     }
 }
 
+/** A removed photo frozen at its last grid bounds while it shrinks away. */
+@Stable
+data class DeletingPhoto(val item: MediaItem, val bounds: Rect)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PhotosScreen(
@@ -101,7 +110,8 @@ fun PhotosScreen(
     scrollToId: Long? = null,
     scrollNonce: Int = 0,
     onOpenViewer: (List<MediaItem>, Int, Rect?) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    deletingPhotos: List<DeletingPhoto> = emptyList()
 ) {
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
@@ -331,7 +341,13 @@ fun PhotosScreen(
                                     selecting = selecting,
                                     selected = isSelected,
                                     hidden = item.id == hiddenThumbId,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = snap(),
+                                            placementSpec = appSpringFor<IntOffset>(animations),
+                                            fadeOutSpec = snap()
+                                        ),
                                     onBounds = { rect -> tileBounds[item.id] = rect },
                                     onClick = {
                                         if (pickerMode || state.selecting) {
@@ -349,6 +365,15 @@ fun PhotosScreen(
                             }
                         }
                     }
+                }
+            }
+
+            deletingPhotos.forEach { ghost ->
+                key(ghost.item.id) {
+                    PhotoDeleteGhostTile(
+                        ghost = ghost,
+                        imageLoader = imageLoader
+                    )
                 }
             }
 
@@ -585,6 +610,104 @@ private fun PhotoTile(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PhotoDeleteGhostTile(
+    ghost: DeletingPhoto,
+    imageLoader: ImageLoader
+) {
+    val animations = LocalAnimationsEnabled.current
+    val progress = remember(ghost.item.id) { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        if (animations) progress.animateTo(0f, appSpringSpec(true))
+        else progress.snapTo(0f)
+    }
+    val context = LocalContext.current
+    val item = ghost.item
+    val request = remember(item.id, item.uri) {
+        ImageRequest.Builder(context)
+            .data(item.uri)
+            .size(THUMB_PX)
+            .memoryCacheKey(mediaMemoryKey(item))
+            .build()
+    }
+    val density = LocalDensity.current
+    val width = with(density) { ghost.bounds.width.toDp() }
+    val height = with(density) { ghost.bounds.height.toDp() }
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    ghost.bounds.left.roundToInt(),
+                    ghost.bounds.top.roundToInt()
+                )
+            }
+            .size(width = width, height = height)
+            .graphicsLayer {
+                val p = progress.value.coerceIn(0f, 1f)
+                val scale = 0.78f + 0.22f * p
+                scaleX = scale
+                scaleY = scale
+                alpha = p
+            }
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            imageLoader = imageLoader,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF141416))
+        )
+        if (item.isVideo) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Glyph(
+                    id = Icons.play,
+                    modifier = Modifier.size(8.dp),
+                    tint = Color.White
+                )
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = formatDuration(item.durationMs),
+                    color = Color.White,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+                .border(1.5.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Glyph(
+                id = Icons.check,
+                modifier = Modifier.size(14.dp),
+                tint = Color.Black
+            )
         }
     }
 }

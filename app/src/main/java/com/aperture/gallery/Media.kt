@@ -455,6 +455,16 @@ class GalleryState(
         selecting = false
         selectedIds = emptySet()
     }
+
+    /** Removes deleted items from the visible grids immediately so layout can animate. */
+    fun removeItemsLocally(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        refreshJob?.cancel()
+        searchJob?.cancel()
+        items = items.filter { it.id !in ids }
+        searchResults = searchResults?.filter { it.id !in ids }
+        selectedIds = selectedIds - ids
+    }
 }
 
 private fun readLongSet(prefs: android.content.SharedPreferences, key: String): Set<Long> =

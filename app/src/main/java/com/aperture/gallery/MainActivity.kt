@@ -344,6 +344,8 @@ private fun AppContent(
     var viewerScrollId by remember { mutableStateOf<Long?>(null) }
     var viewerScrollNonce by remember { mutableIntStateOf(0) }
     val tileBounds = remember { HashMap<Long, ComposeRect>() }
+    var deletingPhotos by remember { mutableStateOf<List<DeletingPhoto>>(emptyList()) }
+    var deletingPhotosToken by remember { mutableStateOf(0) }
     // Viewer transition state lives here, in the host, so pager pages never reset it.
     val viewerTransition = remember { ViewerTransitionState() }
     var hiddenThumbId by remember { mutableStateOf<Long?>(null) }
@@ -410,12 +412,10 @@ private fun AppContent(
     val trashLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            state.clearSelection()
-            scope.launch {
-                delay(120)
-                state.refresh()
-            }
+        state.clearSelection()
+        scope.launch {
+            if (result.resultCode == Activity.RESULT_OK) delay(120)
+            state.refresh()
         }
     }
 
@@ -453,9 +453,13 @@ private fun AppContent(
             if (sender != null) {
                 runCatching {
                     trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                }.onFailure { toast("Could not delete these items") }
+                }.onFailure {
+                    toast("Could not delete these items")
+                    state.refresh()
+                }
             } else {
                 toast("Could not delete these items")
+                state.refresh()
             }
         } else {
             withStorageWrite {
@@ -489,6 +493,35 @@ private fun AppContent(
             return
         }
         systemTrash(targets)
+    }
+
+    fun deleteFromGrid(targets: List<MediaItem>) {
+        if (targets.isEmpty()) return
+        val gridVisible = overlay == OverlayPage.None &&
+            pickerAlbum == null &&
+            viewerIds == null &&
+            (tab == MainTab.PHOTOS || albumPage != null)
+        if (!gridVisible) {
+            trash(targets)
+            return
+        }
+        val ids = targets.map { it.id }.toSet()
+        val ghosts = targets.mapNotNull { item ->
+            val bounds = tileBounds[item.id] ?: return@mapNotNull null
+            if (bounds.width <= 0f || bounds.height <= 0f) null
+            else DeletingPhoto(item, bounds)
+        }
+        state.removeItemsLocally(ids)
+        state.clearSelection()
+        if (animations && ghosts.isNotEmpty()) {
+            deletingPhotos = ghosts
+            val token = ++deletingPhotosToken
+            scope.launch {
+                delay(320)
+                if (deletingPhotosToken == token) deletingPhotos = emptyList()
+            }
+        }
+        trash(targets)
     }
 
     fun performWrite(uri: Uri, values: ContentValues, successMessage: String) {
@@ -1057,7 +1090,8 @@ private fun AppContent(
                         scrollToId = viewerScrollId,
                         scrollNonce = viewerScrollNonce,
                         onOpenViewer = { list, index, origin -> openViewer(list, index, origin) },
-                        onOpenSettings = { openSettings() }
+                        onOpenSettings = { openSettings() },
+                        deletingPhotos = deletingPhotos
                     )
 
                     MainTab.ALBUMS -> AlbumsScreen(
@@ -1222,6 +1256,7 @@ private fun AppContent(
                     hiddenThumbId = hiddenThumbId,
                     scrollToId = viewerScrollId,
                     scrollNonce = viewerScrollNonce,
+                    deletingPhotos = deletingPhotos,
                     onClose = {
                         albumPage = null
                         tab = MainTab.ALBUMS
@@ -1463,7 +1498,7 @@ private fun AppContent(
                 onConfirm = {
                     pendingDeleteConfirm = emptyList()
                     pendingDeleteOrigin = null
-                    trash(targets)
+                    deleteFromGrid(targets)
                 },
                 onDismiss = {
                     pendingDeleteConfirm = emptyList()
@@ -1549,6 +1584,7 @@ private fun AlbumPageHost(
     hiddenThumbId: Long?,
     scrollToId: Long?,
     scrollNonce: Int,
+    deletingPhotos: List<DeletingPhoto>,
     onClose: () -> Unit,
     onAddItems: (String) -> Unit,
     onOpenViewer: (List<MediaItem>, Int, ComposeRect?) -> Unit,
@@ -1662,6 +1698,7 @@ private fun AlbumPageHost(
                 onBack = { close() },
                 scrollToId = scrollToId,
                 scrollNonce = scrollNonce,
+                deletingPhotos = deletingPhotos,
                 onOpenViewer = onOpenViewer,
                 onOpenSettings = onOpenSettings
             )
