@@ -325,6 +325,13 @@ fun ViewerScreen(
     val bottomChromeDp = navBottom + if (currentItem.isVideo) 120.dp else 130.dp
     val bottomChromePx = with(density) { bottomChromeDp.toPx() }
 
+    // Handoff flags: keep the single cover-mapped overlay until the pager has actually painted
+    // its content, and keep the grid tile composed (hidden via alpha) so returning to the
+    // holder never shows a blank frame.
+    var pagerReady by remember { mutableStateOf(false) }
+    var overlayReadyId by remember { mutableStateOf<Long?>(null) }
+    val overlayReadyState = rememberUpdatedState(overlayReadyId == currentItem.id)
+
     // Single progress for chrome visibility and photo bounds: 1 = chrome visible (photo in the
     // band between header and filmstrip), 0 = chrome hidden (photo full screen). Read only inside
     // draw / graphicsLayer lambdas so animating it never recomposes the viewer.
@@ -452,6 +459,14 @@ fun ViewerScreen(
         val clipVelocity = (-velocity.y * 2f / h).coerceIn(-8f, 8f)
         if (transitionState.clipProgress.value > 0.999f) transitionState.clipProgress.snapTo(1f)
         if (animations) {
+            // Let the overlay bitmap resolve from the shared memory cache first so the first
+            // closing frame is never an empty layer.
+            val readyDeadline = android.os.SystemClock.uptimeMillis() + 300L
+            while (!overlayReadyState.value &&
+                android.os.SystemClock.uptimeMillis() < readyDeadline
+            ) {
+                delay(16L)
+            }
             transitionState.clipProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
@@ -514,17 +529,38 @@ fun ViewerScreen(
     }
 
     // Read the animated transition values in derived / draw scope so the viewer does not
-    // recompose on every frame of the open/close clip animation or drag.
-    val overlayActive by remember {
+    // recompose on every frame of the open/close clip animation or drag. On open the overlay
+    // stays until the pager has painted its content; on close it waits for its own bitmap.
+    val currentId = currentItem.id
+    val overlayActive by remember(currentId) {
         derivedStateOf {
-            transitionState.thumbRect != null &&
-                transitionState.phase != ViewerPhase.Closed &&
-                transitionState.clipProgress.value < 0.999f
+            val ts = transitionState
+            val phase = ts.phase
+            ts.thumbRect != null && phase != ViewerPhase.Closed && when (phase) {
+                ViewerPhase.Closing -> overlayReadyId == currentId
+                ViewerPhase.Open -> ts.clipProgress.value < 0.999f || !pagerReady
+                else -> false
+            }
         }
     }
-
-    LaunchedEffect(overlayActive, currentItem.id) {
-        if (overlayActive) thumbHiddenState.value(currentItem.id) else thumbHiddenState.value(null)
+    val pagerMounted by remember(currentId) {
+        derivedStateOf {
+            !overlayActive || (
+                transitionState.phase == ViewerPhase.Open &&
+                    transitionState.clipProgress.value >= 0.8f
+                )
+        }
+    }
+    val hideThumb = overlayActive && overlayReadyId == currentId
+    LaunchedEffect(hideThumb, currentId) {
+        if (hideThumb) thumbHiddenState.value(currentId) else thumbHiddenState.value(null)
+    }
+    LaunchedEffect(pagerMounted) {
+        if (pagerMounted && transitionState.phase == ViewerPhase.Open && !pagerReady) {
+            // Fallback if a decoder never reports success/error.
+            delay(1500L)
+            if (!pagerReady) pagerReady = true
+        }
     }
 
     CompositionLocalProvider(
@@ -597,10 +633,10 @@ fun ViewerScreen(
                             }
                         }
                 ) {
-                    // Phase 1 (container transform): only the morphing image + black background is
-                    // composed. The pager mounts once the transition settles, so full-size decodes
-                    // and video setup do not compete with the open animation.
-                    if (!overlayActive) {
+                    // Phase 1 (container transform): only the morphing layer is visible. The
+                    // pager mounts near the end of the open animation so it can paint behind the
+                    // overlay before the handoff, without competing with the first frames.
+                    if (pagerMounted) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -655,6 +691,9 @@ fun ViewerScreen(
                                                     infoOpen = true
                                                     uiVisible = true
                                                 }
+                                            },
+                                            onContentReady = {
+                                                if (isCurrent) pagerReady = true
                                             }
                                         )
                                     } else {
@@ -682,6 +721,9 @@ fun ViewerScreen(
                                                     infoOpen = true
                                                     uiVisible = true
                                                 }
+                                            },
+                                            onContentReady = {
+                                                if (isCurrent) pagerReady = true
                                             }
                                         )
                                     }
@@ -729,7 +771,7 @@ fun ViewerScreen(
             // and the image's current bounds inside its chrome-aware photo area while one image
             // layer smoothly changes from center-crop (thumbnail) to fit (fullscreen).
             val liveThumb = transitionState.thumbRect
-            if (overlayActive && liveThumb != null && containerSize.width > 0 && containerSize.height > 0) {
+            if (liveThumb != null && containerSize.width > 0 && containerSize.height > 0) {
                 val overlayRequest = remember(currentItem.id, currentItem.uri) {
                     ImageRequest.Builder(context)
                         .data(currentItem.uri)
@@ -754,7 +796,11 @@ fun ViewerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = if (overlayActive && overlayReadyId == currentId) 1f else 0f
+                        }
                         .drawWithContent {
+                            if (!overlayActive) return@drawWithContent
                             val w = size.width
                             val h = size.height
                             val aspect = overlayAspect
@@ -837,7 +883,9 @@ fun ViewerScreen(
                                     success.result.image.width,
                                     success.result.image.height
                                 )
+                                overlayReadyId = currentId
                             },
+                            onError = { overlayReadyId = currentId },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1746,10 +1794,12 @@ private fun ZoomableImagePage(
     onTap: () -> Unit,
     onDismissInfo: () -> Unit,
     onSwipeClose: (Offset) -> Unit,
-    onSwipeUp: () -> Unit
+    onSwipeUp: () -> Unit,
+    onContentReady: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val onContentReadyState = rememberUpdatedState(onContentReady)
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
     var offsetX by remember(item.id) { mutableFloatStateOf(0f) }
     var offsetY by remember(item.id) { mutableFloatStateOf(0f) }
@@ -2067,7 +2117,9 @@ private fun ZoomableImagePage(
                     val actual = iw.toFloat() / ih.toFloat()
                     if (abs(actual - imageAspect) > 0.0001f) imageAspect = actual
                 }
+                onContentReadyState.value()
             },
+            onError = { onContentReadyState.value() },
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -2110,9 +2162,11 @@ private fun VideoPage(
     infoProgress: () -> Float,
     onToggleUi: () -> Unit,
     onDismissInfo: () -> Unit,
-    onSwipeUp: () -> Unit
+    onSwipeUp: () -> Unit,
+    onContentReady: () -> Unit
 ) {
     val context = LocalContext.current
+    val onContentReadyState = rememberUpdatedState(onContentReady)
     val initialAspect = remember(item.id) {
         (cachedMediaAspect(imageLoader, item) ?: aspectOf(item)).coerceIn(0.1f, 10f)
     }
@@ -2259,6 +2313,8 @@ private fun VideoPage(
                     contentDescription = null,
                     imageLoader = imageLoader,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { if (isCurrentState.value) onContentReadyState.value() },
+                    onError = { if (isCurrentState.value) onContentReadyState.value() },
                     modifier = Modifier.fillMaxSize()
                 )
                 AndroidView(

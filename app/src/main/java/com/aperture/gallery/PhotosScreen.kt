@@ -109,6 +109,7 @@ fun PhotosScreen(
     onBack: (() -> Unit)? = null,
     scrollToId: Long? = null,
     scrollNonce: Int = 0,
+    quickTypePage: Boolean = false,
     onOpenViewer: (List<MediaItem>, Int, Rect?) -> Unit,
     onOpenSettings: () -> Unit,
     deletingPhotos: List<DeletingPhoto> = emptyList()
@@ -130,11 +131,10 @@ fun PhotosScreen(
     val normalizedQuery = state.query.trim().lowercase(Locale.ROOT)
     val searching = normalizedQuery.isNotEmpty()
     val source = if (searching) state.searchResults.orEmpty() else baseItems
-    val filtered = remember(source, searching, state.filter, state.localEdited, state.quickType) {
+    val filtered = remember(source, searching, state.filter, state.localEdited) {
         if (searching) source
         else source.filter { item ->
-            matchesFilter(item, state.filter, state.localEdited) &&
-                (state.quickType == null || matchesQuickType(item, state.quickType!!))
+            matchesFilter(item, state.filter, state.localEdited)
         }
     }
     val displayItems = remember(filtered, state.sortAtBottom) {
@@ -288,7 +288,8 @@ fun PhotosScreen(
                 if (flatRows.isEmpty()) {
                     EmptyGrid(
                         loading = state.loading || !state.loadedOnce,
-                        searchOrFilterActive = searching || state.filter != MediaFilter.ALL || state.quickType != null,
+                        searchOrFilterActive = searching || state.filter != MediaFilter.ALL ||
+                            quickTypePage,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = topPad, bottom = bottomPad)
@@ -553,7 +554,9 @@ private fun PhotoTile(
             .background(if (hidden) Color.Transparent else Color(0xFF141416))
             .longPressTap(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     ) {
-        if (hidden) return@Box
+        // Keep the image composed while the viewer overlay covers this tile; hiding with alpha
+        // keeps the cached bitmap painted the instant the viewer returns, with no blank frame.
+        Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }) {
         AsyncImage(
             model = request,
             contentDescription = item.name,
@@ -610,6 +613,7 @@ private fun PhotoTile(
                     )
                 }
             }
+        }
         }
     }
 }

@@ -1,7 +1,10 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -65,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -647,8 +652,9 @@ fun AlbumCard(
 
 /**
  * 3-column album grid with drag-to-reorder.
- * Long-press a cover (~400ms): it lifts (scale 1.05 + shadow) and follows the finger.
- * Other covers shift live. The new order is saved on drop.
+ * The rows are measured at their intrinsic height (title + count never clip at any font
+ * scale). Long-press a cover (~400ms): it lifts (scale 1.05 + shadow) and follows the finger.
+ * Other covers animate to their new slots. The new order is saved on drop.
  */
 @Composable
 fun ReorderableAlbumGrid(
@@ -701,117 +707,123 @@ fun ReorderableAlbumGrid(
         }
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { gridOrigin = it.positionInRoot() }
-    ) {
-        val rows = ceil(ordered.size / 3f).toInt().coerceAtLeast(1)
-        val cellWidth = (maxWidth - 24.dp) / 3
-        val cellHeight = cellWidth + 44.dp
-        val gridHeight = if (ordered.isEmpty()) 0.dp else cellHeight * rows + 16.dp * (rows - 1)
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            userScrollEnabled = false,
-            modifier = Modifier
+    LookaheadScope {
+        val lookaheadScope = this
+        Box(
+            modifier = modifier
                 .fillMaxWidth()
-                .height(gridHeight),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .onGloballyPositioned { gridOrigin = it.positionInRoot() }
         ) {
-            gridItems(ordered, key = { it.key }) { album ->
-                val dragging = dragKey == album.key
-                AlbumCard(
-                    album = album,
-                    imageLoader = imageLoader,
-                    coverBitmaps = coverBitmaps,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .zIndex(if (dragging) 3f else 0f)
-                        .animateItem(
-                            placementSpec = appSpringFor<IntOffset>(animations)
-                        )
-                        .onGloballyPositioned { coords ->
-                            rects[album.key] = coords.boundsInRoot()
-                        }
-                        .then(
-                            if (animations) {
-                                Modifier.pointerInput(album.key) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { local ->
-                                            val rect = rects[album.key]
-                                            if (rect != null) {
-                                                dragKey = album.key
-                                                dragSize = IntSize(
-                                                    rect.width.roundToInt(),
-                                                    rect.height.roundToInt()
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ordered.chunked(3).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        row.forEach { album ->
+                            val dragging = dragKey == album.key
+                            AlbumCard(
+                                album = album,
+                                imageLoader = imageLoader,
+                                coverBitmaps = coverBitmaps,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (animations) {
+                                            Modifier.animateBounds(lookaheadScope)
+                                        } else Modifier
+                                    )
+                                    .zIndex(if (dragging) 3f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        rects[album.key] = coords.boundsInRoot()
+                                    }
+                                    .then(
+                                        if (animations) {
+                                            Modifier.pointerInput(album.key) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = { local ->
+                                                        val rect = rects[album.key]
+                                                        if (rect != null) {
+                                                            dragKey = album.key
+                                                            dragSize = IntSize(
+                                                                rect.width.roundToInt(),
+                                                                rect.height.roundToInt()
+                                                            )
+                                                            grabOffset = local
+                                                            dragRoot = rect.topLeft + local
+                                                        }
+                                                    },
+                                                    onDrag = { change, amount ->
+                                                        change.consume()
+                                                        dragRoot += amount
+                                                        val k = dragKey ?: return@detectDragGesturesAfterLongPress
+                                                        val target = rects.entries
+                                                            .firstOrNull {
+                                                                it.key != k && it.value.contains(dragRoot)
+                                                            }
+                                                            ?.key
+                                                        if (target != null) {
+                                                            val from = order.indexOf(k)
+                                                            val to = order.indexOf(target)
+                                                            if (from >= 0 && to >= 0 && from != to) {
+                                                                order = order.toMutableList().apply {
+                                                                    removeAt(from)
+                                                                    add(to, k)
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    onDragEnd = { finishDrag() },
+                                                    onDragCancel = { finishDrag() }
                                                 )
-                                                grabOffset = local
-                                                dragRoot = rect.topLeft + local
                                             }
-                                        },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            dragRoot += amount
-                                            val k = dragKey ?: return@detectDragGesturesAfterLongPress
-                                            val target = rects.entries
-                                                .firstOrNull { it.key != k && it.value.contains(dragRoot) }
-                                                ?.key
-                                            if (target != null) {
-                                                val from = order.indexOf(k)
-                                                val to = order.indexOf(target)
-                                                if (from >= 0 && to >= 0 && from != to) {
-                                                    order = order.toMutableList().apply {
-                                                        removeAt(from)
-                                                        add(to, k)
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onDragEnd = { finishDrag() },
-                                        onDragCancel = { finishDrag() }
+                                        } else Modifier
+                                    )
+                                    .graphicsLayer {
+                                        alpha = if (dragging) 0f else 1f
+                                    },
+                                onCoverBounds = { rect -> onCoverBounds(album.key, rect) },
+                                onClick = { if (dragKey == null) onOpen(album) }
+                            )
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+
+            val activeKey = dragKey
+            if (activeKey != null) {
+                val album = albums.firstOrNull { it.key == activeKey }
+                if (album != null && dragSize != IntSize.Zero) {
+                    val x = dragRoot.x - gridOrigin.x - grabOffset.x
+                    val y = dragRoot.y - gridOrigin.y - grabOffset.y
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                            .zIndex(6f)
+                            .then(
+                                with(density) {
+                                    Modifier.size(
+                                        dragSize.width.toDp(),
+                                        dragSize.height.toDp()
                                     )
                                 }
-                            } else Modifier
-                        )
-                        .graphicsLayer {
-                            alpha = if (dragging) 0f else 1f
-                        },
-                    onCoverBounds = { rect -> onCoverBounds(album.key, rect) },
-                    onClick = { if (dragKey == null) onOpen(album) }
-                )
-            }
-        }
-
-        val activeKey = dragKey
-        if (activeKey != null) {
-            val album = albums.firstOrNull { it.key == activeKey }
-            if (album != null && dragSize != IntSize.Zero) {
-                val x = dragRoot.x - gridOrigin.x - grabOffset.x
-                val y = dragRoot.y - gridOrigin.y - grabOffset.y
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                        .zIndex(6f)
-                        .then(
-                            with(density) {
-                                Modifier.size(dragSize.width.toDp(), dragSize.height.toDp())
+                            )
+                            .graphicsLayer {
+                                scaleX = 1.05f
+                                scaleY = 1.05f
+                                transformOrigin = TransformOrigin.Center
                             }
+                            .shadow(18.dp, RoundedCornerShape(20.dp))
+                    ) {
+                        AlbumCard(
+                            album = album,
+                            imageLoader = imageLoader,
+                            coverBitmaps = coverBitmaps,
+                            modifier = Modifier.fillMaxSize(),
+                            onClick = {}
                         )
-                        .graphicsLayer {
-                            scaleX = 1.05f
-                            scaleY = 1.05f
-                            transformOrigin = TransformOrigin.Center
-                        }
-                        .shadow(18.dp, RoundedCornerShape(20.dp))
-                ) {
-                    AlbumCard(
-                        album = album,
-                        imageLoader = imageLoader,
-                        coverBitmaps = coverBitmaps,
-                        modifier = Modifier.fillMaxSize(),
-                        onClick = {}
-                    )
+                    }
                 }
             }
         }
@@ -826,12 +838,36 @@ fun NewAlbumDialog(
     onDismiss: () -> Unit,
     onCreated: (String) -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    val animations = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(if (animations) 0f else 1f) }
+    var closing by remember { mutableStateOf(false) }
+    var scrimTarget by remember { mutableFloatStateOf(0f) }
+    val scrim by animateFloatAsState(
+        targetValue = scrimTarget,
+        animationSpec = tween(durationMillis = 150),
+        label = "new-album-scrim"
+    )
+    LaunchedEffect(Unit) {
+        scrimTarget = 1f
+        if (animations) progress.animateTo(1f, appSpringSpec(true))
+    }
+    fun closeThen(after: () -> Unit) {
+        if (closing) return
+        closing = true
+        scrimTarget = 0f
+        scope.launch {
+            if (animations) progress.animateTo(0f, appSpringSpec(true))
+            after()
+        }
+    }
+    BackHandler(enabled = true) { closeThen(onDismiss) }
+    Box(modifier = Modifier.fillMaxSize().imePadding()) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .tap(role = null) { onDismiss() }
+                .background(Color.Black.copy(alpha = 0.55f * scrim.coerceIn(0f, 1f)))
+                .tap(role = null) { closeThen(onDismiss) }
         )
         val shape = RoundedCornerShape(24.dp)
         Column(
@@ -839,6 +875,12 @@ fun NewAlbumDialog(
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    scaleX = 0.85f + 0.15f * p
+                    scaleY = 0.85f + 0.15f * p
+                    alpha = p
+                }
                 .clip(shape)
                 .background(DialogColor)
                 .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
@@ -871,7 +913,7 @@ fun NewAlbumDialog(
                     text = "Cancel",
                     background = Color(0xFF3A3A3C),
                     textColor = Color.White,
-                    onClick = onDismiss
+                    onClick = { closeThen(onDismiss) }
                 )
                 Spacer(Modifier.width(10.dp))
                 PillButton(
@@ -880,7 +922,9 @@ fun NewAlbumDialog(
                     textColor = Color.White,
                     enabled = valid,
                     onClick = {
-                        if (valid && state.addEmptyAlbum(cleaned)) onCreated(cleaned)
+                        if (valid && state.addEmptyAlbum(cleaned)) {
+                            closeThen { onCreated(cleaned) }
+                        }
                     }
                 )
             }
@@ -903,10 +947,26 @@ fun AlbumsCustomSheet(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val rowHeightPx = with(density) { 56.dp.toPx() }
     val animatedSections = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
     val sheetIn = remember { Animatable(if (animatedSections) 0f else 1f) }
+    var closing by remember { mutableStateOf(false) }
+    fun closeThen() {
+        if (closing) return
+        closing = true
+        if (!animatedSections) {
+            onDismiss()
+            return
+        }
+        scope.launch {
+            // Closing slides the sheet back down instead of vanishing in place.
+            sheetIn.animateTo(0f, tween(durationMillis = 230))
+            onDismiss()
+        }
+    }
     LaunchedEffect(Unit) {
         if (animatedSections) sheetIn.animateTo(1f, appSpringSpec(true))
     }
+    BackHandler(enabled = true) { closeThen() }
 
     fun labelOf(key: String): String = when (key) {
         SECTION_MORE_ALBUMS -> "More albums"
@@ -918,8 +978,10 @@ fun AlbumsCustomSheet(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .tap(role = null) { onDismiss() }
+                .background(
+                    Color.Black.copy(alpha = 0.5f * sheetIn.value.coerceIn(0f, 1f))
+                )
+                .tap(role = null) { closeThen() }
         )
         val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
         Column(
@@ -930,7 +992,7 @@ fun AlbumsCustomSheet(
                 .background(DialogColor)
                 .tap(role = null) {}
                 .graphicsLayer {
-                    translationY = (1f - sheetIn.value) * 700f
+                    translationY = (1f - sheetIn.value.coerceIn(0f, 1f)) * size.height
                 }
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
@@ -941,7 +1003,7 @@ fun AlbumsCustomSheet(
                     text = "Cancel",
                     background = Color(0xFF3A3A3C),
                     textColor = Color.White,
-                    onClick = onDismiss,
+                    onClick = { closeThen() },
                     modifier = Modifier.align(Alignment.CenterStart)
                 )
                 Text(
@@ -958,7 +1020,7 @@ fun AlbumsCustomSheet(
                     onClick = {
                         state.saveSectionOrder(working)
                         state.saveSectionHidden(hidden)
-                        onDismiss()
+                        closeThen()
                     },
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )

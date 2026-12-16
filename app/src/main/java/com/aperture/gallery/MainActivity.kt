@@ -930,7 +930,6 @@ private fun AppContent(
         pendingAlbums = false
         state.clearSelection()
         state.closeSearch()
-        state.quickType = null
         photosMenu = null
         overlay = OverlayPage.None
         albumPage = null
@@ -1116,7 +1115,6 @@ private fun AppContent(
                             state.clearSelection()
                             state.closeSearch()
                             state.filter = MediaFilter.ALL
-                            state.quickType = null
                             albumPage = AlbumPageState(album.key, origin, album.cover?.id)
                         },
                         onOpenMoreAlbums = { overlay = OverlayPage.MoreAlbums },
@@ -1129,15 +1127,13 @@ private fun AppContent(
                             state.clearSelection()
                             state.closeSearch()
                             state.filter = MediaFilter.ALL
-                            state.quickType = null
                             albumPage = AlbumPageState(ALBUM_PRIVATE, null)
                         },
                         onOpenQuickType = { type ->
                             state.clearSelection()
                             state.closeSearch()
                             state.filter = MediaFilter.ALL
-                            state.quickType = type
-                            tab = MainTab.PHOTOS
+                            albumPage = AlbumPageState(mediaTypeKey(type), null)
                         },
                         onOpenSettings = { openSettings() }
                     )
@@ -1189,7 +1185,6 @@ private fun AppContent(
                                 checked = state.filter == filter,
                                 onClick = {
                                     state.filter = filter
-                                    state.quickType = null
                                     state.clearSelection()
                                 }
                             )
@@ -1364,7 +1359,6 @@ private fun AppContent(
                     state.clearSelection()
                     state.closeSearch()
                     state.filter = MediaFilter.ALL
-                    state.quickType = null
                     overlay = OverlayPage.None
                     albumPage = AlbumPageState(album.key, origin, album.cover?.id)
                 }
@@ -1723,6 +1717,7 @@ private fun AlbumPageHost(
                 onBack = { close() },
                 scrollToId = scrollToId,
                 scrollNonce = scrollNonce,
+                quickTypePage = quickTypeForKey(page.key) != null,
                 deletingPhotos = deletingPhotos,
                 onOpenViewer = onOpenViewer,
                 onOpenSettings = onOpenSettings

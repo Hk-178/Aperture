@@ -6,11 +6,14 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.media.ExifInterface
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.ext.SdkExtensions
 import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,6 +46,7 @@ const val ALBUM_FAVOURITES = "sys:favourites"
 const val ALBUM_PRIVATE = "sys:private"
 const val BUCKET_PREFIX = "bucket:"
 const val EMPTY_PREFIX = "empty:"
+const val MEDIA_TYPE_PREFIX = "type:"
 
 const val SECTION_MORE_ALBUMS = "more_albums"
 const val SECTION_MEDIA_TYPE = "media_type"
@@ -76,7 +80,7 @@ enum class MediaFilter(val label: String) {
     ALL("All"),
     PHOTO("Photo"),
     VIDEOS("Videos"),
-    MOTION("Motion Photo"),
+    MOTION("Live & motion photos"),
     SCREENSHOTS("Screenshots & screen recordings"),
     FAVOURITES("Favourites"),
     EDITED("Edited"),
@@ -89,13 +93,18 @@ enum class EditSaving(val label: String) {
     REPLACE("Replace original")
 }
 
-enum class QuickType(val label: String, val icon: Int) {
-    MOTION_PHOTO("Motion Photo", Icons.motionPhoto),
-    GIF("GIF", Icons.gif),
-    PANORAMA("Panorama", Icons.panorama),
-    SCREEN_RECORDINGS("Screen recordings", Icons.screenRecord),
-    HDR("Dolby Vision/HDR", Icons.hdr)
+enum class QuickType(val label: String, val title: String, val icon: Int) {
+    MOTION_PHOTO("Live & motion photos", "Live & motion photos", Icons.motionPhoto),
+    GIF("GIFs", "GIFs", Icons.gif),
+    PANORAMA("Panoramas", "Panoramas", Icons.panorama),
+    SCREEN_RECORDINGS("Screen recordings", "Screen recordings", Icons.screenRecord),
+    HDR("HDR photos & videos", "HDR photos & videos", Icons.hdr)
 }
+
+// MediaStore.Files.FileColumns.SPECIAL_FORMAT values (API 37); kept numeric so the data class
+// can read them on every Android version without a new-API field access.
+private const val SPECIAL_FORMAT_GIF = 1
+private const val SPECIAL_FORMAT_MOTION_PHOTO = 2
 
 data class MediaItem(
     val id: Long,
@@ -111,38 +120,77 @@ data class MediaItem(
     val bucket: String,
     val path: String,
     val isFavourite: Boolean,
-    val isMotionPhoto: Boolean,
     val volumeName: String = "external",
-    val dateExpiresSec: Long = 0L
+    val dateExpiresSec: Long = 0L,
+    val specialFormat: Int = 0,
+    val hasGainMap: Boolean = false,
+    val colorTransfer: Int = 0,
+    val xmpMotion: Boolean = false,
+    val xmpPanorama: Boolean = false,
+    val xmpHdr: Boolean = false,
+    val isLivePhoto: Boolean = false
 ) {
+    private val lowerName: String = name.lowercase(Locale.ROOT)
+    private val lowerBucket: String = bucket.lowercase(Locale.ROOT)
+
     val searchKey: String = "$name $bucket".lowercase(Locale.ROOT)
 
     val isScreenshot: Boolean = run {
-        val hay = "$bucket $name $path".lowercase(Locale.ROOT)
-        "screenshot" in hay || "screen record" in hay || "screen_record" in hay ||
-            "screenrecord" in hay || "screen shot" in hay
+        val text = "$bucket $name $path".lowercase(Locale.ROOT)
+        looksLikeScreenshot(text) || (isVideo && looksLikeScreenRecording(text))
     }
 
     val isCustomAlbum: Boolean =
-        bucket.isNotBlank() && bucket.lowercase(Locale.ROOT) !in SYSTEM_BUCKETS
+        bucket.isNotBlank() && lowerBucket !in SYSTEM_BUCKETS
 
-    private val hay: String = "$name $bucket $mime $path".lowercase(Locale.ROOT)
-
-    val isGif: Boolean = mime.equals("image/gif", ignoreCase = true) || name.endsWith(".gif", ignoreCase = true)
+    /** GIFs are tagged by MediaStore on API 37+, otherwise by MIME type or extension. */
+    val isGif: Boolean =
+        specialFormat == SPECIAL_FORMAT_GIF ||
+            mime.equals("image/gif", ignoreCase = true) ||
+            lowerName.endsWith(".gif")
 
     val isHeicAvif: Boolean =
         mime.contains("heic", true) || mime.contains("heif", true) || mime.contains("avif", true) ||
-            name.endsWith(".heic", true) || name.endsWith(".heif", true) || name.endsWith(".avif", true)
+            lowerName.endsWith(".heic") || lowerName.endsWith(".heif") || lowerName.endsWith(".avif")
 
-    val isHdr: Boolean = "hdr" in hay || "dolby" in hay || "hlg" in hay
+    /**
+     * HDR stills (Ultra HDR / ISO 21496-1 gain maps), HDR/HLG/PQ videos, plus conservative
+     * filename fallbacks for files whose container metadata is missing or unindexed.
+     */
+    val isHdr: Boolean =
+        hasGainMap || xmpHdr ||
+            (isVideo && (colorTransfer == MediaFormat.COLOR_TRANSFER_ST2084 ||
+                colorTransfer == MediaFormat.COLOR_TRANSFER_HLG)) ||
+            mime.contains("dolby-vision", true) ||
+            HDR_NAME_PATTERN.containsMatchIn(name)
 
+    /**
+     * Motion Photos are single JPEG/HEIC/AVIF files with an appended MP4. Apple Live Photos
+     * are a still + MOV pair, linked by [linkLivePhotoPairs]. Filename checks only cover
+     * legacy writer patterns when MediaStore/XMP metadata is unavailable.
+     */
+    val isMotionPhoto: Boolean = !isVideo && (
+        isLivePhoto ||
+            specialFormat == SPECIAL_FORMAT_MOTION_PHOTO ||
+            xmpMotion ||
+            looksLikeMotionName(lowerName) ||
+            looksLikeMotionBucket(lowerBucket)
+        )
+
+    /**
+     * Panoramas: GPano XMP (Photo Sphere / panorama viewer), common camera filenames, or a
+     * wide camera-bucket image as a last resort. Non-camera images are not guessed by ratio.
+     */
     val isPanorama: Boolean = !isVideo && (
-        "pano" in hay || (width > 0 && height > 0 && width.toFloat() / height >= 2.4f)
-    )
+        xmpPanorama ||
+            PANORAMA_NAME_PATTERN.containsMatchIn(name) ||
+            (isCameraBucket() && width >= 2000 && height > 0 &&
+                width.toFloat() / height.toFloat() >= 2.0f)
+        )
 
-    val isScreenRecording: Boolean = isVideo && (
-        "screen record" in hay || "screen_record" in hay || "screenrecord" in hay || "screen rec" in hay
-    )
+    /** Screen recordings have no platform metadata flag; match recorder folders/names. */
+    val isScreenRecording: Boolean = isVideo &&
+        looksLikeScreenRecording("$bucket $name $path".lowercase(Locale.ROOT))
 
     val isShortVideo: Boolean = isVideo && durationMs in 1..5000
 
@@ -150,6 +198,60 @@ data class MediaItem(
 
     val isContactAvatarSource: Boolean = !isVideo
 }
+
+private val HDR_NAME_PATTERN = Regex(
+    "(?i)(?:^|[\\s._-])(?:hdr(?:10\\+?|\\+)?|hlg|dolby[\\s._-]?vision|dovi)(?:$|[\\s._-])"
+)
+private val PANORAMA_NAME_PATTERN = Regex(
+    "(?i)(?:^|[\\s._-])pano(?:$|[\\s._-]|\\d)|panorama|photo[\\s._-]?sphere|photosphere"
+)
+private val MOTION_NAME_PATTERN = Regex(
+    "(?:^|[\\s._-])(?:mp$|motion[\\s._-]?photo|micro[\\s._-]?video)"
+)
+private val MOTION_BUCKET_PATTERN = Regex("motion[\\s._-]?photos?")
+private val SCREEN_RECORDING_PATTERN = Regex(
+    "screen\\s*(?:record(?:ing|er|ings)?|rec|cast|capture)|scrnrec"
+)
+private val SCREEN_RECORDING_STAMP_PATTERN = Regex(
+    "(^|[\\s/])screen\\s?20\\d{2}[\\s]?\\d{2}[\\s]?\\d{2}"
+)
+private val MOTION_XMP_PATTERN = Regex(
+    "(?i)(?:(?:gcamera|camera)\\s*:\\s*(?:motionphoto|microvideo)\\s*(?:=\\s*[\"']?(?:1|true)\\b|>\\s*(?:1|true)\\s*<)" +
+        "|(?:gcamera|camera)\\s*:\\s*microvideooffset\\s*=\\s*[\"']?[1-9]" +
+        "|(?:item)?semantic\\s*=\\s*[\"']?motionphoto)"
+)
+private val PANORAMA_XMP_PATTERN = Regex(
+    "(?i)(?:gpano\\s*:\\s*(?:projectiontype|usepanoramaviewer|fullpanowidthpixels|croppedareaimagewidthpixels)" +
+        "|ns\\.google\\.com/photos/1\\.0/panorama)"
+)
+private val HDR_XMP_PATTERN = Regex(
+    "(?i)(?:hdrgm\\s*:|ns\\.adobe\\.com/hdr-gain-map|hdr-gain-map|urn:iso:std:iso:ts:21496:-1|hdrgainmap" +
+        "|(?:item|gcontainer)\\s*:\\s*(?:item)?semantic\\s*=\\s*[\"']?gainmap" +
+        "|(?:g?item)?semantic\\s*=\\s*[\"']?gain[\\s_-]?map|>\\s*gainmap\\s*<)"
+)
+
+private fun xmpLooksLikeMotion(xmp: String): Boolean = MOTION_XMP_PATTERN.containsMatchIn(xmp)
+private fun xmpLooksLikePanorama(xmp: String): Boolean = PANORAMA_XMP_PATTERN.containsMatchIn(xmp)
+private fun xmpLooksLikeHdr(xmp: String): Boolean = HDR_XMP_PATTERN.containsMatchIn(xmp)
+
+private fun looksLikeScreenshot(lowerText: String): Boolean {
+    val n = lowerText.replace('_', ' ').replace('-', ' ').replace('.', ' ')
+    return "screenshot" in n || "screen shot" in n ||
+        "screencap" in n || "screen cap" in n || "screen capture" in n
+}
+
+private fun looksLikeScreenRecording(lowerText: String): Boolean {
+    val normalized = lowerText.replace('_', ' ').replace('-', ' ').replace('.', ' ')
+    return SCREEN_RECORDING_PATTERN.containsMatchIn(normalized) ||
+        SCREEN_RECORDING_STAMP_PATTERN.containsMatchIn(normalized)
+}
+
+private fun looksLikeMotionName(lowerName: String): Boolean =
+    lowerName.startsWith("mvimg") ||
+        MOTION_NAME_PATTERN.containsMatchIn(lowerName.substringBeforeLast('.'))
+
+private fun looksLikeMotionBucket(lowerBucket: String): Boolean =
+    lowerBucket == "motion" || MOTION_BUCKET_PATTERN.containsMatchIn(lowerBucket)
 
 data class Album(
     val key: String,
@@ -226,7 +328,6 @@ class GalleryState(
         private set
     var trashed by mutableStateOf<List<MediaItem>>(emptyList())
         private set
-    var quickType by mutableStateOf<QuickType?>(null)
 
     var searchResults by mutableStateOf<List<MediaItem>?>(null)
         private set
@@ -513,7 +614,28 @@ private fun queryMedia(context: Context, localFavourites: Set<Long>): List<Media
             volume
         )
     }
-    return result.sortedWith(compareBy<MediaItem> { it.dateMillis }.thenBy { it.id })
+    return linkLivePhotoPairs(result)
+        .sortedWith(compareBy<MediaItem> { it.dateMillis }.thenBy { it.id })
+}
+
+private fun gainMapColumnSupported(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        runCatching {
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 23
+        }.getOrDefault(false)
+
+/** Reads the indexed XMP packet without letting malformed rows break the library query. */
+private fun cursorXmp(c: Cursor, idx: Int): String {
+    if (idx < 0) return ""
+    val blob = runCatching { c.getBlob(idx) }.getOrNull()
+    if (blob != null) {
+        return if (blob.isNotEmpty() && blob.size <= 2 * 1024 * 1024) {
+            String(blob, Charsets.UTF_8)
+        } else {
+            ""
+        }
+    }
+    return runCatching { c.getString(idx) }.getOrNull().orEmpty()
 }
 
 private fun readMediaCursor(
@@ -544,25 +666,44 @@ private fun readMediaCursor(
     }
     val hasStoreFavourite = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     if (hasStoreFavourite) projection += MediaStore.MediaColumns.IS_FAVORITE
+    // Optional metadata columns are guarded by platform / extension version. If a provider
+    // rejects the extended projection, retry with the base columns and fall back to names.
+    if (hasStoreFavourite) {
+        projection += MediaStore.Video.VideoColumns.COLOR_TRANSFER
+        projection += MediaStore.MediaColumns.XMP
+    }
+    if (gainMapColumnSupported()) projection += MediaStore.Images.ImageColumns.HAS_GAIN_MAP
     if (Build.VERSION.SDK_INT >= 37) projection += MediaStore.Files.FileColumns.SPECIAL_FORMAT
+    val baseCount = if (hasStoreFavourite) 12 else 11
 
     val result = ArrayList<MediaItem>()
     val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} ASC, ${MediaStore.MediaColumns._ID} ASC"
-    val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val queryArgs = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
-            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE)
-            putStringArray(
-                ContentResolver.QUERY_ARG_SORT_COLUMNS,
-                arrayOf(MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns._ID)
-            )
-            putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_ASCENDING)
+    fun runQuery(columns: Array<String>): Cursor? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val queryArgs = Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE)
+                putStringArray(
+                    ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                    arrayOf(MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns._ID)
+                )
+                putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_ASCENDING)
+            }
+            context.contentResolver.query(collection, columns, queryArgs, null)
+        } else {
+            context.contentResolver.query(collection, columns, selection, args, sortOrder)
         }
-        context.contentResolver.query(collection, projection.toTypedArray(), queryArgs, null)
-    } else {
-        context.contentResolver.query(collection, projection.toTypedArray(), selection, args, sortOrder)
-    } ?: return emptyList()
+    }.getOrNull()
+
+    // Drop optional metadata columns from the end if an OEM provider rejects one of them,
+    // keeping the base columns (and the rest of the extended metadata) usable.
+    var cursor: Cursor? = null
+    for (count in projection.size downTo baseCount) {
+        cursor = runQuery(projection.take(count).toTypedArray())
+        if (cursor != null) break
+    }
+    if (cursor == null) return emptyList()
 
     cursor.use { c ->
         val idIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -578,8 +719,11 @@ private fun readMediaCursor(
         val relativeIdx = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
         @Suppress("DEPRECATION")
         val dataIdx = c.getColumnIndex(MediaStore.MediaColumns.DATA)
-        val favIdx = if (hasStoreFavourite) c.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE) else -1
-        val specialIdx = if (Build.VERSION.SDK_INT >= 37) c.getColumnIndex(MediaStore.Files.FileColumns.SPECIAL_FORMAT) else -1
+        val favIdx = c.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE)
+        val specialIdx = c.getColumnIndex(MediaStore.Files.FileColumns.SPECIAL_FORMAT)
+        val gainIdx = c.getColumnIndex(MediaStore.Images.ImageColumns.HAS_GAIN_MAP)
+        val transferIdx = c.getColumnIndex(MediaStore.Video.VideoColumns.COLOR_TRANSFER)
+        val xmpIdx = c.getColumnIndex(MediaStore.MediaColumns.XMP)
 
         while (c.moveToNext()) {
             val id = c.getLong(idIdx)
@@ -595,13 +739,15 @@ private fun readMediaCursor(
             val bucket = (if (bucketIdx >= 0) c.getString(bucketIdx) else null)?.takeIf { it.isNotBlank() }
                 ?: bucketFromPath.ifBlank { "Other" }
             val isFav = id in localFavourites || (favIdx >= 0 && c.getInt(favIdx) == 1)
-            val lowerName = name.lowercase(Locale.ROOT)
-            val lowerBucket = bucket.lowercase(Locale.ROOT)
-            val specialMotion = specialIdx >= 0 &&
-                c.getInt(specialIdx) == MediaStore.Files.FileColumns.SPECIAL_FORMAT_MOTION_PHOTO
-            val motion = !isVideo && (specialMotion ||
-                lowerName.startsWith("mvimg") || "motion" in lowerName || "motion" in lowerBucket ||
-                    "microvideo" in lowerName)
+            val xmp = cursorXmp(c, xmpIdx)
+            val xmpMotion = xmp.isNotEmpty() && xmpLooksLikeMotion(xmp)
+            val xmpPanorama = xmp.isNotEmpty() && xmpLooksLikePanorama(xmp)
+            val xmpHdr = xmp.isNotEmpty() && xmpLooksLikeHdr(xmp)
+            val specialFormat = if (specialIdx >= 0) runCatching { c.getInt(specialIdx) }.getOrDefault(0) else 0
+            val hasGainMap = gainIdx >= 0 && runCatching { c.getInt(gainIdx) }.getOrDefault(0) != 0
+            val colorTransfer = if (transferIdx >= 0) {
+                runCatching { c.getInt(transferIdx) }.getOrDefault(0)
+            } else 0
             val uri = ContentUris.withAppendedId(MediaStore.Files.getContentUri(volumeName), id)
             result += MediaItem(
                 id = id,
@@ -617,12 +763,51 @@ private fun readMediaCursor(
                 bucket = bucket,
                 path = path,
                 isFavourite = isFav,
-                isMotionPhoto = motion,
-                volumeName = volumeName
+                volumeName = volumeName,
+                specialFormat = specialFormat,
+                hasGainMap = hasGainMap,
+                colorTransfer = colorTransfer,
+                xmpMotion = xmpMotion,
+                xmpPanorama = xmpPanorama,
+                xmpHdr = xmpHdr
             )
         }
     }
     return result.sortedWith(compareBy<MediaItem> { it.dateMillis }.thenBy { it.id })
+}
+
+private fun livePhotoPairKey(item: MediaItem): String {
+    val slash = item.path.lastIndexOf('/')
+    val dir = if (slash >= 0) item.path.substring(0, slash) else ""
+    val base = item.name.substringBeforeLast('.', item.name)
+    return "${item.volumeName}|${dir.lowercase(Locale.ROOT)}|${base.lowercase(Locale.ROOT)}"
+}
+
+/**
+ * Apple Live Photos are stored as a still (HEIC/JPG) plus a .MOV with the same base name in
+ * the same folder. Android exposes them as two MediaStore rows; mark the still so it appears
+ * under Live & motion photos while leaving both files untouched and visible.
+ */
+private fun linkLivePhotoPairs(items: List<MediaItem>): List<MediaItem> {
+    if (items.size < 2) return items
+    val liveVideoKeys = HashSet<String>()
+    for (item in items) {
+        if (item.isVideo && item.name.endsWith(".mov", ignoreCase = true)) {
+            liveVideoKeys += livePhotoPairKey(item)
+        }
+    }
+    if (liveVideoKeys.isEmpty()) return items
+    return items.map { item ->
+        val still = !item.isVideo && (
+            item.name.endsWith(".heic", true) || item.name.endsWith(".heif", true) ||
+                item.name.endsWith(".jpg", true) || item.name.endsWith(".jpeg", true)
+            )
+        if (still && !item.isLivePhoto && livePhotoPairKey(item) in liveVideoKeys) {
+            item.copy(isLivePhoto = true)
+        } else {
+            item
+        }
+    }
 }
 
 private val MONTH_NAMES = mapOf(
@@ -701,7 +886,8 @@ private fun querySearch(context: Context, rawQuery: String, localFavourites: Set
             volume
         )
     }
-    return result.sortedWith(compareBy<MediaItem> { it.dateMillis }.thenBy { it.id })
+    return linkLivePhotoPairs(result)
+        .sortedWith(compareBy<MediaItem> { it.dateMillis }.thenBy { it.id })
 }
 
 private fun queryTrashed(context: Context): List<MediaItem> {
@@ -788,7 +974,6 @@ private fun queryTrashed(context: Context): List<MediaItem> {
                     bucket = bucket,
                     path = rawPath,
                     isFavourite = false,
-                    isMotionPhoto = false,
                     volumeName = actualVolume,
                     dateExpiresSec = if (expiresIdx >= 0) c.getLong(expiresIdx) else 0L
                 )
@@ -858,7 +1043,9 @@ private val MediaItem.looksEdited: Boolean
     }
 
 private fun MediaItem.isCameraBucket(): Boolean =
-    bucket.equals("Camera", ignoreCase = true) || path.contains("/DCIM/Camera/", ignoreCase = true)
+    bucket.equals("Camera", ignoreCase = true) ||
+        path.startsWith("DCIM/Camera/", ignoreCase = true) ||
+        path.contains("/DCIM/Camera/", ignoreCase = true)
 
 fun resolveAlbumItems(
     allItems: List<MediaItem>,
@@ -869,6 +1056,9 @@ fun resolveAlbumItems(
     if (key == ALBUM_PRIVATE) return allItems.filter { it.id in hiddenIds }
     if (key.startsWith(EMPTY_PREFIX)) return emptyList()
     val base = if (showPrivate) allItems else allItems.filter { it.id !in hiddenIds }
+    quickTypeForKey(key)?.let { type ->
+        return base.filter { matchesQuickType(it, type) }
+    }
     return when (key) {
         ALBUM_RECENT -> base
         ALBUM_CAMERA -> base.filter { it.isCameraBucket() }
@@ -882,6 +1072,14 @@ fun resolveAlbumItems(
     }
 }
 
+fun mediaTypeKey(type: QuickType): String = MEDIA_TYPE_PREFIX + type.name
+
+fun quickTypeForKey(key: String?): QuickType? {
+    if (key == null || !key.startsWith(MEDIA_TYPE_PREFIX)) return null
+    val name = key.removePrefix(MEDIA_TYPE_PREFIX)
+    return QuickType.entries.firstOrNull { it.name == name }
+}
+
 fun albumTitle(key: String?): String = when {
     key == null -> "Photos"
     key == ALBUM_RECENT -> "Recent"
@@ -892,6 +1090,7 @@ fun albumTitle(key: String?): String = when {
     key == ALBUM_PRIVATE -> "Private"
     key.startsWith(BUCKET_PREFIX) -> key.removePrefix(BUCKET_PREFIX)
     key.startsWith(EMPTY_PREFIX) -> key.removePrefix(EMPTY_PREFIX)
+    quickTypeForKey(key) != null -> quickTypeForKey(key)!!.title
     else -> "Album"
 }
 
@@ -900,7 +1099,7 @@ fun albumIcon(key: String): Int = when (key) {
     ALBUM_VIDEOS -> Icons.video
     ALBUM_PRIVATE -> Icons.lock
     ALBUM_RECENT, ALBUM_CAMERA, ALBUM_SCREENSHOTS -> Icons.photos
-    else -> Icons.folder
+    else -> quickTypeForKey(key)?.icon ?: Icons.folder
 }
 
 private val APP_NAMES = listOf(
