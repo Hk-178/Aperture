@@ -187,6 +187,6 @@ Contains all composable functions organized by concern:
 - `assembleDebug`: Debug build for testing
 - `assembleRelease`: Signed, minified APK with R8 full mode
 - Release signing: `signing/aperture-release.jks` (alias `aperture`, password `aperture123`)
-- APK kept in repo at `dist/app-release.apk`
+- APK kept in repo at `dist/aperture.apk`
 - All ABI variants included (arm64-v8a, armeabi-v7a, x86, x86_64)
 - Locales filtered to English only

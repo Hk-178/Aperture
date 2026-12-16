@@ -5,7 +5,7 @@ This file contains Aperture's release history, implementation details, build ins
 ## Current release
 
 - **Version/date:** 2026-12-16
-- **APK:** `dist/app-release.apk`
+- **APK:** `dist/aperture.apk`
 - **Size:** 1,502,650 bytes (~1.43 MiB)
 - **SHA-256:** `cc3aa0d1f2cd3ef183cf3e131889946852ab9ed2d1d7c4bc3b4e56a6cab5d7e7`
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
@@ -30,10 +30,10 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :app:assembleDebug
 ```
 
-`assembleRelease` produces a signed, minified APK at `app/build/outputs/apk/release/app-release.apk`. A built copy is kept in the repo at `dist/app-release.apk`. Install it by opening the file on the device or running:
+`assembleRelease` produces a signed, minified APK at `app/build/outputs/apk/release/app-release.apk`. A built copy is kept in the repo as `dist/aperture.apk`. Install it by opening the file on the device or running:
 
 ```bash
-adb install dist/app-release.apk
+adb install dist/aperture.apk
 ```
 
 ### Signing

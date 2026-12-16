@@ -1,13 +1,24 @@
-# Aperture
+<p align="center">
+  <img src="docs/icon.svg" width="112" height="112" alt="Aperture app icon">
+</p>
 
-A dark-only, local Android gallery for your photos and videos. Made with Kotlin and Jetpack Compose, with a liquid-glass interface.
+<h1 align="center">Aperture</h1>
+
+<p align="center">
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 8.0+"></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=for-the-badge&amp;logo=kotlin&amp;logoColor=white" alt="Kotlin"></a>
+  <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-2026.12-4285F4?style=for-the-badge&amp;logo=jetpackcompose&amp;logoColor=white" alt="Jetpack Compose"></a>
+  <a href="https://m3.material.io"><img src="https://img.shields.io/badge/Material%203-dark-000000?style=for-the-badge&amp;logo=materialdesign&amp;logoColor=white" alt="Material 3"></a>
+</p>
+
+<p align="center">A dark-only, local Android gallery for your photos and videos. Made with Kotlin and Jetpack Compose, with a liquid-glass interface.</p>
 
 No account. No cloud uploads. No ads.
 
 ## Download
 
-- **Latest APK:** [`dist/app-release.apk`](dist/app-release.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/app-release.apk)
-- **GitHub release:** [Aperture releases](https://github.com/Hk-178/Aperture/releases/latest)
+- **Latest APK:** [`dist/aperture.apk`](dist/aperture.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/aperture.apk)
+- **GitHub release:** [Aperture releases](https://github.com/Hk-178/Aperture/releases/latest) — [download `aperture.apk`](https://github.com/Hk-178/Aperture/releases/latest/download/aperture.apk)
 - **Requires:** Android 8.0 or newer
 - Signed release build with all four common CPU architectures.
 
@@ -54,6 +65,10 @@ Permissions used:
 - UI icons: [Phosphor Icons](https://phosphoricons.com) (MIT License). The launcher and Google Photos marks are custom vectors.
 
 Made with love 💗
+
+## Contributors
+
+See [`CONTRIBUTORS.md`](CONTRIBUTORS.md) for the people and AI coding agents who helped build Aperture.
 
 ## Changelog and technical details
 
