@@ -11,7 +11,7 @@
   <a href="https://m3.material.io"><img src="https://img.shields.io/badge/Material%203-dark-000000?style=for-the-badge&amp;logo=materialdesign&amp;logoColor=white" alt="Material 3"></a>
 </p>
 
-<p align="center">A dark-only, local Android gallery for your photos and videos. Made with Kotlin and Jetpack Compose, with a liquid-glass interface.</p>
+<p align="center">A local Android gallery for your photos and videos. Made with Kotlin and Jetpack Compose, with a liquid-glass interface.</p>
 
 No account. No cloud uploads. No ads.
 
