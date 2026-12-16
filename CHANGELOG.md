@@ -102,13 +102,14 @@ All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icon
 - Custom vectors are retained only for the Aperture launcher mark and the Google Photos brand mark.
 - Backdrop is licensed under Apache 2.0.
 
-## Notes and known limits
+## Notes and yet-to-implement features
 
 - "Export as motion photo" for short video clips is not included.
 - "Edited-file saving behaviour" is stored as a preference; the external editor app still controls how it saves.
 - Erasing personal information strips GPS tags from shared JPEG files. Compatibility mode re-encodes shared images as JPEG. Shared videos are sent unchanged.
 - With "Remove animations" on, transitions, springs and menu scale/fade are skipped.
 - Media type detection uses MediaStore fields (special format, gain map, HDR color transfer), XMP packets, MIME types and file/folder name fallbacks; files with no metadata or unusual recorder names may be missed, and some columns are only available on newer Android releases.
+- The full user-facing list of unfinished features lives in the README under "Yet to implement".
 
 ## Release history
 

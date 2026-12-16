@@ -51,11 +51,27 @@ Permissions used:
 - **Storage write** — only on Android 9 and lower, for saved frames and JPG copies.
 - **Set wallpaper** — apply a photo or video as wallpaper.
 
-## Known limits
+## Yet to implement
 
-- "Export as motion photo" is not included.
-- The external editor app decides how an edited file is saved; Aperture's edited-file preference is only a hint.
-- Media type detection uses the metadata Android exposes plus file and folder names for fallbacks; files with missing metadata, unusual recorder names or older Android versions may not be classified.
+Aperture is still growing. These features are not available yet:
+
+- **Photo editor** — crop, rotate, straighten, filters, brightness/colour adjustments and markup.
+- **Video editor** — trim, crop, filters, speed changes and audio controls.
+- **Collage maker** — layouts, frames, spacing and templates.
+- **Private folder** — a real hidden vault with its own lock, not just an app-level album filter.
+- **App lock** — PIN or biometric lock for the whole app.
+- **Shred metadata on share** — remove EXIF, GPS, camera details and other hidden data from shared photos and videos.
+- **Compatibility sharing** — convert HEIC/AVIF/HDR photos to JPEG for apps that cannot open them.
+- **Motion photo export** — turn a short video into a motion photo.
+- **Metadata editing** — change date, location, caption or other details from the Info panel.
+- **Built-in Google Photos backup** — Google Photos has no public API for third-party apps to toggle Backup, so Aperture only opens Google Photos.
+- **Better media type detection** — classify Live/motion photos, screen recordings and HDR files even when the Android version does not expose the needed metadata.
+- **Album management** — rename and delete custom albums, hide albums, and batch copy between albums.
+- **Smart search** — search by people, places, objects or text in photos; current search covers name, album, year and month.
+- **Cleanup tools** — find duplicates, blurry shots, screenshots and other low-value files, not only large files.
+- **Slideshow, casting and picture-in-picture** — play a slideshow, cast to a TV or keep a video playing in PiP.
+- **Widgets and shortcuts** — home-screen widgets and quick actions for common tasks.
+- **Backup and restore** — export and import Aperture settings, albums and favourites.
 
 ## Credits
 
