@@ -725,9 +725,9 @@ fun ViewerScreen(
                 }
             }
 
-            // Container transform overlay: clip rectangle morphs from the thumbnail bounds to the
-            // image's current bounds inside its chrome-aware photo area while content crossfades
-            // crop -> fit.
+            // Container transform overlay: the clip rectangle morphs between the thumbnail bounds
+            // and the image's current bounds inside its chrome-aware photo area while one image
+            // layer smoothly changes from center-crop (thumbnail) to fit (fullscreen).
             val liveThumb = transitionState.thumbRect
             if (overlayActive && liveThumb != null && containerSize.width > 0 && containerSize.height > 0) {
                 val overlayRequest = remember(currentItem.id, currentItem.uri) {
@@ -788,7 +788,8 @@ fun ViewerScreen(
                         fitRectFor(containerSize, overlayAspect)
                     } ?: Rect.Zero
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black))
-                    // Fit content, mapped so its fit rect matches the animated clip rect.
+                    // A single cover-mapped layer matches the grid's center crop at the thumbnail
+                    // and the full fitted image once the clip rect reaches the image's aspect.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -811,13 +812,19 @@ fun ViewerScreen(
                                 )
                                 val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
                                 val clipRectValue = lerpRect(liveThumb, movedFit, t)
-                                val s = if (baseFit.width > 0f) clipRectValue.width / baseFit.width else 1f
+                                val s = if (baseFit.width > 0f && baseFit.height > 0f) {
+                                    max(
+                                        clipRectValue.width / baseFit.width,
+                                        clipRectValue.height / baseFit.height
+                                    ).coerceAtLeast(0.0001f)
+                                } else {
+                                    1f
+                                }
                                 transformOrigin = TransformOrigin(0f, 0f)
                                 scaleX = s
                                 scaleY = s
                                 translationX = clipRectValue.center.x - baseFit.center.x * s
                                 translationY = clipRectValue.center.y - baseFit.center.y * s
-                                alpha = t
                             }
                     ) {
                         AsyncImage(
@@ -825,53 +832,6 @@ fun ViewerScreen(
                             contentDescription = currentItem.name,
                             imageLoader = imageLoader,
                             contentScale = ContentScale.Fit,
-                            onSuccess = { success ->
-                                onOverlayImageLoaded(
-                                    success.result.image.width,
-                                    success.result.image.height
-                                )
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    // Center-crop content, covering the animated clip rect like the grid thumbnail.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val w = size.width
-                                val h = size.height
-                                val aspect = overlayAspect
-                                val fitP = if (transitionState.phase == ViewerPhase.Closing) {
-                                    closingFitProgress
-                                } else {
-                                    chromeProgress.value
-                                }.coerceIn(0f, 1f)
-                                val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitP)
-                                    ?: return@graphicsLayer
-                                val movedFit = transformRectAboutPivot(
-                                    targetFit,
-                                    Offset(w / 2f, h / 2f),
-                                    transitionState.scale.value,
-                                    transitionState.translation.value
-                                )
-                                val t = transitionState.clipProgress.value.coerceIn(0f, 1f)
-                                val clipRectValue = lerpRect(liveThumb, movedFit, t)
-                                val s = max(clipRectValue.width / w, clipRectValue.height / h)
-                                    .coerceAtLeast(0.0001f)
-                                transformOrigin = TransformOrigin(0f, 0f)
-                                scaleX = s
-                                scaleY = s
-                                translationX = clipRectValue.center.x - w / 2f * s
-                                translationY = clipRectValue.center.y - h / 2f * s
-                                alpha = 1f - t
-                            }
-                    ) {
-                        AsyncImage(
-                            model = overlayRequest,
-                            contentDescription = currentItem.name,
-                            imageLoader = imageLoader,
-                            contentScale = ContentScale.Crop,
                             onSuccess = { success ->
                                 onOverlayImageLoaded(
                                     success.result.image.width,
@@ -1547,7 +1507,16 @@ private fun Filmstrip(
                         .tap(role = Role.Button) {
                             scope.launch {
                                 val target = index.coerceAtMost(items.lastIndex)
-                                if (target != pagerState.currentPage) pagerState.animateScrollToPage(target)
+                                val from = pagerState.currentPage
+                                if (target != from) {
+                                    // Videos and distant thumbnails jump straight there instead of
+                                    // animating across every intermediate page.
+                                    if (item.isVideo || abs(target - from) > 1) {
+                                        pagerState.scrollToPage(target)
+                                    } else {
+                                        pagerState.animateScrollToPage(target)
+                                    }
+                                }
                             }
                         }
                 ) {
@@ -2276,6 +2245,22 @@ private fun VideoPage(
                         }
                     }
             ) {
+                val posterRequest = remember(item.id, item.uri) {
+                    ImageRequest.Builder(context)
+                        .data(item.uri)
+                        .size(THUMB_PX)
+                        .memoryCacheKey(mediaMemoryKey(item))
+                        .build()
+                }
+                // Keep the cached thumbnail behind the TextureView so switching to a video shows
+                // its frame immediately while MediaPlayer prepares.
+                AsyncImage(
+                    model = posterRequest,
+                    contentDescription = null,
+                    imageLoader = imageLoader,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
                 AndroidView(
                     factory = { ctx ->
                         TextureView(ctx).apply {

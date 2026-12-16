@@ -386,6 +386,14 @@ private fun AboutScreen(
                         onClick = { onOpenSub(AboutSubPage.LICENCES) }
                     )
                 }
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text = "made with love 💗",
+                    color = pal.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
@@ -438,41 +446,33 @@ private fun AboutSubScreen(
                 when (page) {
                     AboutSubPage.AGREEMENT -> {
                         Paragraph(
-                            "Aperture is a local gallery app for the photos and videos on this device. By using Aperture you agree to use it only with media you have the right to view and change.",
+                            "Use Aperture only with photos and videos you have the right to view and change.",
                             body, bodyStyle, line
                         )
                         Paragraph(
-                            "Aperture is provided as it is, without a warranty. You are responsible for any file you delete, move, rename, convert or share with Aperture.",
-                            body, bodyStyle, line
-                        )
-                        Paragraph(
-                            "Aperture does not create an account, does not connect to a server and does not show ads.",
+                            "Aperture is provided as it is, without warranty. You are responsible for anything you delete, move, rename, convert or share.",
                             body, bodyStyle, line
                         )
                     }
                     AboutSubPage.PRIVACY -> {
                         Paragraph(
-                            "Aperture works fully offline. It reads the photos and videos on this device and shows them to you. It does not upload any file or any data.",
+                            "Everything stays on this device. Your photos, videos, settings and lists are not uploaded, and no data is collected.",
                             body, bodyStyle, line
                         )
                         Paragraph(
-                            "Aperture collects nothing: no account, no analytics, no crash reports, no advertising identifiers and no location data. Settings and small lists (such as pinned albums and hidden items) stay only on this device.",
-                            body, bodyStyle, line
-                        )
-                        Paragraph(
-                            "Aperture only uses the network when you tap a link or an external app, such as Google Lens, Google Photos or the issues page. Those apps have their own privacy rules.",
+                            "No account, analytics, ads, crash reports or location tracking. The network is used only when you open a link or an external app, which follows its own privacy policy.",
                             body, bodyStyle, line
                         )
                     }
                     AboutSubPage.LICENCES -> {
-                        LicenceTitle("Jetpack Compose")
-                        Paragraph("UI toolkit. Copyright The Android Open Source Project. Apache License 2.0.", body, bodyStyle, line)
-                        LicenceTitle("Coil")
-                        Paragraph("Image loading library. Copyright Coil Contributors. Apache License 2.0.", body, bodyStyle, line)
-                        LicenceTitle("Backdrop (AndroidLiquidGlass)")
-                        Paragraph("Liquid glass drawing library. Copyright Kyant0. Apache License 2.0.", body, bodyStyle, line)
-                        LicenceTitle("Icons")
-                        Paragraph("Icon templates from open-symbols: Lucide (ISC License) and Font Awesome (CC BY 4.0).", body, bodyStyle, line)
+                        Paragraph(
+                            "Jetpack Compose, Coil and Backdrop (AndroidLiquidGlass) are used under the Apache License 2.0.",
+                            body, bodyStyle, line
+                        )
+                        Paragraph(
+                            "Icon templates from open-symbols: Lucide (ISC License) and Font Awesome (CC BY 4.0).",
+                            body, bodyStyle, line
+                        )
                     }
                 }
             }
@@ -504,16 +504,6 @@ private fun Paragraph(text: String, color: Color, size: androidx.compose.ui.unit
     )
 }
 
-@Composable
-private fun LicenceTitle(text: String) {
-    Text(
-        text = text,
-        color = Color.White,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(bottom = 4.dp)
-    )
-}
 
 @Composable
 private fun SectionLabel(text: String) {
