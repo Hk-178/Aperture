@@ -1677,7 +1677,7 @@ private fun ViewerBottomBar(
             ToolbarAction(
                 icon = if (item.isFavourite) Icons.heartFill else Icons.heart,
                 description = if (item.isFavourite) "Remove from favourites" else "Add to favourites",
-                tint = if (item.isFavourite) HeartRed else Color.White,
+                tint = Color.White,
                 modifier = Modifier.weight(1f),
                 onClick = onFavourite
             )

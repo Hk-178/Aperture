@@ -48,26 +48,22 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 private enum class CreateTool(
     val label: String,
     val description: String,
-    val icon: Int,
-    val accent: Color
+    val icon: Int
 ) {
     PHOTO_EDITOR(
         "Photo Editor",
         "Crop, adjust and add filters to photos",
-        Icons.edit,
-        Color(0xFF7C4DFF)
+        Icons.edit
     ),
     VIDEO_EDITOR(
         "Video Editor",
         "Trim, crop and adjust your videos",
-        Icons.videoEditor,
-        Color(0xFF0A84FF)
+        Icons.videoEditor
     ),
     COLLAGE_MAKER(
         "Collage Maker",
         "Combine photos into a single layout",
-        Icons.collage,
-        Color(0xFFFF375F)
+        Icons.collage
     )
 }
 
@@ -127,7 +123,7 @@ fun CreateScreen(
                         ) {
                             Text(
                                 text = "Choose a tool",
-                                color = MutedText,
+                                color = Color.White.copy(alpha = 0.62f),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.4.sp,
@@ -198,7 +194,7 @@ private fun ComingSoonPage(tool: CreateTool) {
                 modifier = Modifier
                     .size(84.dp)
                     .clip(shape)
-                    .background(tool.accent.copy(alpha = 0.24f)),
+                    .background(Color.White.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
                 Glyph(
@@ -217,7 +213,7 @@ private fun ComingSoonPage(tool: CreateTool) {
             Spacer(Modifier.height(10.dp))
             Text(
                 text = "This isn't built yet and may arrive in a future version.",
-                color = MutedText,
+                color = Color.White.copy(alpha = 0.62f),
                 fontSize = 14.5.sp,
                 textAlign = TextAlign.Center,
                 lineHeight = 21.sp
@@ -239,10 +235,10 @@ private fun CreateTile(
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    listOf(tool.accent.copy(alpha = 0.18f), DialogColor)
+                    listOf(Color.White.copy(alpha = 0.10f), Color(0xFF141414))
                 )
             )
-            .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
             .pressTap(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -251,7 +247,7 @@ private fun CreateTile(
             modifier = Modifier
                 .size(56.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(tool.accent.copy(alpha = 0.28f)),
+                .background(Color.White.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
         ) {
             Glyph(
@@ -273,7 +269,7 @@ private fun CreateTile(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = tool.description,
-                color = MutedText,
+                color = Color.White.copy(alpha = 0.62f),
                 fontSize = 13.sp,
                 lineHeight = 17.sp
             )
@@ -282,7 +278,7 @@ private fun CreateTile(
         Glyph(
             id = Icons.chevronRight,
             modifier = Modifier.size(20.dp),
-            tint = MutedText.copy(alpha = 0.75f)
+            tint = Color.White.copy(alpha = 0.55f)
         )
     }
 }
