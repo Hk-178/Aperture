@@ -44,7 +44,7 @@ export ANDROID_HOME=/path/to/android-sdk
 
 The release build signs with the keystore in `signing/aperture-release.jks` (alias `aperture`; store and key password `aperture123`; certificate SHA-256 `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`). Keep this keystore for future updates, because Android only installs an update when it is signed with the same key. This is a self-signed app key for personal use, not a Play Store key.
 
-Measured output of this revision: **1,484,730 bytes (~1.42 MiB)**, SHA-256 `bd96cf0dd79ae2ef9892f54ed17eb808c7a81b35f707abb48ee9b75ac735dc99`. Native libraries are the four small `libandroidx.graphics.path.so` files (arm64-v8a, armeabi-v7a, x86 and x86_64).
+Measured output of this revision: **1,484,586 bytes (~1.42 MiB)**, SHA-256 `0730de037a2deb19228638a9f590ec0e9584dbc2d7a3c2d6d72c2586c8c1df03`. Native libraries are the four small `libandroidx.graphics.path.so` files (arm64-v8a, armeabi-v7a, x86 and x86_64).
 
 ## Permissions
 
