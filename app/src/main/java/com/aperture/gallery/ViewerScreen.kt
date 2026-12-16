@@ -269,7 +269,9 @@ fun ViewerScreen(
     onEdit: (MediaItem) -> Unit,
     onShare: (MediaItem) -> Unit,
     onTrash: (List<MediaItem>) -> Unit,
-    onOpenAlbum: (String) -> Unit
+    onOpenAlbum: (String) -> Unit,
+    onRestore: ((MediaItem) -> Unit)? = null,
+    onDeletePermanently: ((MediaItem) -> Unit)? = null
 ) {
     if (items.isEmpty()) {
         LaunchedEffect(Unit) { onClose() }
@@ -291,6 +293,7 @@ fun ViewerScreen(
         pageCount = { items.size }
     )
     val currentItem = items.getOrNull(pagerState.currentPage) ?: items.first()
+    val trashMode = onRestore != null && onDeletePermanently != null
 
     var uiVisible by remember { mutableStateOf(true) }
     var isZoomed by remember { mutableStateOf(false) }
@@ -931,7 +934,8 @@ fun ViewerScreen(
                         today = today,
                         onBack = { requestClose() },
                         onMenu = { menuOpen = true },
-                        onCapture = if (currentItem.isVideo) {
+                        showMenu = !trashMode,
+                        onCapture = if (currentItem.isVideo && !trashMode) {
                             { onCaptureFrame(currentItem, (currentVideoHandle?.positionMs ?: 0).toLong()) }
                         } else null,
                         modifier = Modifier.align(Alignment.TopCenter)
@@ -985,6 +989,12 @@ fun ViewerScreen(
                             onEdit = { onEdit(currentItem) },
                             onDelete = { deleteOpen = true },
                             onDeleteBounds = { deleteOrigin = it.center },
+                            onRestore = if (trashMode) {
+                                {
+                                    requestClose()
+                                    onRestore?.invoke(currentItem)
+                                }
+                            } else null,
                             onInfo = {
                                 infoOpen = !infoOpen
                                 if (infoOpen) uiVisible = true
@@ -1181,11 +1191,22 @@ fun ViewerScreen(
 
             if (deleteOpen) {
                 ConfirmDeleteDialog(
-                    title = if (currentItem.isVideo) "Delete this video?" else "Delete this photo?",
+                    title = when {
+                        trashMode && currentItem.isVideo -> "Delete this video permanently?"
+                        trashMode -> "Delete this photo permanently?"
+                        currentItem.isVideo -> "Delete this video?"
+                        else -> "Delete this photo?"
+                    },
+                    message = if (trashMode) "This can't be undone." else "It will be moved to Recently deleted.",
                     origin = deleteOrigin,
                     onConfirm = {
                         deleteOpen = false
-                        onTrash(listOf(currentItem))
+                        if (trashMode) {
+                            requestClose()
+                            onDeletePermanently?.invoke(currentItem)
+                        } else {
+                            onTrash(listOf(currentItem))
+                        }
                     },
                     onDismiss = { deleteOpen = false }
                 )
@@ -1238,7 +1259,8 @@ private fun ViewerTopBar(
     onBack: () -> Unit,
     onMenu: () -> Unit,
     onCapture: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showMenu: Boolean = true
 ) {
     Row(
         modifier = modifier
@@ -1284,13 +1306,15 @@ private fun ViewerTopBar(
             )
             Spacer(Modifier.width(8.dp))
         }
-        GlassCircleButton(
-            backdrop = backdrop,
-            icon = Icons.more,
-            contentDescription = "More options",
-            onClick = onMenu,
-            tint = Color.White
-        )
+        if (showMenu) {
+            GlassCircleButton(
+                backdrop = backdrop,
+                icon = Icons.more,
+                contentDescription = "More options",
+                onClick = onMenu,
+                tint = Color.White
+            )
+        }
     }
 }
 
@@ -1575,9 +1599,57 @@ private fun ViewerBottomBar(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onDeleteBounds: (Rect) -> Unit = {},
+    onRestore: (() -> Unit)? = null,
     onInfo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (onRestore != null) {
+        val shape = RoundedCornerShape(50)
+        Row(
+            modifier = modifier
+                .height(52.dp)
+                .clip(shape)
+                .background(Color(0xE60C0C0E)),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .pressTap(role = Role.Button, onClick = onRestore),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Restore",
+                    color = Color.White,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(24.dp)
+                    .background(Color.White.copy(alpha = 0.1f))
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .onGloballyPositioned { onDeleteBounds(it.boundsInRoot()) }
+                    .pressTap(role = Role.Button, onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Delete",
+                    color = Color(0xFFFF453A),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        return
+    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically

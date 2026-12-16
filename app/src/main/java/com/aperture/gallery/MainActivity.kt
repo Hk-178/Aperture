@@ -338,6 +338,7 @@ private fun AppContent(
     var pendingDeleteConfirm by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var photosMenu by remember { mutableStateOf<PhotosMenu?>(null) }
     var viewerIds by remember { mutableStateOf<List<Long>?>(null) }
+    var viewerTrashItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     var viewerStartId by remember { mutableStateOf(-1L) }
     var viewerOrigin by remember { mutableStateOf<ComposeRect?>(null) }
     var viewerScrollId by remember { mutableStateOf<Long?>(null) }
@@ -367,6 +368,7 @@ private fun AppContent(
     // ---- write / trash plumbing ----
 
     var pendingWrite by remember { mutableStateOf<(() -> Boolean)?>(null) }
+    var pendingWriteMessage by remember { mutableStateOf("Saved") }
     var pendingStorageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val writePermissionLauncher = rememberLauncherForActivityResult(
@@ -400,7 +402,7 @@ private fun AppContent(
                     runCatching { action() }.getOrDefault(false)
                 }
                 state.refresh()
-                toast(if (ok) "Saved" else "Could not change this item")
+                toast(if (ok) pendingWriteMessage else "Could not change this item")
             }
         }
     }
@@ -510,6 +512,7 @@ private fun AppContent(
                             context.contentResolver.update(uri, values, null, null) > 0
                         }.getOrDefault(false)
                     }
+                    pendingWriteMessage = successMessage
                     runCatching {
                         writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
                     }.onFailure { toast("Could not change this item") }
@@ -607,29 +610,96 @@ private fun AppContent(
         }
     }
 
-    fun permanentDelete(item: MediaItem) {
+    fun permanentDelete(targets: List<MediaItem>) {
+        if (targets.isEmpty()) return
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }.getOrDefault(false)
+            val failed = withContext(Dispatchers.IO) {
+                targets.filter { item ->
+                    runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
+                        .getOrDefault(false).not()
+                }
             }
-            if (ok) {
+            val deleted = targets.size - failed.size
+            if (failed.isEmpty()) {
                 delay(120)
                 state.refresh()
-                toast("Deleted")
+                toast(if (targets.size == 1) "Deleted" else "Deleted ${targets.size} items")
                 return@launch
+            }
+            if (deleted > 0) {
+                delay(120)
+                state.refresh()
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val sender = runCatching {
-                    MediaStore.createDeleteRequest(context.contentResolver, listOf(item.uri)).intentSender
+                    MediaStore.createDeleteRequest(context.contentResolver, failed.map { it.uri }).intentSender
                 }.getOrNull()
                 if (sender != null) {
-                    runCatching { deleteLauncher.launch(IntentSenderRequest.Builder(sender).build()) }
-                        .onFailure { toast("Could not delete this item") }
+                    runCatching {
+                        deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                    }.onFailure { toast("Could not delete these items") }
                 } else {
-                    toast("Could not delete this item")
+                    toast("Could not delete these items")
                 }
             } else {
-                toast("Could not delete this item")
+                toast("Could not delete these items")
+            }
+        }
+    }
+
+    fun permanentDelete(item: MediaItem) = permanentDelete(listOf(item))
+
+    fun restoreItems(targets: List<MediaItem>) {
+        if (targets.isEmpty()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            toast("Restore needs Android 11 or newer")
+            return
+        }
+        scope.launch {
+            val failed = withContext(Dispatchers.IO) {
+                targets.filter { item ->
+                    runCatching {
+                        context.contentResolver.update(
+                            item.uri,
+                            ContentValues().apply {
+                                put(MediaStore.MediaColumns.IS_TRASHED, 0)
+                            },
+                            null,
+                            null
+                        ) > 0
+                    }.getOrDefault(false).not()
+                }
+            }
+            if (failed.isEmpty()) {
+                state.refresh()
+                toast(if (targets.size == 1) "Restored" else "Restored ${targets.size} items")
+                return@launch
+            }
+            if (failed.size < targets.size) state.refresh()
+            val sender = runCatching {
+                MediaStore.createWriteRequest(context.contentResolver, failed.map { it.uri }).intentSender
+            }.getOrNull()
+            if (sender != null) {
+                pendingWrite = {
+                    failed.all { item ->
+                        runCatching {
+                            context.contentResolver.update(
+                                item.uri,
+                                ContentValues().apply {
+                                    put(MediaStore.MediaColumns.IS_TRASHED, 0)
+                                },
+                                null,
+                                null
+                            ) > 0
+                        }.getOrDefault(false)
+                    }
+                }
+                pendingWriteMessage = "Restored"
+                runCatching {
+                    writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }.onFailure { toast("Could not restore these items") }
+            } else {
+                toast("Could not restore these items")
             }
         }
     }
@@ -871,9 +941,9 @@ private fun AppContent(
             .distinct()
             .sortedBy { it.lowercase(Locale.ROOT) }
     }
-    val viewerItems = remember(viewerIds, state.items) {
+    val viewerItems = remember(viewerIds, state.items, viewerTrashItems) {
         val ids = viewerIds ?: return@remember emptyList()
-        val byId = state.items.associateBy { it.id }
+        val byId = (viewerTrashItems ?: state.items).associateBy { it.id }
         ids.mapNotNull { byId[it] }
     }
     val selectedItems = remember(state.items, state.selectedIds) {
@@ -888,6 +958,12 @@ private fun AppContent(
         viewerOrigin = origin
         savedViewerId = item.id
         viewerTransition.open(scope, animations, item.id, origin, viewerTransition.screenHeight)
+    }
+
+    fun openTrashViewer(list: List<MediaItem>, index: Int, origin: ComposeRect?) {
+        if (list.getOrNull(index) == null) return
+        viewerTrashItems = list
+        openViewer(list, index, origin)
     }
 
     // After rotation / process death: restore only the open item id at phase Open, identity values.
@@ -997,7 +1073,10 @@ private fun AppContent(
                         },
                         onOpenMoreAlbums = { overlay = OverlayPage.MoreAlbums },
                         onOpenCleanup = { overlay = OverlayPage.Cleanup },
-                        onOpenTrash = { overlay = OverlayPage.Trash },
+                        onOpenTrash = {
+                            state.clearSelection()
+                            overlay = OverlayPage.Trash
+                        },
                         onOpenPrivate = {
                             state.clearSelection()
                             state.closeSearch()
@@ -1244,21 +1323,14 @@ private fun AppContent(
             OverlayPage.Trash -> TrashScreen(
                 state = state,
                 imageLoader = imageLoader,
-                onBack = { overlay = OverlayPage.None },
-                onRestore = { item ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        performWrite(
-                            uri = item.uri,
-                            values = ContentValues().apply {
-                                put(MediaStore.MediaColumns.IS_TRASHED, 0)
-                            },
-                            successMessage = "Restored"
-                        )
-                    } else {
-                        toast("Restore needs Android 11 or newer")
-                    }
+                tileBounds = tileBounds,
+                onBack = {
+                    state.clearSelection()
+                    overlay = OverlayPage.None
                 },
-                onDeletePermanently = { item -> permanentDelete(item) }
+                onRestore = { items -> restoreItems(items) },
+                onDeletePermanently = { items -> permanentDelete(items) },
+                onOpenViewer = { list, index, origin -> openTrashViewer(list, index, origin) }
             )
 
             OverlayPage.None -> Unit
@@ -1287,6 +1359,7 @@ private fun AppContent(
                     viewerOrigin = null
                     savedViewerId = null
                     hiddenThumbId = null
+                    viewerTrashItems = null
                 },
                 onMoveToAlbum = { item, rawAlbum ->
                     moveToAlbum(listOf(item), rawAlbum)
@@ -1333,11 +1406,18 @@ private fun AppContent(
                 },
                 onShare = { shareItems(listOf(it)) },
                 onTrash = { trash(it) },
+                onRestore = if (viewerTrashItems != null) {
+                    { item -> restoreItems(listOf(item)) }
+                } else null,
+                onDeletePermanently = if (viewerTrashItems != null) {
+                    { item -> permanentDelete(item) }
+                } else null,
                 onOpenAlbum = { bucket ->
                     viewerIds = null
                     viewerOrigin = null
                     savedViewerId = null
                     hiddenThumbId = null
+                    viewerTrashItems = null
                     albumPage = AlbumPageState(BUCKET_PREFIX + bucket, null)
                     tab = MainTab.ALBUMS
                     viewerTransition.phase = ViewerPhase.Closed

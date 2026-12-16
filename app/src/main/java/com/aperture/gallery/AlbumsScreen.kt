@@ -1,5 +1,6 @@
 package com.aperture.gallery
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,12 +31,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -1266,105 +1269,112 @@ fun CleanupScreen(
 fun TrashScreen(
     state: GalleryState,
     imageLoader: ImageLoader,
+    tileBounds: HashMap<Long, Rect>,
     onBack: () -> Unit,
-    onRestore: (MediaItem) -> Unit,
-    onDeletePermanently: (MediaItem) -> Unit
+    onRestore: (List<MediaItem>) -> Unit,
+    onDeletePermanently: (List<MediaItem>) -> Unit,
+    onOpenViewer: (List<MediaItem>, Int, Rect?) -> Unit
 ) {
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
-    val context = LocalContext.current
-    val scrollState = rememberScrollState()
-    val blurVisible by remember { derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) } }
+    val gridState = rememberLazyGridState()
+    val blurVisible by remember {
+        derivedStateOf {
+            (if (gridState.firstVisibleItemIndex > 0) 1f
+            else gridState.firstVisibleItemScrollOffset / 70f).coerceIn(0f, 1f)
+        }
+    }
+    val selecting = state.selecting
+    val selected = remember(state.trashed, state.selectedIds, selecting) {
+        if (selecting) state.trashed.filter { it.id in state.selectedIds } else emptyList()
+    }
+    var pendingDelete by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (state.selecting) state.clearSelection()
+        }
+    }
+    BackHandler(enabled = state.selecting) { state.clearSelection() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(pal.bg)
             drawContent()
         }
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
-                .verticalScroll(scrollState)
-                .padding(
-                    start = 16.dp, end = 16.dp,
-                    top = statusTop + 88.dp, bottom = navBottom + 28.dp
-                ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (state.trashed.isEmpty()) {
                 Text(
                     text = "There are no deleted items.",
                     color = pal.muted,
                     fontSize = 15.sp,
-                    modifier = Modifier.padding(top = 24.dp)
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.align(Alignment.Center)
                 )
             } else {
-                state.trashed.forEach { item ->
-                    val request = remember(item.id, item.uri) {
-                        ImageRequest.Builder(context).data(item.uri).size(128).build()
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(pal.card)
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AsyncImage(
-                            model = request,
-                            contentDescription = item.name,
-                            imageLoader = imageLoader,
-                            contentScale = ContentScale.Crop,
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(state.columns),
+                    state = gridState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = statusTop + 88.dp,
+                        bottom = navBottom + 96.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    gridItemsIndexed(state.trashed, key = { _, item -> item.id }) { index, item ->
+                        DisposableEffect(item.id) {
+                            onDispose { tileBounds.remove(item.id) }
+                        }
+                        Box(
                             modifier = Modifier
-                                .size(58.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF141416))
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.name,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    tileBounds[item.id] = coords.boundsInRoot()
+                                }
+                        ) {
+                            MediaGridTile(
+                                item = item,
+                                imageLoader = imageLoader,
+                                selected = item.id in state.selectedIds,
+                                showSize = true,
+                                selecting = selecting,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (state.selecting) {
+                                        state.toggleSelected(item.id)
+                                    } else {
+                                        onOpenViewer(state.trashed, index, tileBounds[item.id])
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!state.selecting) state.startSelecting(item.id)
+                                }
                             )
-                            Text(
-                                text = "${formatSize(item.size)} · ${formatDaysLeft(item)}",
-                                color = MutedText,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Restore",
-                                    color = Blue,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .pressTap(role = Role.Button) { onRestore(item) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                )
-                                Spacer(Modifier.width(14.dp))
-                                Text(
-                                    text = "Delete permanently",
-                                    color = Color(0xFFFF453A),
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .pressTap(role = Role.Button) { onDeletePermanently(item) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                )
-                            }
                         }
                     }
                 }
+            }
+            if (state.trashed.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(navBottom + 132.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.5f to pal.bg.copy(alpha = 0.7f),
+                                1f to pal.bg.copy(alpha = 0.92f)
+                            )
+                        )
+                )
             }
         }
         ProgressiveBlurHeader(
@@ -1375,10 +1385,62 @@ fun TrashScreen(
         )
         PageHeader(
             backdrop = backdrop,
-            title = "Recently deleted",
+            title = if (state.selecting) "${selected.size} selected" else "Recently deleted",
             statusTop = statusTop,
-            onBack = onBack
+            onBack = {
+                if (state.selecting) state.clearSelection() else onBack()
+            }
         )
+        if (state.trashed.isNotEmpty()) {
+            val targets = if (state.selecting) selected else state.trashed
+            val enabled = targets.isNotEmpty()
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PillButton(
+                    text = if (state.selecting) "Delete (${targets.size})" else "Delete all",
+                    background = Color(0xFFFF453A),
+                    textColor = Color.White,
+                    enabled = enabled,
+                    onClick = {
+                        if (targets.isNotEmpty()) pendingDelete = targets
+                    }
+                )
+                Spacer(Modifier.width(10.dp))
+                PillButton(
+                    text = if (state.selecting) "Restore (${targets.size})" else "Restore all",
+                    background = Color.White,
+                    textColor = Color.Black,
+                    enabled = enabled,
+                    onClick = {
+                        if (targets.isNotEmpty()) {
+                            if (state.selecting) state.clearSelection()
+                            onRestore(targets)
+                        }
+                    }
+                )
+            }
+        }
+        if (pendingDelete.isNotEmpty()) {
+            ConfirmDeleteDialog(
+                title = if (pendingDelete.size == 1) "Delete this item permanently?"
+                        else "Delete ${pendingDelete.size} items permanently?",
+                message = "This can't be undone.",
+                onConfirm = {
+                    val targets = pendingDelete
+                    pendingDelete = emptyList()
+                    if (state.selecting) state.clearSelection()
+                    onDeletePermanently(targets)
+                },
+                onDismiss = { pendingDelete = emptyList() }
+            )
+        }
     }
 }
 
@@ -1389,17 +1451,25 @@ fun MediaGridTile(
     imageLoader: ImageLoader,
     selected: Boolean,
     showSize: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selecting: Boolean = true,
+    onLongClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val request = remember(item.id, item.uri) {
         ImageRequest.Builder(context).data(item.uri).size(THUMB_PX).build()
     }
+    val gesture = if (onLongClick != null) {
+        Modifier.longPressTap(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.tap(role = Role.Button, onClick = onClick)
+    }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .aspectRatio(1f)
             .background(Color(0xFF141416))
-            .tap(role = Role.Button, onClick = onClick)
+            .then(gesture)
     ) {
         AsyncImage(
             model = request,
@@ -1439,22 +1509,29 @@ fun MediaGridTile(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp)
-                .size(22.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(if (selected) Color.White else Color.Black.copy(alpha = 0.35f))
-                .border(1.5.dp, Color.White, androidx.compose.foundation.shape.CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) {
-                Glyph(
-                    id = Icons.check,
-                    modifier = Modifier.size(14.dp),
-                    tint = Color.Black
-                )
+        if (selecting) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (selected) 0.42f else 0.14f))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(if (selected) Color.White else Color.Black.copy(alpha = 0.35f))
+                    .border(1.5.dp, Color.White, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Glyph(
+                        id = Icons.check,
+                        modifier = Modifier.size(14.dp),
+                        tint = Color.Black
+                    )
+                }
             }
         }
     }

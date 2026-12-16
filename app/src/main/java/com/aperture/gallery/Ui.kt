@@ -1144,6 +1144,8 @@ fun DarkInputField(
 fun BoxScope.ConfirmDeleteDialog(
     title: String,
     origin: Offset? = null,
+    message: String = "It will be moved to Recently deleted.",
+    confirmLabel: String = "Delete",
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1221,7 +1223,7 @@ fun BoxScope.ConfirmDeleteDialog(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "It will be moved to Recently deleted.",
+                text = message,
                 color = MutedText,
                 fontSize = 14.sp,
                 lineHeight = 20.sp
@@ -1244,7 +1246,7 @@ fun BoxScope.ConfirmDeleteDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 PillButton(
-                    text = "Delete",
+                    text = confirmLabel,
                     background = Color.White,
                     textColor = Color.Black,
                     onClick = { closeThen(onConfirm) }
