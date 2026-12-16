@@ -88,6 +88,13 @@ Aperture is still growing. These features are not available yet:
 - **Widgets and shortcuts** — home-screen widgets and quick actions for common tasks.
 - **Backup and restore** — export and import Aperture settings, albums and favourites.
 
+## License
+
+Aperture is released under the [Apache License 2.0](LICENSE).
+Copyright © 2026 Hk-178.
+
+You may use, modify and distribute the project, including for commercial purposes, as long as you keep the required notices and follow the license terms. Third-party libraries, icons and assets remain under their own licenses — see [Credits](#credits) below.
+
 ## Credits
 
 - UI: Jetpack Compose and Material 3.
