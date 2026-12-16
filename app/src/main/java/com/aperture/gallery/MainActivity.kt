@@ -1446,18 +1446,6 @@ private fun AppContent(
                 onConvertCompatible = { item -> convertCompatible(item) },
                 onCaptureFrame = { item, positionMs -> captureFrame(item, positionMs) },
                 onLens = { item -> openLens(item) },
-                onEdit = { item ->
-                    val intent = Intent(Intent.ACTION_EDIT)
-                        .setDataAndType(item.uri, item.mime)
-                        .addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                        )
-                    runCatching {
-                        context.startActivity(intent)
-                        state.markEdited(item.id)
-                    }.onFailure { toast("No editor app found") }
-                },
                 onShare = { shareItems(listOf(it)) },
                 onTrash = { trash(it) },
                 onRestore = if (viewerTrashItems != null) {

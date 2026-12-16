@@ -163,24 +163,6 @@ private fun SettingsMain(
                 }
 
                 Spacer(Modifier.height(22.dp))
-                SectionLabel("Sharing")
-                SettingsCard {
-                    ToggleRow(
-                        title = "Erase personal information",
-                        subtitle = "Remove location and hidden data when you share",
-                        checked = state.eraseExifOnShare,
-                        onCheckedChange = { state.updateEraseExifOnShare(it) }
-                    )
-                    CardDivider()
-                    ToggleRow(
-                        title = "Compatibility",
-                        subtitle = "Share photos as JPEG so more apps can open them",
-                        checked = state.compatShare,
-                        onCheckedChange = { state.updateCompatShare(it) }
-                    )
-                }
-
-                Spacer(Modifier.height(22.dp))
                 SectionLabel("More")
                 SettingsCard {
                     SettingsNavRow(
@@ -189,13 +171,6 @@ private fun SettingsMain(
                         trailingIcon = Icons.chevronUpDown,
                         modifier = Modifier.onGloballyPositioned { editRect = it.boundsInRoot() },
                         onClick = { openMenu = SettingsMenu.EDIT }
-                    )
-                    CardDivider()
-                    ToggleRow(
-                        title = "Show Private album",
-                        subtitle = "Add a Private album and hide items there",
-                        checked = state.showPrivateAlbum,
-                        onCheckedChange = { state.updateShowPrivateAlbum(it) }
                     )
                     CardDivider()
                     SettingsNavRow(

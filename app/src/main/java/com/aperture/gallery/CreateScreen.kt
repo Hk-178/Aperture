@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,10 +45,30 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
-private enum class CreateTool(val label: String, val icon: Int) {
-    PHOTO_EDITOR("Photo Editor", Icons.edit),
-    VIDEO_EDITOR("Video Editor", Icons.videoEditor),
-    COLLAGE_MAKER("Collage Maker", Icons.collage)
+private enum class CreateTool(
+    val label: String,
+    val description: String,
+    val icon: Int,
+    val accent: Color
+) {
+    PHOTO_EDITOR(
+        "Photo Editor",
+        "Crop, adjust and add filters to photos",
+        Icons.edit,
+        Color(0xFF7C4DFF)
+    ),
+    VIDEO_EDITOR(
+        "Video Editor",
+        "Trim, crop and adjust your videos",
+        Icons.videoEditor,
+        Color(0xFF0A84FF)
+    ),
+    COLLAGE_MAKER(
+        "Collage Maker",
+        "Combine photos into a single layout",
+        Icons.collage,
+        Color(0xFFFF375F)
+    )
 }
 
 @Composable
@@ -103,14 +125,19 @@ fun CreateScreen(
                                 .fillMaxSize()
                                 .padding(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
+                            Text(
+                                text = "Choose a tool",
+                                color = MutedText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.4.sp,
+                                modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 CreateTool.entries.forEach { item ->
                                     CreateTile(
                                         tool = item,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.fillMaxWidth(),
                                         onClick = { openTool = item }
                                     )
                                 }
@@ -171,7 +198,7 @@ private fun ComingSoonPage(tool: CreateTool) {
                 modifier = Modifier
                     .size(84.dp)
                     .clip(shape)
-                    .background(Color(0xFF7C4DFF).copy(alpha = 0.24f)),
+                    .background(tool.accent.copy(alpha = 0.24f)),
                 contentAlignment = Alignment.Center
             ) {
                 Glyph(
@@ -205,31 +232,57 @@ private fun CreateTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    Column(
+    val shape = RoundedCornerShape(26.dp)
+    Row(
         modifier = modifier
-            .height(118.dp)
+            .heightIn(min = 104.dp)
             .clip(shape)
-            .background(DialogColor)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(tool.accent.copy(alpha = 0.18f), DialogColor)
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
             .pressTap(role = Role.Button, onClick = onClick)
-            .padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(tool.accent.copy(alpha = 0.28f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Glyph(
+                id = tool.icon,
+                modifier = Modifier.size(28.dp),
+                tint = Color.White
+            )
+        }
+        Spacer(Modifier.width(15.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = tool.label,
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = tool.description,
+                color = MutedText,
+                fontSize = 13.sp,
+                lineHeight = 17.sp
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         Glyph(
-            id = tool.icon,
-            modifier = Modifier.size(24.dp),
-            tint = Color.White
-        )
-        Spacer(Modifier.height(9.dp))
-        Text(
-            text = tool.label,
-            color = Color.White,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            id = Icons.chevronRight,
+            modifier = Modifier.size(20.dp),
+            tint = MutedText.copy(alpha = 0.75f)
         )
     }
 }

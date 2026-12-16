@@ -269,7 +269,6 @@ fun ViewerScreen(
     onConvertCompatible: (MediaItem) -> Unit,
     onCaptureFrame: (MediaItem, Long) -> Unit,
     onLens: (MediaItem) -> Unit,
-    onEdit: (MediaItem) -> Unit,
     onShare: (MediaItem) -> Unit,
     onTrash: (List<MediaItem>) -> Unit,
     onOpenAlbum: (String) -> Unit,
@@ -1001,7 +1000,6 @@ fun ViewerScreen(
                             infoOpen = infoOpen,
                             onShare = { onShare(currentItem) },
                             onFavourite = { state.toggleFavourite(currentItem) },
-                            onEdit = { onEdit(currentItem) },
                             onDelete = { deleteOpen = true },
                             onDeleteBounds = { deleteOrigin = it.center },
                             onRestore = if (trashMode) {
@@ -1604,7 +1602,6 @@ private fun ViewerBottomBar(
     infoOpen: Boolean,
     onShare: () -> Unit,
     onFavourite: () -> Unit,
-    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onDeleteBounds: (Rect) -> Unit = {},
     onRestore: (() -> Unit)? = null,
@@ -1683,12 +1680,6 @@ private fun ViewerBottomBar(
                 tint = if (item.isFavourite) HeartRed else Color.White,
                 modifier = Modifier.weight(1f),
                 onClick = onFavourite
-            )
-            ToolbarAction(
-                icon = Icons.edit,
-                description = "Edit",
-                modifier = Modifier.weight(1f),
-                onClick = onEdit
             )
             ToolbarAction(
                 icon = Icons.delete,
