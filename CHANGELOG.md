@@ -6,8 +6,8 @@ This file contains Aperture's release history, implementation details, build ins
 
 - **Version/date:** 2026-12-16
 - **APK:** `dist/app-release.apk`
-- **Size:** 1,505,658 bytes (~1.44 MiB)
-- **SHA-256:** `48aa95858d508b943939a3d2c69425d81edaf86d5aa220f3bfe23c9bf4ca8b12`
+- **Size:** 1,492,522 bytes (~1.42 MiB)
+- **SHA-256:** `269a4406880cac31ebd39926af89523b953da942754e3671f8ed671d06ae1b44`
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
 - **Signing certificate SHA-256:** `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
 
@@ -94,12 +94,12 @@ See [`architecture.md`](architecture.md) and [`agent.md`](agent.md) for the deta
 
 ## Icon sources
 
-The first 20 icons are Android vector drawables converted from Regular-weight SF Symbol templates in [OrchardKit/open-symbols](https://github.com/OrchardKit/open-symbols):
+All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icons](https://github.com/phosphor-icons/core) (MIT License):
 
-- Lucide icons (ISC License): `images`, `gallery-vertical-end`, `circle-plus`, `layout-grid`, `sliders-horizontal`, `search`, `ellipsis-vertical`, `chevron-left`, `x`, `check`, `plus`, `heart`, `pencil`, `trash`, `info`, `share`, `play`, `video`, `folder`
-- Font Awesome `heart` (CC BY 4.0) for the filled favourite icon
-
-The remaining small UI icons (lock, broom, chevrons, camera, pause, mute, volume, sliders, Google Photos mark, collage, stickers, video editor film, sparkles, eraser, portrait, GIF, panorama, screen record, HDR, motion photo, copy, move, PDF, wallpaper, contact, help) and the launcher mark are drawn in this project as simple 24dp vectors. Backdrop is licensed under Apache 2.0.
+- Bold weight for standard icons; Fill weight for play, pause and the filled favourite heart.
+- `Icons.kt` remains the single semantic mapping from app names to drawable resources.
+- Custom vectors are retained only for the Aperture launcher mark and the Google Photos brand mark.
+- Backdrop is licensed under Apache 2.0.
 
 ## Notes and known limits
 

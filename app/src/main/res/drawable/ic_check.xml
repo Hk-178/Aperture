@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SF Symbol source: Open Symbols (lucide/check), see README.md for licenses. -->
+<!-- Phosphor Icons (MIT License): check (bold) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <group android:scaleX="0.308" android:scaleY="0.308" android:translateX="-1.1972" android:translateY="23.4238">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M69.658 -59.909L29.222 -19.473L34.421 -14.275L74.857 -54.711ZM34.421 -19.473L16.041 -37.853L10.842 -32.655L29.222 -14.275ZM31.822 -16.874L29.222 -14.275C30.658 -12.839 32.985 -12.839 34.421 -14.275ZM16.041 -37.853C14.605 -39.289 12.278 -39.289 10.842 -37.853C9.407 -36.418 9.407 -34.09 10.842 -32.655ZM74.857 -54.711C76.293 -56.146 76.293 -58.474 74.857 -59.909C73.421 -61.345 71.094 -61.345 69.658 -59.909Z" />
-    </group>
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z" />
 </vector>

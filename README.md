@@ -50,7 +50,7 @@ Permissions used:
 - UI: Jetpack Compose and Material 3.
 - Image loading: Coil.
 - Liquid glass: Backdrop / AndroidLiquidGlass by Kyant0 (Apache 2.0).
-- Icon templates: [OrchardKit/open-symbols](https://github.com/OrchardKit/open-symbols) — Lucide (ISC License) and Font Awesome (CC BY 4.0).
+- UI icons: [Phosphor Icons](https://phosphoricons.com) (MIT License). The launcher and Google Photos marks are custom vectors.
 
 Made with love 💗
 

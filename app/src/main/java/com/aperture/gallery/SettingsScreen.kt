@@ -470,7 +470,7 @@ private fun AboutSubScreen(
                             body, bodyStyle, line
                         )
                         Paragraph(
-                            "Icon templates from open-symbols: Lucide (ISC License) and Font Awesome (CC BY 4.0).",
+                            "UI icons from Phosphor Icons (MIT License). The Aperture launcher mark and Google Photos brand mark are original vectors.",
                             body, bodyStyle, line
                         )
                     }

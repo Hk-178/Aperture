@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SF Symbol source: Open Symbols (lucide/plus), see README.md for licenses. -->
+<!-- Phosphor Icons (MIT License): plus (bold) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <group android:scaleX="0.3502" android:scaleY="0.3502" android:translateX="-1.7205" android:translateY="24.3475">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M13.442 -31.578L64.906 -31.578L64.906 -38.93L13.442 -38.93ZM64.906 -31.578C66.936 -31.578 68.582 -33.224 68.582 -35.254C68.582 -37.284 66.936 -38.93 64.906 -38.93ZM13.442 -38.93C11.411 -38.93 9.766 -37.284 9.766 -35.254C9.766 -33.224 11.411 -31.578 13.442 -31.578ZM35.498 -60.986L35.498 -9.522L42.85 -9.522L42.85 -60.986ZM35.498 -9.522C35.498 -7.492 37.143 -5.846 39.174 -5.846C41.204 -5.846 42.85 -7.492 42.85 -9.522ZM42.85 -60.986C42.85 -63.016 41.204 -64.662 39.174 -64.662C37.143 -64.662 35.498 -63.016 35.498 -60.986Z" />
-    </group>
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z" />
 </vector>
