@@ -1996,7 +1996,7 @@ private fun ZoomableImagePage(
                     tracker.addPosition(down.uptimeMillis, down.position)
                     var totalX = 0f
                     var totalY = 0f
-                    var mode = 0 // 0 undecided, 1 vertical drag, 2 horizontal pager
+                    var mode = 0 // 0 undecided, 1 vertical drag, 2 horizontal pager, 3 swipe up Info
                     while (mode == 0) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -2005,67 +2005,88 @@ private fun ZoomableImagePage(
                         totalX += change.position.x - change.previousPosition.x
                         totalY += change.position.y - change.previousPosition.y
                         if (abs(totalY) > slop && abs(totalY) > abs(totalX)) {
-                            mode = 1
                             change.consume()
-                            val base = transition.translation.value
-                            var offset = Offset(base.x + totalX, base.y + totalY)
-                            // PointerInputScope is a restricted suspension scope, so Animatables are
-                            // written in launched coroutines; launches keep FIFO order.
-                            fun push(off: Offset) {
-                                val progress = transition.progressFor(off.y, h)
-                                scope.launch {
-                                    transition.mutex.withLock {
-                                        transition.translation.stop()
-                                        transition.scale.stop()
-                                        transition.clipProgress.stop()
-                                        transition.phase = ViewerPhase.Dragging
-                                        transition.translation.snapTo(off)
-                                        transition.scale.snapTo(1f + (0.85f - 1f) * progress)
-                                        transition.dragProgress = progress
-                                    }
+                            if (totalY < 0f) {
+                                // Swipe up is reserved for Info: the photo must stay still.
+                                mode = 3
+                                var upY = totalY
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                                    if (!ch.pressed) break
+                                    if (ev.changes.count { it.pressed } > 1) break
+                                    upY += ch.position.y - ch.previousPosition.y
+                                    ch.consume()
                                 }
-                            }
-                            push(offset)
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                tracker.addPosition(ch.uptimeMillis, ch.position)
-                                if (!ch.pressed) break
-                                if (ev.changes.count { it.pressed } > 1) break
-                                offset += Offset(
-                                    ch.position.x - ch.previousPosition.x,
-                                    ch.position.y - ch.previousPosition.y
-                                )
-                                push(offset)
-                                ch.consume()
-                            }
-                            val tracked = tracker.calculateVelocity()
-                            val velocity = Offset(tracked.x, tracked.y)
-                            val progress = transition.progressFor(offset.y, h)
-                            val openInfo = offset.y < -h * 0.08f
-                            if (offset.y > 0f && (progress > 0.25f || velocity.y > flingThreshold)) {
-                                scope.launch {
-                                    transition.mutex.withLock {
-                                        transition.translation.stop()
-                                        transition.scale.stop()
-                                        transition.clipProgress.stop()
-                                        transition.translation.snapTo(offset)
-                                        transition.scale.snapTo(1f + (0.85f - 1f) * progress)
-                                        transition.dragProgress = progress
-                                        transition.phase = ViewerPhase.Dragging
-                                    }
+                                val tracked = tracker.calculateVelocity()
+                                if (upY < -h * 0.08f ||
+                                    (tracked.y < -flingThreshold && abs(tracked.y) > abs(tracked.x))
+                                ) {
+                                    currentOnSwipeUp()
                                 }
-                                currentOnSwipeClose(velocity)
                             } else {
-                                scope.launch {
-                                    transition.mutex.withLock {
-                                        transition.translation.snapTo(offset)
-                                        transition.scale.snapTo(1f + (0.85f - 1f) * progress)
-                                        transition.dragProgress = progress
-                                        springBackFromDrag(velocity, h)
+                                mode = 1
+                                val base = transition.translation.value
+                                var offset = Offset(base.x + totalX, base.y + totalY)
+                                // PointerInputScope is a restricted suspension scope, so Animatables are
+                                // written in launched coroutines; launches keep FIFO order.
+                                fun push(raw: Offset) {
+                                    val clamped = Offset(raw.x, raw.y.coerceAtLeast(0f))
+                                    val progress = transition.progressFor(clamped.y, h)
+                                    scope.launch {
+                                        transition.mutex.withLock {
+                                            transition.translation.stop()
+                                            transition.scale.stop()
+                                            transition.clipProgress.stop()
+                                            transition.phase = ViewerPhase.Dragging
+                                            transition.translation.snapTo(clamped)
+                                            transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                            transition.dragProgress = progress
+                                        }
                                     }
                                 }
-                                if (openInfo) currentOnSwipeUp()
+                                push(offset)
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                                    if (!ch.pressed) break
+                                    if (ev.changes.count { it.pressed } > 1) break
+                                    offset += Offset(
+                                        ch.position.x - ch.previousPosition.x,
+                                        ch.position.y - ch.previousPosition.y
+                                    )
+                                    push(offset)
+                                    ch.consume()
+                                }
+                                val tracked = tracker.calculateVelocity()
+                                val velocity = Offset(tracked.x, tracked.y)
+                                val settled = Offset(offset.x, offset.y.coerceAtLeast(0f))
+                                val progress = transition.progressFor(settled.y, h)
+                                if (settled.y > 0f && (progress > 0.25f || velocity.y > flingThreshold)) {
+                                    scope.launch {
+                                        transition.mutex.withLock {
+                                            transition.translation.stop()
+                                            transition.scale.stop()
+                                            transition.clipProgress.stop()
+                                            transition.translation.snapTo(settled)
+                                            transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                            transition.dragProgress = progress
+                                            transition.phase = ViewerPhase.Dragging
+                                        }
+                                    }
+                                    currentOnSwipeClose(velocity)
+                                } else {
+                                    scope.launch {
+                                        transition.mutex.withLock {
+                                            transition.translation.snapTo(settled)
+                                            transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                            transition.dragProgress = progress
+                                            springBackFromDrag(velocity, h)
+                                        }
+                                    }
+                                }
                             }
                         } else if (abs(totalX) > slop && abs(totalX) > abs(totalY)) {
                             mode = 2
