@@ -15,13 +15,12 @@ No account. No cloud uploads. No ads.
 - **Photos:** dark 4-column grid, newest at the bottom, sticky date headers, video duration badges, pinch to change between 2–6 columns, fast-scroll date bubble, search by name, album, year or month, filters, and long-press multi-selection for share, delete or move.
 - **Albums:** pinned albums with drag-to-reorder and an Adjust menu, an animated Custom layout sheet that slides down on close, album covers, new and empty albums with an item picker, More albums, Cleanup suggestions for large files, and Recently deleted.
 - **Media types:** dedicated pages for Live & motion photos, GIFs, Panoramas, Screen recordings, and HDR photos & videos. Classification uses Android's media metadata where available (motion/GIF/special-format flags, gain maps, HDR color transfer, XMP) with filename and folder fallbacks for older or unindexed files.
-- **Fullscreen viewer:** edge-to-edge photo and video viewing with a seamless grid-to-viewer transition, tap to show or hide controls, swipe down to close, swipe left/right to change items, swipe up for info, pinch or double-tap to zoom, and a scrollable thumbnail filmstrip. Tap a thumbnail to open that item; adjacent photos animate, while videos and distant items open immediately.
+- **Fullscreen viewer:** edge-to-edge photo and video viewing with a seamless grid-to-viewer transition, tap to show or hide controls, swipe down to close, swipe left/right to change items, swipe up for info, pinch or double-tap to zoom, and a scrollable thumbnail filmstrip. Tap a thumbnail to open that item; adjacent photos animate, while videos and distant items open immediately. Toolbar actions are share, favourite, info and delete.
 - **Videos:** play with optional muted autoplay, change speed from 0.25x to 2x, drag to seek, capture a frame, and save as wallpaper.
 - **Info panel:** shows date, file name, camera/location details, resolution, size, type, path and album. Swipe down on the photo or the sheet to close it.
 - **Delete and recover:** animated delete, Recently deleted with restore or permanent delete, bulk actions and selective restore. With All files access, deletion and restore go directly through media storage; otherwise Android's confirmation dialog is used.
-- **Private album:** optional hidden section on the Photos screen. Items are hidden inside Aperture, not encrypted or removed from other apps.
-- **Settings:** Back up to Google Photos, sort order, muted autoplay, sharing options, private album, permissions, About, and Help & feedback.
-- **Create:** Photo Editor, Video Editor and Collage Maker entries are placeholders for now.
+- **Settings:** Back up to Google Photos, sort order, muted autoplay, edited-file saving behaviour, permissions, About, and Help & feedback.
+- **Create:** large Photo Editor, Video Editor and Collage Maker cards with short descriptions; each opens a Coming soon page for now.
 - **Motion:** Aperture respects Android's "Remove animations" setting and skips transitions when it is enabled.
 
 ## Back up to Google Photos
@@ -43,7 +42,6 @@ Permissions used:
 
 - "Export as motion photo" is not included.
 - The external editor app decides how an edited file is saved; Aperture's edited-file preference is only a hint.
-- Compatibility sharing re-encodes shared images as JPEG and strips GPS from shared JPEGs. Shared videos are sent unchanged.
 - Media type detection uses the metadata Android exposes plus file and folder names for fallbacks; files with missing metadata, unusual recorder names or older Android versions may not be classified.
 
 ## Credits

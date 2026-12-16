@@ -70,7 +70,7 @@ Contains all composable functions organized by concern:
 
 **Main layout** (`MainActivity.kt` `AppContent` composable):
 - Uses `AnimatedContent` for tab transitions (horizontal slide with spring/fade)
-- Three main tabs: `MainTab.PHOTOS`, `MainTab.ALBUMS`, `MainTab.CREATE`
+- Three main tabs: `MainTab.PHOTOS`, `MainTab.ALBUMS`, `MainTab.CREATE`; Create shows large Photo Editor / Video Editor / Collage Maker cards with descriptions, each opening a Coming soon page.
 - Bottom bar slides down in selection mode
 - Selection bar slides up when selection mode is active
 - Overlay pages: `Settings`, `MoreAlbums`, `Cleanup`, `Trash`
@@ -80,8 +80,8 @@ Contains all composable functions organized by concern:
 ### 4. Settings System (`SettingsScreen.kt`)
 **Settings main screen** with sections:
 - **Backup**: "Back up to Google Photos"
-- **Browsing**: "Sort" (newest at bottom/top), "Autoplay videos without sound", "Erase personal information", "Compatibility" (share as JPEG)
-- **More**: "Edited-file saving behaviour" (ASK/COPY/REPLACE), "Show Private album", "Permissions", "About Aperture", "Help and feedback"
+- **Browsing**: "Sort" (newest at bottom/top), "Autoplay videos without sound"
+- **More**: "Edited-file saving behaviour" (ASK/COPY/REPLACE), "Permissions", "About Aperture", "Help and feedback"
 
 **About screen** with sub-pages:
 - "Aperture User Agreement"
