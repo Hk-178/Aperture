@@ -1223,6 +1223,8 @@ private fun AppContent(
 
         // Viewer sits on top of everything. Phase decides visibility so the exit animation can finish.
         val viewerActive = viewerIds != null || viewerTransition.phase != ViewerPhase.Closed
+        // Do not rebuild the grid / viewer list from MediaStore changes while the viewer is on screen.
+        LaunchedEffect(viewerActive) { state.setRefreshPaused(viewerActive) }
         if (viewerActive) {
             ViewerScreen(
                 items = viewerItems,

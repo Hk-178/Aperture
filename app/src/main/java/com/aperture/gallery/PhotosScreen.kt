@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,11 +71,13 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@Stable
 private sealed interface GridRow {
     val key: String
     data class Header(val date: LocalDate) : GridRow {
         override val key: String = "h-${date.toEpochDay()}"
     }
+    @Stable
     data class Photo(val item: MediaItem) : GridRow {
         override val key: String = "p-${item.id}"
     }
@@ -141,6 +144,12 @@ fun PhotosScreen(
                 list.forEach { add(GridRow.Photo(it)) }
             }
         }
+    }
+    // id -> position, so each tile does not scan the whole list on composition (was O(n^2)).
+    val indexById = remember(displayItems) {
+        val map = HashMap<Long, Int>(displayItems.size * 2)
+        displayItems.forEachIndexed { i, item -> map[item.id] = i }
+        map
     }
 
     val columnsState = rememberUpdatedState(state.columns)
@@ -309,11 +318,11 @@ fun PhotosScreen(
                                     }
                                 }
                             }
-                            items(list, key = { it.id }) { item ->
+                            items(list, key = { it.id }, contentType = { "photo" }) { item ->
                                 DisposableEffect(item.id) {
                                     onDispose { tileBounds.remove(item.id) }
                                 }
-                                val index = displayItems.indexOfFirst { it.id == item.id }
+                                val index = indexById[item.id] ?: -1
                                 val selecting = pickerMode || state.selecting
                                 val isSelected = item.id in state.selectedIds
                                 PhotoTile(

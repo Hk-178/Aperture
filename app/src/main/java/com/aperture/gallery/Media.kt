@@ -175,6 +175,8 @@ class GalleryState(
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private var refreshJob: Job? = null
     private var searchJob: Job? = null
+    private var refreshPaused = false
+    private var pendingRefresh = false
 
     var items by mutableStateOf<List<MediaItem>>(emptyList())
         private set
@@ -263,6 +265,10 @@ class GalleryState(
     }
 
     fun refresh() {
+        if (refreshPaused) {
+            pendingRefresh = true
+            return
+        }
         refreshJob?.cancel()
         refreshJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
@@ -278,6 +284,19 @@ class GalleryState(
             loading = false
             refreshTick++
             if (searchQuery.isNotBlank()) scheduleSearch(searchQuery)
+        }
+    }
+
+    /**
+     * Pause MediaStore refreshes while the viewer is open so a changing library does not
+     * rebuild the grid and viewer list mid-transition. Any skipped refresh runs once on resume.
+     */
+    fun setRefreshPaused(paused: Boolean) {
+        if (refreshPaused == paused) return
+        refreshPaused = paused
+        if (!paused && pendingRefresh) {
+            pendingRefresh = false
+            refresh()
         }
     }
 
