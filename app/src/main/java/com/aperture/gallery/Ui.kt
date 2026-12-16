@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.runtimeShaderEffect
@@ -219,64 +220,46 @@ fun Modifier.glass(
     Modifier.background(tint, shape)
 }
 
-/** True continuous progressive blur shader (API 33+): blur radius and alpha ease to zero at the bottom. */
-private const val PROGRESSIVE_BLUR_SHADER = """
+/**
+ * Alpha mask for the progressive header (API 33+). The backdrop is blurred first, then this
+ * shader fades the blurred result out towards the bottom. The unblurred page below therefore
+ * shows through the lower half, giving a continuous blur instead of a hard glass edge.
+ */
+private const val PROGRESSIVE_BLUR_MASK_SHADER = """
 uniform shader content;
 uniform float2 size;
-uniform float2 offset;
-uniform float maxRadius;
-
-const float TAPS = 28.0;
 
 half4 main(float2 coord) {
-    float2 c = coord + offset;
     float h = max(size.y, 1.0);
-    float t = clamp(1.0 - c.y / h, 0.0, 1.0);
+    float t = clamp(1.0 - coord.y / h, 0.0, 1.0);
     float m = t * t * (3.0 - 2.0 * t);
-    half4 base = content.eval(c);
-    if (m <= 0.002) return base;
-    float r = maxRadius * m;
-    half4 acc = base;
-    float wsum = 1.0;
-    for (int i = 1; i <= 28; i++) {
-        float fi = float(i);
-        float a = fi * 2.39996323;
-        float rad = sqrt(fi / TAPS) * r;
-        float2 off = float2(cos(a), sin(a)) * rad;
-        float w = 1.0 - 0.7 * (rad / max(r, 0.001));
-        acc += content.eval(c + off) * w;
-        wsum += w;
-    }
-    return mix(base, acc / wsum, m);
+    return content.eval(coord) * m;
 }
 """
 
 private fun Modifier.progressiveBlurAgsL(backdrop: Backdrop, maxRadiusPx: Float): Modifier =
-    drawBackdrop(
+    drawPlainBackdrop(
         backdrop = backdrop,
         shape = { RectangleShape },
         effects = {
-            val w = size.width
-            val h = size.height
-            // Expand the sampled backdrop so taps past the header edges read real content.
-            padding = maxRadiusPx
+            // Hardware blur first, then the eased alpha mask. This is both much cheaper and
+            // more reliable than a 28-tap loop inside a runtime shader.
+            blur(maxRadiusPx)
             runtimeShaderEffect(
-                key = "aperture-progressive-blur-v1",
-                shaderString = PROGRESSIVE_BLUR_SHADER,
+                key = "aperture-progressive-mask-v2",
+                shaderString = PROGRESSIVE_BLUR_MASK_SHADER,
                 uniformShaderName = "content"
             ) {
-                setFloatUniform("size", w, h)
-                setFloatUniform("offset", -maxRadiusPx, -maxRadiusPx)
-                setFloatUniform("maxRadius", maxRadiusPx)
+                setFloatUniform("size", size.width, size.height)
             }
         }
     )
 
-/** Blurred backdrop with no lens. Used by the 16-layer fallback on Android 12 and older. */
+/** Blurred backdrop with no lens. Used by the layered fallback on Android 12 and older. */
 fun Modifier.progressiveBlurLayer(
     backdrop: Backdrop,
     radius: Dp
-): Modifier = drawBackdrop(
+): Modifier = drawPlainBackdrop(
     backdrop = backdrop,
     shape = { RectangleShape },
     effects = { blur(radius.toPx()) }
@@ -327,18 +310,18 @@ fun ProgressiveBlurHeader(
                 )
             }
         }
-        // Black tint with the same smooth eased falloff as the blur mask.
+        // Black tint with the same smooth eased falloff as the blur mask. Kept light enough
+        // that the blur itself is visible instead of reading as a solid slab.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.86f),
-                        0.18f to Color.Black.copy(alpha = 0.72f),
-                        0.36f to Color.Black.copy(alpha = 0.50f),
-                        0.54f to Color.Black.copy(alpha = 0.28f),
-                        0.72f to Color.Black.copy(alpha = 0.10f),
-                        0.88f to Color.Black.copy(alpha = 0.02f),
+                        0.00f to Color.Black.copy(alpha = 0.58f),
+                        0.20f to Color.Black.copy(alpha = 0.44f),
+                        0.40f to Color.Black.copy(alpha = 0.27f),
+                        0.60f to Color.Black.copy(alpha = 0.12f),
+                        0.80f to Color.Black.copy(alpha = 0.03f),
                         1.00f to Color.Transparent
                     )
                 )

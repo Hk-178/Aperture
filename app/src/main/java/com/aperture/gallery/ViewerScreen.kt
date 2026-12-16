@@ -123,6 +123,9 @@ import kotlin.math.roundToInt
 
 private const val VIDEO_TAG = "ApertureVideo"
 
+/** Info sheet height as a fraction of the screen. Shared by the sheet and the viewer fit area. */
+private const val INFO_PANEL_HEIGHT_FRACTION = 0.55f
+
 private enum class AlbumAction { MOVE, COPY }
 
 private class VideoHandle(initialMuted: Boolean, initialAspect: Float = 16f / 9f) {
@@ -326,11 +329,15 @@ fun ViewerScreen(
         else chromeProgress.snapTo(target)
     }
 
-    val infoProgress by animateFloatAsState(
+    val infoProgress = animateFloatAsState(
         targetValue = if (infoOpen) 1f else 0f,
         animationSpec = appSpringSpec(animations),
         label = "info-progress"
     )
+    // Keep the sheet composed until its close animation has fully finished.
+    val infoMounted by remember {
+        derivedStateOf { infoOpen || infoProgress.value > 0.001f }
+    }
 
     var edgeBouncePx by remember { mutableFloatStateOf(0f) }
     val edgeBounceAnim = remember { Animatable(0f) }
@@ -541,12 +548,12 @@ fun ViewerScreen(
                             if (it.size.height > 0) transitionState.screenHeight = it.size.height.toFloat()
                         }
                         .graphicsLayer {
-                            val h = containerSize.height.toFloat()
-                            val p = 1f - 0.55f * infoProgress
-                            scaleX = transitionState.scale.value * p
-                            scaleY = transitionState.scale.value * p
+                            // Only the viewer open/close drag transforms this layer. The info
+                            // sheet scales the photo/video fit rect itself, not the whole screen.
+                            scaleX = transitionState.scale.value
+                            scaleY = transitionState.scale.value
                             translationX = transitionState.translation.value.x + edgeBouncePx
-                            translationY = transitionState.translation.value.y - (h * (1f - p) / 2f)
+                            translationY = transitionState.translation.value.y
                             transformOrigin = TransformOrigin(0.5f, 0.5f)
                             alpha = if (overlayActive) 0f else 1f
                         }
@@ -594,7 +601,8 @@ fun ViewerScreen(
                                         val p = chromeProgress.value.coerceIn(0f, 1f)
                                         val drag = transitionState.dragProgress.coerceIn(0f, 1f)
                                         val clipP = (p * (1f - drag)).coerceIn(0f, 1f)
-                                        val r = photoContainerRect(w, h, bandTopPx, bottomChromePx, clipP)
+                                        val infoP = infoProgress.value.coerceIn(0f, 1f)
+                                        val r = photoContainerRect(w, h, bandTopPx, bottomChromePx, clipP, infoP)
                                         clipRect(r.left, r.top, r.right, r.bottom) {
                                             this@drawWithContent.drawContent()
                                         }
@@ -624,11 +632,14 @@ fun ViewerScreen(
                                             autoplay = state.autoplayMuted,
                                             isCurrent = isCurrent,
                                             overlaysVisible = uiVisible && !infoOpen,
+                                            infoOpen = infoOpen,
                                             handles = videoHandles,
                                             bandTopPx = bandTopPx,
                                             bottomChromePx = bottomChromePx,
                                             fitProgress = { chromeProgress.value },
+                                            infoProgress = { infoProgress.value },
                                             onToggleUi = { uiVisible = !uiVisible },
+                                            onDismissInfo = { infoOpen = false },
                                             onSwipeUp = {
                                                 if (isCurrent && !infoOpen) {
                                                     infoOpen = true
@@ -647,10 +658,12 @@ fun ViewerScreen(
                                             bandTopPx = bandTopPx,
                                             bottomChromePx = bottomChromePx,
                                             fitProgress = { chromeProgress.value },
+                                            infoProgress = { infoProgress.value },
                                             onZoomChanged = { zoomed -> if (isCurrent) isZoomed = zoomed },
                                             onTap = {
                                                 if (infoOpen) infoOpen = false else uiVisible = !uiVisible
                                             },
+                                            onDismissInfo = { infoOpen = false },
                                             onSwipeClose = { velocity ->
                                                 if (isCurrent) requestClose(velocity)
                                             },
@@ -861,9 +874,10 @@ fun ViewerScreen(
                 }
             }
 
-            if (infoOpen) {
+            if (infoMounted) {
                 InfoPanel(
                     item = currentItem,
+                    open = infoOpen,
                     onDismiss = { infoOpen = false },
                     onOpenAlbum = { bucket ->
                         infoOpen = false
@@ -875,10 +889,11 @@ fun ViewerScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .fillMaxHeight(0.55f)
+                        .fillMaxHeight(INFO_PANEL_HEIGHT_FRACTION)
                         .graphicsLayer {
-                            translationY = (1f - infoProgress) * 320f
-                            alpha = infoProgress.coerceIn(0f, 1f)
+                            // Slide the whole 55% sheet in/out from the bottom edge. Its own
+                            // drag offset is applied inside InfoPanel.
+                            translationY = (1f - infoProgress.value.coerceIn(0f, 1f)) * size.height
                         }
                 )
             }
@@ -1694,8 +1709,10 @@ private fun ZoomableImagePage(
     bandTopPx: Float,
     bottomChromePx: Float,
     fitProgress: () -> Float,
+    infoProgress: () -> Float,
     onZoomChanged: (Boolean) -> Unit,
     onTap: () -> Unit,
+    onDismissInfo: () -> Unit,
     onSwipeClose: (Offset) -> Unit,
     onSwipeUp: () -> Unit
 ) {
@@ -1711,6 +1728,7 @@ private fun ZoomableImagePage(
     val springAnim = remember(item.id) { Animatable(0f) }
     val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
     val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnDismissInfo by rememberUpdatedState(onDismissInfo)
     val currentOnSwipeClose by rememberUpdatedState(onSwipeClose)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
     val infoOpenState = rememberUpdatedState(infoOpen)
@@ -1873,7 +1891,29 @@ private fun ZoomableImagePage(
                 if (!isCurrent) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (scale > 1.01f || infoOpenState.value) return@awaitEachGesture
+                    if (scale > 1.01f) return@awaitEachGesture
+                    if (infoOpenState.value) {
+                        // Info sheet open: a downward swipe anywhere over the scaled-down
+                        // viewer dismisses the sheet without dragging the image.
+                        val slop = viewConfiguration.touchSlop
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var totalX = 0f
+                        var totalY = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            if (!change.pressed) break
+                            totalX += change.position.x - change.previousPosition.x
+                            totalY += change.position.y - change.previousPosition.y
+                        }
+                        val velocity = tracker.calculateVelocity()
+                        val dragged = totalY > slop * 2f && abs(totalY) > abs(totalX)
+                        val flung = velocity.y > 700f && abs(velocity.y) > abs(velocity.x) && totalY > 0f
+                        if (dragged || flung) currentOnDismissInfo()
+                        return@awaitEachGesture
+                    }
                     val phaseNow = transition.phase
                     if (phaseNow != ViewerPhase.Open && phaseNow != ViewerPhase.Settling) return@awaitEachGesture
                     val slop = viewConfiguration.touchSlop
@@ -1982,8 +2022,13 @@ private fun ZoomableImagePage(
                     val h = size.height
                     if (w > 0f && h > 0f) {
                         val aspect = imageAspect
-                        val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f)
-                        val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitProgress())
+                        // Base fit is always the full-screen fit; the target rect incorporates
+                        // the chrome band and the info sheet so only the image scales/moves.
+                        val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f, 0f)
+                        val targetFit = photoFitRect(
+                            w, h, aspect, bandTopPx, bottomChromePx,
+                            fitProgress(), infoProgress()
+                        )
                         if (baseFit != null && targetFit != null && baseFit.width > 0f) {
                             val fitScale = targetFit.width / baseFit.width
                             scaleX = scale * fitScale
@@ -2004,11 +2049,14 @@ private fun VideoPage(
     autoplay: Boolean,
     isCurrent: Boolean,
     overlaysVisible: Boolean,
+    infoOpen: Boolean,
     handles: MutableMap<Long, VideoHandle>,
     bandTopPx: Float,
     bottomChromePx: Float,
     fitProgress: () -> Float,
+    infoProgress: () -> Float,
     onToggleUi: () -> Unit,
+    onDismissInfo: () -> Unit,
     onSwipeUp: () -> Unit
 ) {
     val context = LocalContext.current
@@ -2019,6 +2067,9 @@ private fun VideoPage(
     val aspect = handle.aspect.coerceIn(0.1f, 10f)
     val isCurrentState = rememberUpdatedState(isCurrent)
     val autoplayState = rememberUpdatedState(autoplay)
+    val infoOpenState = rememberUpdatedState(infoOpen)
+    val onToggleUiState = rememberUpdatedState(onToggleUi)
+    val onDismissInfoState = rememberUpdatedState(onDismissInfo)
     val onSwipeUpState = rememberUpdatedState(onSwipeUp)
 
     DisposableEffect(item.id) {
@@ -2067,7 +2118,9 @@ private fun VideoPage(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .tap(role = null, onClick = onToggleUi)
+            .tap(role = null) {
+                if (infoOpenState.value) onDismissInfoState.value() else onToggleUiState.value()
+            }
             .pointerInput(item.id) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -2083,7 +2136,11 @@ private fun VideoPage(
                         totalY += change.position.y - change.previousPosition.y
                         if (abs(totalX) > slop && abs(totalX) > abs(totalY)) active = false
                     }
-                    if (totalY < -slop * 3 && abs(totalY) > abs(totalX)) {
+                    if (infoOpenState.value) {
+                        if (totalY > slop * 3 && abs(totalY) > abs(totalX)) {
+                            onDismissInfoState.value()
+                        }
+                    } else if (totalY < -slop * 3 && abs(totalY) > abs(totalX)) {
                         onSwipeUpState.value()
                     }
                 }
@@ -2099,8 +2156,11 @@ private fun VideoPage(
                     val w = size.width
                     val h = size.height
                     if (w > 0f && h > 0f) {
-                        val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f)
-                        val targetFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, fitProgress())
+                        val baseFit = photoFitRect(w, h, aspect, bandTopPx, bottomChromePx, 0f, 0f)
+                        val targetFit = photoFitRect(
+                            w, h, aspect, bandTopPx, bottomChromePx,
+                            fitProgress(), infoProgress()
+                        )
                         if (targetFit != null && baseFit != null && baseFit.width > 0f) {
                             val s = targetFit.width / baseFit.width
                             scaleX = s
@@ -2118,7 +2178,7 @@ private fun VideoPage(
                     .layout { measurable, constraints ->
                         val cw = constraints.maxWidth
                         val ch = constraints.maxHeight
-                        val fit = photoFitRect(cw.toFloat(), ch.toFloat(), aspect, 0f, 0f, 0f)
+                        val fit = photoFitRect(cw.toFloat(), ch.toFloat(), aspect, 0f, 0f, 0f, 0f)
                         if (cw <= 0 || ch <= 0 || fit == null) {
                             val placeable = measurable.measure(constraints)
                             layout(cw, ch) { placeable.place(0, 0) }
@@ -2169,6 +2229,7 @@ private fun VideoPage(
 @Composable
 private fun BoxScope.InfoPanel(
     item: MediaItem,
+    open: Boolean,
     onDismiss: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -2181,17 +2242,19 @@ private fun BoxScope.InfoPanel(
     val settle = remember { Animatable(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
     var closing by remember { mutableStateOf(false) }
-    var panelHeight by remember { mutableIntStateOf(0) }
     val closeThreshold = with(density) { 84.dp.toPx() }
     val flingThreshold = with(density) { 900.dp.toPx() }
     var info by remember(item.id) { mutableStateOf<PhotoInfo?>(null) }
     LaunchedEffect(item.id) {
         info = withContext(Dispatchers.IO) { runCatching { loadPhotoInfo(context, item) }.getOrNull() }
     }
-    LaunchedEffect(item.id) {
-        settle.snapTo(0f)
-        dragY = 0f
-        closing = false
+    LaunchedEffect(item.id, open) {
+        if (open) {
+            settle.snapTo(0f)
+            dragY = 0f
+            closing = false
+            scrollState.scrollTo(0)
+        }
     }
     fun springBack() {
         if (!animations) {
@@ -2207,23 +2270,18 @@ private fun BoxScope.InfoPanel(
     fun closePanel() {
         if (closing) return
         closing = true
-        scope.launch {
-            val target = if (panelHeight > 0) panelHeight.toFloat() else with(density) { 480.dp.toPx() }
-            if (animations) {
-                settle.snapTo(dragY)
-                settle.animateTo(target, androidx.compose.animation.core.tween(170)) { dragY = settle.value }
-            }
-            onDismiss()
-        }
+        // The parent's info progress slides the whole sheet down from here; dragging a bit
+        // first keeps the motion continuous with the finger.
+        onDismiss()
     }
+    val atTop = { !scrollState.canScrollBackward }
     val nested = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (available.y < 0f && dragY > 0f) {
                     scope.launch { settle.stop() }
                     val consumed = available.y.coerceAtLeast(-dragY)
-                    dragY += consumed
-                    if (dragY <= 0f) dragY = 0f
+                    dragY = (dragY + consumed).coerceAtLeast(0f)
                     return Offset(0f, consumed)
                 }
                 return Offset.Zero
@@ -2234,7 +2292,7 @@ private fun BoxScope.InfoPanel(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (available.y > 0f && scrollState.value == 0 && !closing) {
+                if (available.y > 0f && atTop() && !closing) {
                     scope.launch { settle.stop() }
                     dragY += available.y
                     return Offset(0f, available.y)
@@ -2247,7 +2305,6 @@ private fun BoxScope.InfoPanel(
     Column(
         modifier = modifier
             .background(Color.Black)
-            .onGloballyPositioned { panelHeight = it.size.height }
             .graphicsLayer { translationY = dragY }
             .nestedScroll(nested)
             .pointerInput(Unit) {
@@ -2263,8 +2320,10 @@ private fun BoxScope.InfoPanel(
                     }
                     val vy = tracker.calculateVelocity().y
                     if (closing) return@awaitEachGesture
-                    if (dragY > 0f || (scrollState.value == 0 && vy > flingThreshold)) {
-                        if (dragY > closeThreshold || vy > flingThreshold) closePanel() else springBack()
+                    val pullingDown = dragY > 0f
+                    if (pullingDown || (atTop() && vy > flingThreshold)) {
+                        val dismiss = dragY > closeThreshold || vy > flingThreshold
+                        if (dismiss) closePanel() else springBack()
                     }
                 }
             }
@@ -2427,17 +2486,25 @@ private fun cachedMediaAspect(imageLoader: ImageLoader, item: MediaItem): Float?
 private fun aspectOf(item: MediaItem): Float =
     if (item.width > 0 && item.height > 0) item.width.toFloat() / item.height.toFloat() else 1f
 
-/** Animated photo viewport: full screen when progress is 0, header-to-filmstrip band at 1. */
+/**
+ * Animated photo viewport: full screen when progress is 0, header-to-filmstrip band at 1.
+ * The info sheet (55% high) further shrinks the viewport to the top 45% of the screen so the
+ * photo/video itself scales down while the rest of the viewer stays put.
+ */
 private fun photoContainerRect(
     w: Float,
     h: Float,
     bandTopPx: Float,
     bottomChromePx: Float,
-    progress: Float
+    progress: Float,
+    infoProgress: Float = 0f
 ): Rect {
     val p = progress.coerceIn(0f, 1f)
+    val info = infoProgress.coerceIn(0f, 1f)
     val top = bandTopPx * p
-    val bottom = (h - bottomChromePx * p).coerceAtLeast(top + 1f)
+    val chromeBottom = h - bottomChromePx * p
+    val sheetTop = h * (1f - INFO_PANEL_HEIGHT_FRACTION)
+    val bottom = (chromeBottom + (sheetTop - chromeBottom) * info).coerceAtLeast(top + 1f)
     return Rect(0f, top, w, bottom)
 }
 
@@ -2448,10 +2515,11 @@ private fun photoFitRect(
     aspect: Float,
     bandTopPx: Float,
     bottomChromePx: Float,
-    fitProgress: Float
+    fitProgress: Float,
+    infoProgress: Float = 0f
 ): Rect? {
     if (w <= 0f || h <= 0f || aspect <= 0f) return null
-    val container = photoContainerRect(w, h, bandTopPx, bottomChromePx, fitProgress)
+    val container = photoContainerRect(w, h, bandTopPx, bottomChromePx, fitProgress, infoProgress)
     val cw = container.width
     val ch = container.height
     if (cw <= 0f || ch <= 0f) return null
