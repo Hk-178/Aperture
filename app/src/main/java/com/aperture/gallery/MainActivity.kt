@@ -290,7 +290,7 @@ private fun AppContent(
 
     LaunchedEffect(Unit) {
         if (!hasPermission) {
-            runCatching { permissionLauncher.launch(requiredMediaPermissions(context)) }
+            runCatching { permissionLauncher.launch(requiredMediaPermissions()) }
         }
     }
     LaunchedEffect(hasPermission, permissionTick) {
@@ -315,7 +315,7 @@ private fun AppContent(
             hasMedia = hasPermission,
             hasAllFiles = hasAllFiles,
             showAllFiles = needsAllFilesSetup,
-            onAllowMedia = { runCatching { permissionLauncher.launch(requiredMediaPermissions(context)) } },
+            onAllowMedia = { runCatching { permissionLauncher.launch(requiredMediaPermissions()) } },
             onOpenAllFiles = { openAllFilesSettings() },
             onContinue = { permissionsSkipped = true }
         )
@@ -445,20 +445,6 @@ private fun AppContent(
 
     fun trash(targets: List<MediaItem>) {
         if (targets.isEmpty()) return
-        if (usesLegacyTrash(context)) {
-            scope.launch {
-                val failed = withContext(Dispatchers.IO) { legacyTrashItems(context, targets) }
-                state.clearSelection()
-                if (failed.isEmpty()) {
-                    delay(120)
-                    state.refresh()
-                } else {
-                    state.refresh()
-                    toast(if (failed.size == targets.size) "Could not delete these items" else "Could not delete ${failed.size} items")
-                }
-            }
-            return
-        }
         // All files access is enough to trash through MediaStore without the system dialog.
         if (hasAllFilesAccess()) {
             scope.launch {
@@ -506,17 +492,6 @@ private fun AppContent(
     }
 
     fun performWrite(item: MediaItem, values: ContentValues, successMessage: String) {
-        if (usesLegacyTrash(context)) {
-            val newName = values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME)
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    if (newName.isNullOrBlank()) false else legacyRenameItem(context, item, newName)
-                }
-                state.refresh()
-                toast(if (ok) successMessage else "Could not change this item")
-            }
-            return
-        }
         val uri = item.mediaStoreRequestUri()
         scope.launch {
             val changed = withContext(Dispatchers.IO) {
@@ -559,24 +534,6 @@ private fun AppContent(
             return
         }
         if (targets.isEmpty()) return
-        if (usesLegacyTrash(context)) {
-            scope.launch {
-                val failed = withContext(Dispatchers.IO) {
-                    legacyMoveItems(context, targets, album, forcePictures)
-                }
-                if (failed.isEmpty()) {
-                    state.removeEmptyAlbum(album)
-                    state.clearSelection()
-                    state.refresh()
-                    toast("Moved to $album")
-                    onDone?.invoke()
-                } else {
-                    state.refresh()
-                    toast("Could not move these items")
-                }
-            }
-            return
-        }
         fun valuesFor(item: MediaItem): ContentValues {
             val dirBase = if (item.isVideo && !forcePictures) Environment.DIRECTORY_MOVIES
             else Environment.DIRECTORY_PICTURES
@@ -648,23 +605,6 @@ private fun AppContent(
 
     fun permanentDelete(targets: List<MediaItem>) {
         if (targets.isEmpty()) return
-        if (usesLegacyTrash(context)) {
-            scope.launch {
-                val deleted = withContext(Dispatchers.IO) {
-                    legacyDeletePermanently(context, targets)
-                }
-                delay(120)
-                state.refresh()
-                toast(
-                    when {
-                        deleted <= 0 -> "Could not delete these items"
-                        deleted == 1 -> "Deleted"
-                        else -> "Deleted $deleted items"
-                    }
-                )
-            }
-            return
-        }
         scope.launch {
             val failed = withContext(Dispatchers.IO) {
                 targets.filter { item ->
@@ -704,22 +644,6 @@ private fun AppContent(
 
     fun restoreItems(targets: List<MediaItem>) {
         if (targets.isEmpty()) return
-        if (usesLegacyTrash(context)) {
-            scope.launch {
-                val (restored, failed) = withContext(Dispatchers.IO) {
-                    legacyRestoreItems(context, targets)
-                }
-                state.refresh()
-                toast(
-                    when {
-                        restored > 0 && failed == 0 -> if (restored == 1) "Restored" else "Restored $restored items"
-                        restored > 0 -> "Restored $restored items, $failed failed"
-                        else -> "Could not restore these items"
-                    }
-                )
-            }
-            return
-        }
         fun restoreValues() = ContentValues().apply {
             put(MediaStore.MediaColumns.IS_TRASHED, 0)
         }
