@@ -199,7 +199,7 @@ Contains all composable functions organized by concern:
 ## Build Configuration
 - `assembleModernDebug` / `assembleLegacyDebug`: Debug builds for testing
 - `assembleRelease`: Builds both signed, minified release APKs with R8 full mode (`app-modern-release.apk` and `app-legacy-release.apk`)
-- Release signing: `signing/aperture-release.jks` (alias `aperture`, password `aperture123`)
+- Release signing: local keystore configured via gitignored `keystore.properties` (keystore/password kept out of Git)
 - APKs kept in repo at `dist/aperture.apk` (modern, Android 11+) and `dist/aperture-legacy.apk` (legacy, Android 8–10)
 - All ABI variants included (arm64-v8a, armeabi-v7a, x86, x86_64)
 - Locales filtered to English only

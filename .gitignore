@@ -15,3 +15,9 @@ captures/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Signing (keep secrets/keys out of Git)
+signing/
+keystore.properties
+*.jks
+*.keystore

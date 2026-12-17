@@ -15,7 +15,7 @@ This file contains Aperture's release history, implementation details, build ins
   - **Package:** `com.aperture.gallery.legacy`, label "Aperture Legacy", minSdk 26, maxSdk/targetSdk 29
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included in both APKs (arm64-v8a, armeabi-v7a, x86 and x86_64).
 - **What's new:** Android 15 delete, trash and restore fixes — MediaStore request dialogs now receive media-collection item URIs instead of generic file URIs, direct trash no longer writes the derived `DATE_EXPIRES` column and only failed items fall back to the system dialog. Settings no longer shows a floating scroll pill and its root layout fits without scrolling, keeping scroll only as a fallback. The main APK now requires Android 11 (API 30). A separate **Aperture Legacy** APK covers Android 8–10 with solid non-glass surfaces, a faded-inner-circle launcher icon and an app-managed Recently deleted folder (move to app trash on delete, restore, permanent delete, 30-day auto-expiry) because Android 8–10 have no system-wide trash.
-- **Signing certificate SHA-256:** `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
+- **Signing:** release builds are signed with a local keystore configured via untracked `keystore.properties` (keystore/password are not stored in Git). The previous public test key was rotated; installs signed with the old key must be uninstalled before installing builds signed with the new key.
 
 ## Build and toolchain
 
@@ -50,13 +50,12 @@ adb install dist/aperture-legacy.apk   # Android 8-10 (separate app id)
 
 ### Signing
 
-The release build signs with the keystore in `signing/aperture-release.jks`:
+Release builds sign with a local keystore configured by `keystore.properties` (gitignored). Keep the keystore and passwords out of Git and back them up privately.
 
-- Alias: `aperture`
-- Store and key password: `aperture123`
-- Certificate SHA-256: `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
+- `keystore.properties` keys: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`
+- The previously committed test keystore/password were public and have been rotated. Builds signed with the new key are **not** an update over the old-key APK; uninstall the old install first.
 
-Keep this keystore for future updates: Android only installs an update signed with the same key. This is a self-signed app key for personal distribution, not a Play Store key.
+This is a self-signed app key for personal distribution, not a Play Store key.
 
 ### APK size settings
 

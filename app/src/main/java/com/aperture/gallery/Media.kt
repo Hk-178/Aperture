@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -488,6 +489,30 @@ class GalleryState(
         }
     }
 
+    private var motionProbeJob: Job? = null
+
+    private fun enrichMotionPhotos() {
+        motionProbeJob?.cancel()
+        val snapshot = items
+        motionProbeJob = scope.launch(Dispatchers.IO) {
+            val candidates = snapshot.filter { item ->
+                !item.isVideo && !item.xmpMotion && item.specialFormat != SPECIAL_FORMAT_MOTION_PHOTO &&
+                    (item.mime.contains("jpeg", true) || item.mime.contains("jpg", true) ||
+                        item.name.endsWith(".jpg", true) || item.name.endsWith(".jpeg", true))
+            }
+            if (candidates.isEmpty()) return@launch
+            val hits = HashSet<Long>()
+            for (item in candidates) {
+                if (!isActive) return@launch
+                if (probeMotionPhotoXmp(context, item.uri)) hits += item.id
+            }
+            if (hits.isEmpty()) return@launch
+            withContext(Dispatchers.Main) {
+                items = items.map { if (it.id in hits && !it.xmpMotion) it.copy(xmpMotion = true) else it }
+            }
+        }
+    }
+
     fun refresh() {
         if (refreshPaused) {
             pendingRefresh = true
@@ -510,6 +535,7 @@ class GalleryState(
             loading = false
             refreshTick++
             if (searchQuery.isNotBlank()) scheduleSearch(searchQuery)
+            enrichMotionPhotos()
         }
     }
 
@@ -879,16 +905,9 @@ private fun readMediaCursor(
                 ?: bucketFromPath.ifBlank { "Other" }
             val isFav = id in localFavourites || (favIdx >= 0 && c.getInt(favIdx) == 1)
             val xmp = cursorXmp(c, xmpIdx)
-            var xmpMotion = xmp.isNotEmpty() && xmpLooksLikeMotion(xmp)
+            val xmpMotion = xmp.isNotEmpty() && xmpLooksLikeMotion(xmp)
             val xmpPanorama = xmp.isNotEmpty() && xmpLooksLikePanorama(xmp)
             val xmpHdr = xmp.isNotEmpty() && xmpLooksLikeHdr(xmp)
-            if (!xmpMotion && !isVideo) {
-                val looksJpeg = mime.contains("jpeg", true) || mime.contains("jpg", true) ||
-                    name.endsWith(".jpg", true) || name.endsWith(".jpeg", true)
-                if (looksJpeg) {
-                    xmpMotion = probeMotionPhotoXmp(context, ContentUris.withAppendedId(MediaStore.Files.getContentUri(volumeName), id))
-                }
-            }
             val specialFormat = if (specialIdx >= 0) runCatching { c.getInt(specialIdx) }.getOrDefault(0) else 0
             val hasGainMap = gainIdx >= 0 && runCatching { c.getInt(gainIdx) }.getOrDefault(0) != 0
             val colorTransfer = if (transferIdx >= 0) {
