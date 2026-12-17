@@ -834,38 +834,35 @@ fun ReorderableAlbumGrid(
                     }
                 }
             ) { measurables, constraints ->
-            val columns = 3
-            val itemWidth = ((constraints.maxWidth - spacingPx * (columns - 1)) / columns).coerceAtLeast(0)
-            val placeables = measurables.map { it.measure(constraints.copy(minWidth = itemWidth, maxWidth = itemWidth)) }
-            val rowHeights = mutableMapOf<Int, Int>()
-            placeables.forEachIndexed { i, p ->
-                val key = albums[i].key
-                val slot = order.indexOf(key).takeIf { it >= 0 } ?: i
-                val row = slot / columns
-                rowHeights[row] = maxOf(rowHeights[row] ?: 0, p.height)
-            }
-            val rows = ((order.size + columns - 1) / columns).coerceAtLeast(0)
-            val rowTops = IntArray(rows + 1)
-            for (r in 0 until rows) {
-                rowTops[r + 1] = rowTops[r] + (rowHeights[r] ?: 0) + if (r < rows - 1) rowSpacingPx else 0
-            }
-            val totalHeight = if (rows == 0) 0 else (rowTops[rows - 1] + (rowHeights[rows - 1] ?: 0))
+                val columns = 3
+                val itemWidth = ((constraints.maxWidth - spacingPx * (columns - 1)) / columns).coerceAtLeast(0)
+                val placeables = measurables.map { it.measure(constraints.copy(minWidth = itemWidth, maxWidth = itemWidth)) }
+                // Use a uniform row height so slot positions stay stable while dragging across rows.
+                val itemHeight = placeables.maxOfOrNull { it.height } ?: 0
+                val rows = ((order.size + columns - 1) / columns).coerceAtLeast(0)
+                val totalHeight = if (rows == 0) 0 else (rows * itemHeight + (rows - 1) * rowSpacingPx)
 
-            layout(constraints.maxWidth, totalHeight) {
-                placeables.forEachIndexed { i, p ->
-                    val key = albums[i].key
-                    val slot = order.indexOf(key).takeIf { it >= 0 } ?: i
-                    val row = slot / columns
-                    val col = slot % columns
-                    val x = col * (itemWidth + spacingPx)
-                    val y = rowTops.getOrNull(row) ?: 0
-                    // Update fixed slot rect for drag target picking.
-                    val left = gridOrigin.x + x
-                    val top = gridOrigin.y + y
-                    slotRects[slot] = Rect(left, top, left + itemWidth, top + p.height)
-                    p.place(x, y)
+                layout(constraints.maxWidth, totalHeight) {
+                    // Precompute fixed slot rects (stable, independent of which item is in them).
+                    for (slot in 0 until order.size) {
+                        val row = slot / columns
+                        val col = slot % columns
+                        val x = col * (itemWidth + spacingPx)
+                        val y = row * (itemHeight + rowSpacingPx)
+                        val left = gridOrigin.x + x
+                        val top = gridOrigin.y + y
+                        slotRects[slot] = Rect(left, top, left + itemWidth, top + itemHeight)
+                    }
+                    placeables.forEachIndexed { i, p ->
+                        val key = albums[i].key
+                        val slot = order.indexOf(key).takeIf { it >= 0 } ?: i
+                        val row = slot / columns
+                        val col = slot % columns
+                        val x = col * (itemWidth + spacingPx)
+                        val y = row * (itemHeight + rowSpacingPx)
+                        p.place(x, y)
+                    }
                 }
-            }
         }
         }
 
