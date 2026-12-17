@@ -2,6 +2,7 @@ package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -102,11 +103,18 @@ fun SettingsScreen(
             if (!animations) {
                 fadeIn(snap()) togetherWith fadeOut(snap())
             } else if (targetState.depth > initialState.depth) {
-                (slideInHorizontally(tween(260)) { it } + fadeIn(tween(140))) togetherWith
-                    (slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(120)))
+                // New subpage slides over the parent; keep parent stationary/opaque to avoid
+                // showing the Photos screen behind Settings during the transition.
+                ((slideInHorizontally(tween(260)) { it } + fadeIn(tween(140))) togetherWith
+                    slideOutHorizontally(tween(260)) { -it / 4 }).apply {
+                    targetContentZIndex = 1f
+                }
             } else {
-                (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(140))) togetherWith
-                    (slideOutHorizontally(tween(240)) { it } + fadeOut(tween(140)))
+                // Parent stays put as the subpage slides away.
+                (EnterTransition.None togetherWith
+                    (slideOutHorizontally(tween(240)) { it } + fadeOut(tween(160)))).apply {
+                    targetContentZIndex = -1f
+                }
             }
         },
         label = "settings-page",
