@@ -14,8 +14,7 @@ import android.graphics.BitmapFactory
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.pdf.PdfDocument
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricPrompt
+import android.app.KeyguardManager
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -153,6 +152,12 @@ class MainActivity : ComponentActivity() {
     private var resumeTick by mutableStateOf(0)
     private var appUnlocked by mutableStateOf(true)
     private var showingSystemAuth = false
+    private val appLockLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        showingSystemAuth = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            appUnlocked = true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -229,48 +234,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun canUseAppLock(context: Context = this): Boolean {
-        val bm = context.getSystemService(BiometricManager::class.java) ?: return false
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        return bm.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+        val km = context.getSystemService(KeyguardManager::class.java) ?: return false
+        return km.isDeviceSecure
     }
 
     private fun requestAppUnlock() {
         if (showingSystemAuth || appUnlocked) return
-        if (!canUseAppLock(this)) {
+        val km = getSystemService(KeyguardManager::class.java)
+        if (km == null || !km.isDeviceSecure) {
+            appUnlocked = true
+            return
+        }
+        val intent = km.createConfirmDeviceCredentialIntent("Unlock Aperture", "Use your device screen lock")
+        if (intent == null) {
             appUnlocked = true
             return
         }
         showingSystemAuth = true
-        val executor = mainExecutor
-        val callback = object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                showingSystemAuth = false
-                appUnlocked = true
-            }
-
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                showingSystemAuth = false
-                // User cancelled/backed out; stay locked and show the lock screen.
-                if (!appUnlocked) {
-                    // no-op: lock overlay remains visible
-                }
-            }
-
-            override fun onAuthenticationFailed() {
-                // Biometric not recognized; system prompt handles retry.
-            }
-        }
         try {
-            val prompt = BiometricPrompt.Builder(this)
-                .setTitle("Unlock Aperture")
-                .setSubtitle("Use your device screen lock")
-                .setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                )
-                .build()
-            prompt.authenticate(CancellationSignal(), executor, callback)
+            appLockLauncher.launch(intent)
         } catch (_: Throwable) {
             showingSystemAuth = false
             appUnlocked = true
