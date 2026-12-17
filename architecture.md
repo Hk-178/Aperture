@@ -49,9 +49,11 @@ Contains all composable functions organized by concern:
 - Dark-only theme with specific colors for bg, text, muted, card, divider, field, glass, panel, pill
 - `AppPalette` is provided via `LocalPalette` composition local
 
-**Animations** (`SPRING_DAMPING`, `SPRING_STIFFNESS`):
-- One spring configuration (`dampingRatio = 0.82`, `stiffness = 300`) used everywhere
-- `LocalAnimationsEnabled` composition local to disable animations when system scale is off
+**Animations** (`SPRING_DAMPING`, `SPRING_STIFFNESS`, `POP_DAMPING`, `POP_STIFFNESS`):
+- Standard motion uses one spring (`dampingRatio = 0.82`, `stiffness = 300`) via `appSpringSpec` / `appSpringFor`
+- Pop-ups and pop-in controls use the bouncier `appPopSpringSpec` (`dampingRatio = 0.55`, `stiffness = 420`)
+- `GlassMenu` takes `visible` so it stays composed during exit; menus/dialogs accept trigger bounds (`anchor`) and scale from that point with a fade
+- `LocalAnimationsEnabled` composition local disables all animation when system scale is off (every animation helper returns `snap()`)
 
 **Core UI components**:
 - `AppTheme()` - Material3 themed with DarkPalette
@@ -61,10 +63,10 @@ Contains all composable functions organized by concern:
 - `SearchField()` - Animated search bar with progress indicator
 - `AppBottomBar()` - Bottom navigation with pill tabs and side buttons
 - `NavPill()` - Animated tab pill with sliding effect
-- `GlassMenu()` - Small glass popup menus anchored to buttons
-- `SolidBottomSheet()` / `SolidDialog()` - Dark overlay sheets/dialogs
+- `GlassMenu()` - Small glass popup menus anchored to their trigger, with spring entrance and exit
+- `SolidBottomSheet()` / `SolidDialog()` - Dark overlay sheets/dialogs; `SolidDialog` pops from `anchor` and exposes `close` for animated dismissal
 - `PillButton()`, `ToggleSwitch()`, `DarkInputField()` - Common UI controls
-- `ConfirmDeleteDialog()` - Scaling delete confirmation with shared spring
+- `ConfirmDeleteDialog()` - Origin-aware delete confirmation with pop spring entrance and animated exit
 - `AlbumChooserDialog()` - Album selection dialog for move/copy operations
 - `ProgressiveBlurHeader()` - Liquid glass blur header (AGSL shader on Android 13+, 16-layer fallback on older)
 
@@ -73,7 +75,9 @@ Contains all composable functions organized by concern:
 - Three main tabs: `MainTab.PHOTOS`, `MainTab.ALBUMS`, `MainTab.CREATE`; Create shows large strictly black-and-white Photo Editor / Video Editor / Collage Maker cards with white monochrome icons and descriptions, each opening a Coming soon page.
 - Bottom bar slides down in selection mode
 - Selection bar slides up when selection mode is active
-- Overlay pages: `Settings`, `MoreAlbums`, `Cleanup`, `Trash`
+- Overlay pages: `Settings`, `MoreAlbums`, `Cleanup`, `Trash` — slide in from the right and slide back off via `AnimatedContent`
+- Picker page slides in/out; album page host stays above overlays and below the picker so album open/close is never hidden
+- Settings sub-pages slide horizontally in the navigation direction; Photos selection/picker top bars and search field slide in/out
 - Album page with shared element expand/shrink transitions
 - Viewer screen on top with phase-based visibility
 

@@ -40,7 +40,7 @@ Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
 ## Features
 
 - **Photos:** dark 4-column grid, newest at the bottom, sticky date headers, video duration badges, pinch to change between 2–6 columns, fast-scroll date bubble, search by name, album, year or month, filters, and long-press multi-selection for share, delete or move.
-- **Albums:** pinned albums with drag-to-reorder and an Adjust menu, an animated Custom layout sheet that slides down on close, album covers, new and empty albums with an item picker, More albums, Cleanup suggestions for large files, and Recently deleted.
+- **Albums:** pinned albums with drag-to-reorder and an Adjust menu, an animated Custom layout sheet that slides down on close, album covers, new and empty albums with an item picker, More albums, Cleanup suggestions for large files, and Recently deleted. Menus and dialogs pop out of their buttons and shrink back on dismiss; overlay pages slide in and off.
 - **Media types:** dedicated pages for Live & motion photos, GIFs, Panoramas, Screen recordings, and HDR photos & videos. Classification uses Android's media metadata where available (motion/GIF/special-format flags, gain maps, HDR color transfer, XMP) with filename and folder fallbacks for older or unindexed files.
 - **Fullscreen viewer:** edge-to-edge photo and video viewing with a seamless grid-to-viewer transition, tap to show or hide controls, swipe down to close, swipe left/right to change items, swipe up for info, pinch or double-tap to zoom, and a scrollable thumbnail filmstrip. Tap a thumbnail to open that item; adjacent photos animate, while videos and distant items open immediately. Toolbar actions are share, favourite, info and delete.
 - **Videos:** play with optional muted autoplay, change speed from 0.25x to 2x, drag to seek, capture a frame, and save as wallpaper.
@@ -49,7 +49,7 @@ Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
 - **Settings:** Back up to Google Photos, sort order, muted autoplay, edited-file saving behaviour, permissions, About, and Help & feedback.
 - **Create:** large black-and-white Photo Editor, Video Editor and Collage Maker cards with monochrome white icons and short descriptions; each opens a Coming soon page for now.
 - **Glass on older Android:** liquid glass blur and lens effects work where Android supports them (blur on Android 12+, lens refraction on Android 13+). On older versions, glass surfaces fall back to dark translucent or solid surfaces; the rest of the app works normally.
-- **Motion:** Aperture respects Android's "Remove animations" setting and skips transitions when it is enabled.
+- **Motion:** Aperture respects Android's "Remove animations" setting and snaps transitions when it is enabled. Menu, dialog and sheet pop-ups use a bouncy spring from their trigger and animate closed; search, selection bars, picker/overlay pages and Settings sub-pages slide in and out; photo, album, Cleanup and Recently deleted grids animate rearrangements after filtering, searching, sorting or pinning. The existing album and viewer open/close transforms are preserved.
 
 ## Back up to Google Photos
 

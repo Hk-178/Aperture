@@ -4,11 +4,12 @@ This file contains Aperture's release history, implementation details, build ins
 
 ## Current release
 
-- **Version/date:** 2026-12-16
-- **APK:** `dist/aperture.apk`
-- **Size:** 1,502,650 bytes (~1.43 MiB)
-- **SHA-256:** `cc3aa0d1f2cd3ef183cf3e131889946852ab9ed2d1d7c4bc3b4e56a6cab5d7e7`
+- **Version/date:** 1.0.1 / 2026-12-17
+- **APK:** `dist/aperture.apk` (release asset `aperture.apk`)
+- **Size:** 1,515,530 bytes (~1.45 MiB)
+- **SHA-256:** `9dab5735e80e3ae4a8c16f401d75bc1081511dc3340bc2f3de82c99868f9fe9b`
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
+- **What's new:** motion polish across Aperture — bouncy spring pop-ups that originate from their trigger and shrink back on dismiss, slide-in/slide-off page and bar transitions, and animated grid/section rearrangements after filtering, searching, sorting or pinning. The existing album open/close and viewer open/close transforms are unchanged.
 - **Signing certificate SHA-256:** `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
 
 ## Build and toolchain
@@ -87,7 +88,11 @@ See [`architecture.md`](architecture.md) and [`agent.md`](agent.md) for the deta
 - **Viewer transitions:** `ViewerTransitionState` in `ViewerTransition.kt` holds translation, scale, clip progress, drag progress, thumbnail bounds and release velocity. Open/close use a container transform that morphs a clip rectangle between the grid tile and the image bounds with a single image layer changing smoothly from center-crop to fit. The overlay stays up until the pager has painted its image/poster (mounted near the end of open), and grid tiles remain composed while hidden with alpha so returning to the holder never shows a blank frame. Closing waits for the overlay bitmap from the shared cache before animating.
 - **Viewer paging:** `HorizontalPager` with adjacent-page composition; the filmstrip is a `LazyRow` that stays synced to the current page and clamps indices when the list shrinks.
 - **Photo delete animation:** grid removal is immediate with frozen `DeletingPhoto` ghost tiles that shrink/fade while `animateItem` springs remaining tiles into place.
-- **Animations:** shared spring `dampingRatio = 0.82f`, `stiffness = 300f` via `appSpringSpec` / `appSpringDp`; all motion respects `LocalAnimationsEnabled` ("Remove animations"). The album Custom layout sheet animates open and slides down to close; the New album dialog uses the same fade/scrim/spring-scale close animation as the delete confirmation popup.
+- **Animations:** shared spring `dampingRatio = 0.82f`, `stiffness = 300f` via `appSpringSpec` / `appSpringDp`; pop-ups and pop-in controls use the bouncier underdamped spring `POP_DAMPING = 0.55f`, `POP_STIFFNESS = 420f` via `appPopSpringSpec`. Every new transition checks `LocalAnimationsEnabled` ("Remove animations") and snaps when motion is disabled.
+  - **Pop-ups:** `GlassMenu`, `SolidDialog`, `ConfirmDeleteDialog`, `NewAlbumDialog`, `AlbumChooserDialog` and `AlbumsCustomSheet` animate in with a pop spring from their trigger bounds (`anchor` / `origin`) and play a scale/fade exit before `onDismiss` clears them. Callers keep menus composed with `visible` and pass button bounds; viewer More/Speed menus, Photos/Albums/Create/Settings menus, selection-bar dialogs and the delete confirmations all anchor to their trigger. The viewer favourite heart pops on toggle and the fast-scroll date bubble scales out of the scroll thumb.
+  - **Slide-in / slide-off:** Settings main/About/sub-pages slide horizontally in the direction of navigation; overlay pages (More albums, Cleanup suggestions, Recently deleted, Settings) and the album picker slide in from the right and back off; Photos selection/picker top bars slide from the top and back off, the search field slides in/out, and Cleanup/Trash bottom action bars slide up/down. Create's tool page and top bar slide both ways. Existing tab sliding, bottom-nav/selection-bar sliding and folder open/close animation are preserved.
+  - **Rearrangements:** Photos grid tiles use `animateItem` placement plus a short fade when columns, filter, edited state, search or sort changes; the empty/loading state fades/scales. Album pinned grids keep `animateBounds`, the More albums row uses `animateItem`, and album search results fade; Cleanup and Trash grids use `animateItem` placement and fade. The album Custom layout sheet still slides down to close, and the existing album open/close and viewer open/close container transforms were not modified.
+  - **Remove animations:** with system animation scale at zero, all menus, dialogs, page slides, grid fades and scrim animations snap directly to their end state.
 - **Album rows and cards:** Media type / More card rows use plain clickable without press-scale so starting a scroll over the card no longer wiggles it. Create uses large strictly black-and-white gradient cards with white monochrome icons and descriptions that route to the existing Coming soon page. All UI icons are monochrome white/black; the viewer favourite heart stays white in both outline and filled states. The viewer bottom toolbar has share, favourite, info and delete (no edit action); the Settings UI only exposes implemented options (sharing toggles and Private album toggle are hidden while their internal preferences remain readable).
 - **Glass and blur:** liquid glass is limited to the bottom nav bar, round top buttons and small popup menus. Backdrop uses `RenderEffect` blur on Android 12+ and lens refraction on Android 13+; on Android 8–11 surfaces fall back to dark translucent/solid tints without blur, and the app still runs normally. The progressive blur header uses AGSL on Android 13+ with a 16-layer fallback on Android 12 and older. Viewer transitions skip the underlying glass blur to avoid flicker.
 - **Themes:** dark-only palette; settings and hidden-item lists are stored in `SharedPreferences`.
@@ -112,6 +117,10 @@ All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icon
 - The full user-facing list of unfinished features lives in the README under "Yet to implement".
 
 ## Release history
+
+### 2026-12-17
+
+- `5f309a1` — Motion polish (v1.0.1): bouncy origin-aware pop-ups with exit transitions, slide-in/slide-off page and bar transitions, animated grid/section rearrangements after filter/search/sort/pin changes; preserved album and viewer open/close transforms; bumped version to 1.0.1 (versionCode 2).
 
 ### 2026-12-16
 
