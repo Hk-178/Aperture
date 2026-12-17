@@ -81,7 +81,6 @@ Aperture is still growing. These features are not available yet:
 - **Video editor** — trim, crop, filters, speed changes and audio controls.
 - **Collage maker** — layouts, frames, spacing and templates.
 - **Private folder** — a real hidden vault with its own lock, not just an app-level album filter.
-- **App lock** — PIN or biometric lock for the whole app.
 - **Shred metadata on share** — remove EXIF, GPS, camera details and other hidden data from shared photos and videos.
 - **Compatibility sharing** — convert HEIC/AVIF/HDR photos to JPEG for apps that cannot open them.
 - **Motion photo export** — turn a short video into a motion photo.
