@@ -1,6 +1,5 @@
 package com.aperture.gallery
 
-import android.Manifest
 import android.app.Activity
 import android.app.WallpaperManager
 import android.content.ClipData
@@ -9,7 +8,6 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -112,7 +110,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil3.ImageLoader
 import coil3.request.ImageRequest
@@ -300,15 +297,10 @@ private fun AppContent(
     }
 
     fun openAllFilesSettings() {
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val intent = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }.onFailure {
             runCatching {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -374,27 +366,6 @@ private fun AppContent(
 
     var pendingWrite by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var pendingWriteMessage by remember { mutableStateOf("Saved") }
-    var pendingStorageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-
-    val writePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val action = pendingStorageAction
-        pendingStorageAction = null
-        if (granted && action != null) action() else toast("Storage permission is needed to save on this Android version")
-    }
-
-    fun withStorageWrite(action: () -> Unit) {
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            pendingStorageAction = action
-            runCatching { writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
-        } else {
-            action()
-        }
-    }
 
     val writeLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -433,64 +404,55 @@ private fun AppContent(
         }
     }
 
-    fun directTrash(targets: List<MediaItem>): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        return targets.all { item ->
+    /**
+     * Directly flags items as trashed, relying on All files access. MediaProvider derives
+     * DATE_EXPIRES from IS_TRASHED itself, so writing that column is unnecessary. Returns the
+     * items that need the system request dialog (not owned / access revoked).
+     */
+    fun directTrash(targets: List<MediaItem>): List<MediaItem> =
+        targets.filter { item ->
             runCatching {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_TRASHED, 1)
-                    val nowSec = System.currentTimeMillis() / 1000L
-                    put(MediaStore.MediaColumns.DATE_EXPIRES, nowSec + 30L * 24L * 3600L)
                 }
-                context.contentResolver.update(item.uri, values, null, null) > 0
-            }.getOrDefault(false)
+                context.contentResolver.update(item.mediaStoreRequestUri(), values, null, null) > 0
+            }.getOrDefault(false).not()
         }
-    }
 
     fun systemTrash(targets: List<MediaItem>) {
-        val uris = targets.map { it.uri }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val sender = runCatching {
-                MediaStore.createTrashRequest(context.contentResolver, uris, true).intentSender
-            }.getOrNull()
-            if (sender != null) {
-                runCatching {
-                    trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                }.onFailure {
-                    toast("Could not delete these items")
-                    state.refresh()
-                }
-            } else {
-                toast("Could not delete these items")
+        if (targets.isEmpty()) return
+        // Request APIs reject the generic "file" collection URI used for gallery rows.
+        val uris = targets.map { it.mediaStoreRequestUri() }
+        val sender = runCatching {
+            MediaStore.createTrashRequest(context.contentResolver, uris, true).intentSender
+        }.getOrNull()
+        if (sender != null) {
+            runCatching {
+                trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            }.onFailure {
+                state.clearSelection()
                 state.refresh()
+                toast("Could not delete these items")
             }
         } else {
-            withStorageWrite {
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        uris.forEach { uri ->
-                            runCatching { context.contentResolver.delete(uri, null, null) }
-                        }
-                    }
-                    state.clearSelection()
-                    state.refresh()
-                }
-            }
+            state.clearSelection()
+            state.refresh()
+            toast("Could not delete these items")
         }
     }
 
     fun trash(targets: List<MediaItem>) {
         if (targets.isEmpty()) return
         // All files access is enough to trash through MediaStore without the system dialog.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasAllFilesAccess()) {
+        if (hasAllFilesAccess()) {
             scope.launch {
-                val ok = withContext(Dispatchers.IO) { directTrash(targets) }
-                if (ok) {
+                val failed = withContext(Dispatchers.IO) { directTrash(targets) }
+                if (failed.isEmpty()) {
                     state.clearSelection()
                     delay(120)
                     state.refresh()
                 } else {
-                    systemTrash(targets)
+                    systemTrash(failed)
                 }
             }
             return
@@ -527,7 +489,8 @@ private fun AppContent(
         trash(targets)
     }
 
-    fun performWrite(uri: Uri, values: ContentValues, successMessage: String) {
+    fun performWrite(item: MediaItem, values: ContentValues, successMessage: String) {
+        val uri = item.mediaStoreRequestUri()
         scope.launch {
             val changed = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.update(uri, values, null, null) > 0 }
@@ -538,25 +501,21 @@ private fun AppContent(
                 toast(successMessage)
                 return@launch
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val sender = runCatching {
-                    MediaStore.createWriteRequest(context.contentResolver, listOf(uri)).intentSender
-                }.getOrNull()
-                if (sender != null) {
-                    pendingWrite = {
-                        runCatching {
-                            context.contentResolver.update(uri, values, null, null) > 0
-                        }.getOrDefault(false)
-                    }
-                    pendingWriteMessage = successMessage
+            val sender = runCatching {
+                MediaStore.createWriteRequest(context.contentResolver, listOf(uri)).intentSender
+            }.getOrNull()
+            if (sender != null) {
+                pendingWrite = {
                     runCatching {
-                        writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                    }.onFailure { toast("Could not change this item") }
-                } else {
-                    toast("Could not change this item")
+                        context.contentResolver.update(uri, values, null, null) > 0
+                    }.getOrDefault(false)
                 }
+                pendingWriteMessage = successMessage
+                runCatching {
+                    writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }.onFailure { toast("Could not change this item") }
             } else {
-                toast("This change needs Android 11 or newer")
+                toast("Could not change this item")
             }
         }
     }
@@ -573,10 +532,6 @@ private fun AppContent(
             return
         }
         if (targets.isEmpty()) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            toast("Moving to albums needs Android 10 or newer")
-            return
-        }
         fun valuesFor(item: MediaItem): ContentValues {
             val dirBase = if (item.isVideo && !forcePictures) Environment.DIRECTORY_MOVIES
             else Environment.DIRECTORY_PICTURES
@@ -589,7 +544,9 @@ private fun AppContent(
             val failed = withContext(Dispatchers.IO) {
                 targets.filter { item ->
                     runCatching {
-                        context.contentResolver.update(item.uri, valuesFor(item), null, null) > 0
+                        context.contentResolver.update(
+                            item.mediaStoreRequestUri(), valuesFor(item), null, null
+                        ) > 0
                     }.getOrDefault(false).not()
                 }
             }
@@ -601,24 +558,24 @@ private fun AppContent(
                 onDone?.invoke()
                 return@launch
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val sender = runCatching {
-                    MediaStore.createWriteRequest(context.contentResolver, failed.map { it.uri }).intentSender
-                }.getOrNull()
-                if (sender != null) {
-                    pendingWrite = {
-                        failed.all { item ->
-                            runCatching {
-                                context.contentResolver.update(item.uri, valuesFor(item), null, null) > 0
-                            }.getOrDefault(false)
-                        }
+            val sender = runCatching {
+                MediaStore.createWriteRequest(
+                    context.contentResolver, failed.map { it.mediaStoreRequestUri() }
+                ).intentSender
+            }.getOrNull()
+            if (sender != null) {
+                pendingWrite = {
+                    failed.all { item ->
+                        runCatching {
+                            context.contentResolver.update(
+                                item.mediaStoreRequestUri(), valuesFor(item), null, null
+                            ) > 0
+                        }.getOrDefault(false)
                     }
-                    runCatching {
-                        writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                    }.onFailure { toast("Could not move these items") }
-                } else {
-                    toast("Could not move these items")
                 }
+                runCatching {
+                    writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }.onFailure { toast("Could not move these items") }
             } else {
                 toast("Could not move these items")
             }
@@ -631,17 +588,15 @@ private fun AppContent(
             toast("Enter an album name")
             return
         }
-        withStorageWrite {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    copyItemToAlbum(context, item, album)
-                }
-                if (ok) {
-                    state.refresh()
-                    toast("Copied to $album")
-                } else {
-                    toast("Could not copy this item")
-                }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                copyItemToAlbum(context, item, album)
+            }
+            if (ok) {
+                state.refresh()
+                toast("Copied to $album")
+            } else {
+                toast("Could not copy this item")
             }
         }
     }
@@ -651,8 +606,9 @@ private fun AppContent(
         scope.launch {
             val failed = withContext(Dispatchers.IO) {
                 targets.filter { item ->
-                    runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
-                        .getOrDefault(false).not()
+                    runCatching {
+                        context.contentResolver.delete(item.mediaStoreRequestUri(), null, null) > 0
+                    }.getOrDefault(false).not()
                 }
             }
             val deleted = targets.size - failed.size
@@ -666,17 +622,16 @@ private fun AppContent(
                 delay(120)
                 state.refresh()
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val sender = runCatching {
-                    MediaStore.createDeleteRequest(context.contentResolver, failed.map { it.uri }).intentSender
-                }.getOrNull()
-                if (sender != null) {
-                    runCatching {
-                        deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                    }.onFailure { toast("Could not delete these items") }
-                } else {
-                    toast("Could not delete these items")
-                }
+            // The request dialog only accepts media-collection URIs.
+            val sender = runCatching {
+                MediaStore.createDeleteRequest(
+                    context.contentResolver, failed.map { it.mediaStoreRequestUri() }
+                ).intentSender
+            }.getOrNull()
+            if (sender != null) {
+                runCatching {
+                    deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }.onFailure { toast("Could not delete these items") }
             } else {
                 toast("Could not delete these items")
             }
@@ -687,19 +642,16 @@ private fun AppContent(
 
     fun restoreItems(targets: List<MediaItem>) {
         if (targets.isEmpty()) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            toast("Restore needs Android 11 or newer")
-            return
+        fun restoreValues() = ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_TRASHED, 0)
         }
         scope.launch {
             val failed = withContext(Dispatchers.IO) {
                 targets.filter { item ->
                     runCatching {
                         context.contentResolver.update(
-                            item.uri,
-                            ContentValues().apply {
-                                put(MediaStore.MediaColumns.IS_TRASHED, 0)
-                            },
+                            item.mediaStoreRequestUri(),
+                            restoreValues(),
                             null,
                             null
                         ) > 0
@@ -713,17 +665,17 @@ private fun AppContent(
             }
             if (failed.size < targets.size) state.refresh()
             val sender = runCatching {
-                MediaStore.createWriteRequest(context.contentResolver, failed.map { it.uri }).intentSender
+                MediaStore.createWriteRequest(
+                    context.contentResolver, failed.map { it.mediaStoreRequestUri() }
+                ).intentSender
             }.getOrNull()
             if (sender != null) {
                 pendingWrite = {
                     failed.all { item ->
                         runCatching {
                             context.contentResolver.update(
-                                item.uri,
-                                ContentValues().apply {
-                                    put(MediaStore.MediaColumns.IS_TRASHED, 0)
-                                },
+                                item.mediaStoreRequestUri(),
+                                restoreValues(),
                                 null,
                                 null
                             ) > 0
@@ -776,46 +728,42 @@ private fun AppContent(
     }
 
     fun captureFrame(item: MediaItem, positionMs: Long) {
-        withStorageWrite {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val retriever = MediaMetadataRetriever()
-                        retriever.setDataSource(context, item.uri)
-                        val frame = retriever.getFrameAtTime(
-                            positionMs * 1000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                        ) ?: retriever.getFrameAtTime()
-                        retriever.release()
-                        if (frame == null) false else {
-                            val saved = saveBitmapToGallery(
-                                context, frame, "Frame_${fileStamp()}.jpg", "image/jpeg"
-                            )
-                            frame.recycle()
-                            saved
-                        }
-                    }.getOrDefault(false)
-                }
-                if (ok) {
-                    state.refresh()
-                    toast("Frame saved to Pictures/Aperture")
-                } else {
-                    toast("Could not save this frame")
-                }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    retriever.setDataSource(context, item.uri)
+                    val frame = retriever.getFrameAtTime(
+                        positionMs * 1000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    ) ?: retriever.getFrameAtTime()
+                    retriever.release()
+                    if (frame == null) false else {
+                        val saved = saveBitmapToGallery(
+                            context, frame, "Frame_${fileStamp()}.jpg", "image/jpeg"
+                        )
+                        frame.recycle()
+                        saved
+                    }
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                state.refresh()
+                toast("Frame saved to Pictures/Aperture")
+            } else {
+                toast("Could not save this frame")
             }
         }
     }
 
     fun convertPdf(item: MediaItem) {
-        withStorageWrite {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) { saveItemAsPdf(context, item) }
-                if (ok) {
-                    state.refresh()
-                    toast("PDF saved to Downloads/Aperture")
-                } else {
-                    toast("Could not make a PDF")
-                }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { saveItemAsPdf(context, item) }
+            if (ok) {
+                state.refresh()
+                toast("PDF saved to Downloads/Aperture")
+            } else {
+                toast("Could not make a PDF")
             }
         }
     }
@@ -850,22 +798,20 @@ private fun AppContent(
     }
 
     fun convertCompatible(item: MediaItem) {
-        withStorageWrite {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    val bitmap = decodeSampledBitmap(context.contentResolver, item.uri, 4096)
-                        ?: return@withContext false
-                    val name = item.name.substringBeforeLast('.') + ".jpg"
-                    val saved = saveBitmapToGallery(context, bitmap, name, "image/jpeg")
-                    bitmap.recycle()
-                    saved
-                }
-                if (ok) {
-                    state.refresh()
-                    toast("Saved as JPG in Pictures/Aperture")
-                } else {
-                    toast("Could not convert this item")
-                }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val bitmap = decodeSampledBitmap(context.contentResolver, item.uri, 4096)
+                    ?: return@withContext false
+                val name = item.name.substringBeforeLast('.') + ".jpg"
+                val saved = saveBitmapToGallery(context, bitmap, name, "image/jpeg")
+                bitmap.recycle()
+                saved
+            }
+            if (ok) {
+                state.refresh()
+                toast("Saved as JPG in Pictures/Aperture")
+            } else {
+                toast("Could not convert this item")
             }
         }
     }
@@ -1460,7 +1406,7 @@ private fun AppContent(
                     val newName = withPreservedExtension(rawName, item.name)
                     if (newName != item.name) {
                         performWrite(
-                            uri = item.uri,
+                            item = item,
                             values = ContentValues().apply {
                                 put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
                             },
@@ -1925,10 +1871,8 @@ private fun PermissionScreen(
             )
             Spacer(Modifier.height(24.dp))
             PermissionStep("1. Photos and videos", hasMedia, if (hasMedia) "Granted" else "Allow", onAllowMedia)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Spacer(Modifier.height(10.dp))
-                PermissionStep("2. All files access", hasAllFiles, if (hasAllFiles) "Granted" else "Open", onOpenAllFiles)
-            }
+            Spacer(Modifier.height(10.dp))
+            PermissionStep("2. All files access", hasAllFiles, if (hasAllFiles) "Granted" else "Open", onOpenAllFiles)
             Spacer(Modifier.height(24.dp))
             if (hasMedia) {
                 PillButton(text = "Continue", onClick = onContinue)
@@ -2028,20 +1972,6 @@ private fun CrashReportScreen(text: String, onDismiss: () -> Unit) {
 private fun fileStamp(): String =
     SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
-private fun uniqueFile(dir: File, name: String): File {
-    var file = File(dir, name)
-    if (!file.exists()) return file
-    val dot = name.lastIndexOf('.')
-    val base = if (dot > 0) name.substring(0, dot) else name
-    val ext = if (dot > 0) name.substring(dot) else ""
-    var index = 1
-    while (file.exists()) {
-        file = File(dir, "${base}_$index$ext")
-        index++
-    }
-    return file
-}
-
 private fun decodeSampledBitmap(resolver: ContentResolver, uri: Uri, maxDim: Int): Bitmap? {
     return runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -2117,30 +2047,17 @@ private fun copyItemToAlbum(context: Context, item: MediaItem, album: String): B
             } else {
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, item.mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$baseDir/$album/")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val uri = resolver.insert(collection, values) ?: return@runCatching false
-                resolver.openOutputStream(uri)?.use { output -> source.copyTo(output) } ?: return@runCatching false
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
-                true
-            } else {
-                val dir = File(Environment.getExternalStoragePublicDirectory(baseDir), album).apply { mkdirs() }
-                val file = uniqueFile(dir, item.name)
-                FileOutputStream(file).use { output -> source.copyTo(output) }
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, item.mime)
-                    @Suppress("DEPRECATION")
-                    put(MediaStore.MediaColumns.DATA, file.absolutePath)
-                }
-                resolver.insert(collection, values) != null
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, item.mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$baseDir/$album/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
+            val uri = resolver.insert(collection, values) ?: return@runCatching false
+            resolver.openOutputStream(uri)?.use { output -> source.copyTo(output) } ?: return@runCatching false
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+            true
         }.getOrDefault(false)
     }
 }
@@ -2154,37 +2071,20 @@ private fun saveBitmapToGallery(
     val resolver = context.contentResolver
     val format = if (mime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
     return runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Aperture/")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: return@runCatching false
-            val written = resolver.openOutputStream(uri)?.use { out ->
-                bitmap.compress(format, 92, out)
-            } ?: return@runCatching false
-            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            resolver.update(uri, done, null, null)
-            written
-        } else {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "Aperture"
-            ).apply { mkdirs() }
-            val file = uniqueFile(dir, displayName)
-            val written = FileOutputStream(file).use { out -> bitmap.compress(format, 92, out) }
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                @Suppress("DEPRECATION")
-                put(MediaStore.MediaColumns.DATA, file.absolutePath)
-            }
-            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            written
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Aperture/")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return@runCatching false
+        val written = resolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(format, 92, out)
+        } ?: return@runCatching false
+        val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+        resolver.update(uri, done, null, null)
+        written
     }.getOrDefault(false)
 }
 
@@ -2207,34 +2107,24 @@ private fun saveItemAsPdf(context: Context, item: MediaItem): Boolean {
         document.finishPage(page)
         val name = item.name.substringBeforeLast('.') + ".pdf"
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-                    put(
-                        MediaStore.MediaColumns.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_DOWNLOADS}/Aperture/"
-                    )
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return@runCatching false
-                val written = resolver.openOutputStream(uri)?.use { out ->
-                    document.writeTo(out)
-                    true
-                } ?: return@runCatching false
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
-                written
-            } else {
-                val dir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                    "Aperture"
-                ).apply { mkdirs() }
-                val file = uniqueFile(dir, name)
-                FileOutputStream(file).use { out -> document.writeTo(out) }
-                true
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_DOWNLOADS}/Aperture/"
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching false
+            val written = resolver.openOutputStream(uri)?.use { out ->
+                document.writeTo(out)
+                true
+            } ?: return@runCatching false
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+            written
         }.getOrDefault(false)
     } finally {
         document.close()

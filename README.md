@@ -5,7 +5,7 @@
 <h1 align="center">Aperture</h1>
 
 <p align="center">
-  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 8.0+"></a>
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-11.0%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 11.0+"></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=for-the-badge&amp;logo=kotlin&amp;logoColor=white" alt="Kotlin"></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-2026.12-4285F4?style=for-the-badge&amp;logo=jetpackcompose&amp;logoColor=white" alt="Jetpack Compose"></a>
   <a href="https://m3.material.io"><img src="https://img.shields.io/badge/Material%203-dark-000000?style=for-the-badge&amp;logo=materialdesign&amp;logoColor=white" alt="Material 3"></a>
@@ -19,7 +19,7 @@ No account. No cloud uploads. No ads.
 
 - **Latest APK:** [`dist/aperture.apk`](dist/aperture.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/aperture.apk)
 - **GitHub release:** [Aperture releases](https://github.com/Hk-178/Aperture/releases/latest) — [download `aperture.apk`](https://github.com/Hk-178/Aperture/releases/latest/download/aperture.apk)
-- **Requires:** Android 8.0 or newer
+- **Requires:** Android 11.0 or newer
 - Signed release build with all four common CPU architectures.
 
 ## Screenshots
@@ -48,7 +48,7 @@ Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
 - **Delete and recover:** animated delete, Recently deleted with restore or permanent delete, bulk actions and selective restore. With All files access, deletion and restore go directly through media storage; otherwise Android's confirmation dialog is used.
 - **Settings:** Back up to Google Photos, sort order, muted autoplay, edited-file saving behaviour, permissions, About, and Help & feedback.
 - **Create:** large black-and-white Photo Editor, Video Editor and Collage Maker cards with monochrome white icons and short descriptions; each opens a Coming soon page for now.
-- **Glass on older Android:** liquid glass blur and lens effects work where Android supports them (blur on Android 12+, lens refraction on Android 13+). On older versions, glass surfaces fall back to dark translucent or solid surfaces; the rest of the app works normally.
+- **Glass on older Android:** liquid glass blur and lens effects work where Android supports them (blur on Android 12+, lens refraction on Android 13+). On Android 11, glass surfaces fall back to dark translucent or solid surfaces; the rest of the app works normally.
 - **Motion:** Aperture respects Android's "Remove animations" setting and snaps transitions when it is enabled. Menu, dialog and sheet pop-ups use a bouncy spring from their trigger and animate closed; search, selection bars, picker/overlay pages, album sub-pages and Settings sub-pages slide in and out; closing Settings returns to the tab it was opened from; photo, album, Cleanup and Recently deleted grids animate rearrangements after filtering, searching, sorting or pinning. A glass scroll pill floats in the right-edge scroll lane on scrollable pages, and the existing album and viewer open/close transforms are preserved.
 
 ## Back up to Google Photos
@@ -63,7 +63,6 @@ Permissions used:
 
 - **Photos and videos** — read your media library.
 - **All files access** — edit, move and delete media directly without repeated system prompts.
-- **Storage write** — only on Android 9 and lower, for saved frames and JPG copies.
 - **Set wallpaper** — apply a photo or video as wallpaper.
 
 ## Yet to implement

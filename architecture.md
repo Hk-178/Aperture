@@ -130,9 +130,9 @@ Contains all composable functions organized by concern:
 
 ### 8. Permissions Handling
 - Runtime permissions for MediaStore access:
-  - Android 13+: `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED`
-  - Android 12 and lower: `READ_EXTERNAL_STORAGE`
-  - Android 32+: `MANAGE_MEDIA` for trash operations
+  - Android 13+: `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`
+  - Android 14+: `READ_MEDIA_VISUAL_USER_SELECTED` for partial media access
+  - Android 11-12: `READ_EXTERNAL_STORAGE`
 - `allFilesAccess` permission via `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`
 - Permission state tracked in `GalleryState` and UI
 
@@ -143,9 +143,10 @@ Contains all composable functions organized by concern:
 - **PhotoInfo**: EXIF data (GPS, camera details, resolution, size, duration)
 
 ### 10. Trash and Deletion
-- **Android 31+ (R)**: `MANAGE_MEDIA` permission for direct trash
-- **Android 9 and lower**: Storage write permission for direct deletion
-- **Android 10-30**: Storage write permission, falls back to system trash dialog
+- **All files access**: `IS_TRASHED=1` is written directly through MediaStore (MediaProvider derives `DATE_EXPIRES` itself); restore writes `IS_TRASHED=0` the same way.
+- **Fallback (system dialogs)**: `MediaStore.createTrashRequest`, `createDeleteRequest` and `createWriteRequest` only accept media-collection item URIs (`images/media/#`, `video/media/#`), not the generic `file/#` rows used by the gallery queries. `MediaItem.mediaStoreRequestUri()` translates each item to its images/video collection URI before requesting or retrying an operation.
+- Permanent delete first calls `ContentResolver.delete` on the media URI; anything MediaProvider refuses (for example non-owned pending/trashed items) is sent to the system delete dialog.
+- MediaProvider on Android 15 gates direct mutation and file access of pending/trashed items on ownership, requiring All files access for direct operations on items created by other apps.
 - Crash reports include: SDK version, device info, screen context, error message, stack trace
 
 ## Data Flow
@@ -186,7 +187,7 @@ Contains all composable functions organized by concern:
 - **androidx.activity:activity-compose:1.13.0**
 - **Coil 3.7.0**: `coil-compose`, `coil-video`
 - **Backdrop 2.0.2**: `io.github.kyant0:backdrop` from Maven Central (liquid glass effects)
-- **Android SDK**: 37.2, minSdk 26, targetSdk 37.2
+- **Android SDK**: 37.2, minSdk 30 (Android 11), targetSdk 37.2
 - **Kotlin**: 2.5.0
 - **Gradle**: 9.9.3
 

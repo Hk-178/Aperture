@@ -199,6 +199,22 @@ data class MediaItem(
     val isContactAvatarSource: Boolean = !isVideo
 }
 
+/**
+ * MediaStore.createTrashRequest/createDeleteRequest/createWriteRequest only accept item URIs
+ * from the media collections (images/video/audio). Aperture reads rows from the generic "file"
+ * collection, and MediaProvider rejects those IDs for non-subtitle items with
+ * "All requested items must be Media items". Translate the row to its media collection first.
+ */
+fun MediaItem.mediaStoreRequestUri(): Uri {
+    val volume = volumeName.ifBlank { MediaStore.VOLUME_EXTERNAL_PRIMARY }
+    val collection = if (isVideo) {
+        MediaStore.Video.Media.getContentUri(volume)
+    } else {
+        MediaStore.Images.Media.getContentUri(volume)
+    }
+    return ContentUris.withAppendedId(collection, id)
+}
+
 private val HDR_NAME_PATTERN = Regex(
     "(?i)(?:^|[\\s._-])(?:hdr(?:10\\+?|\\+)?|hlg|dolby[\\s._-]?vision|dovi)(?:$|[\\s._-])"
 )
@@ -371,9 +387,7 @@ class GalleryState(
         refreshJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val list = runCatching { queryMedia(context, localFavourites) }.getOrDefault(emptyList())
-                val trash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    runCatching { queryTrashed(context) }.getOrDefault(emptyList())
-                } else emptyList()
+                val trash = runCatching { queryTrashed(context) }.getOrDefault(emptyList())
                 list to trash
             }
             items = loaded.first
@@ -584,20 +598,16 @@ private fun writeLongSet(prefs: android.content.SharedPreferences, key: String, 
 private fun readList(prefs: android.content.SharedPreferences, key: String): List<String>? =
     prefs.getString(key, null)?.split('\n')?.filter { it.isNotBlank() }
 
-fun externalVolumes(context: Context): List<String> {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return listOf("external")
-    return runCatching {
+fun externalVolumes(context: Context): List<String> =
+    runCatching {
         MediaStore.getExternalVolumeNames(context).toList().ifEmpty { listOf("external") }
     }.getOrDefault(listOf("external"))
-}
 
 private fun queryMedia(context: Context, localFavourites: Set<Long>): List<MediaItem> {
     val selection = buildString {
         append(MediaStore.Files.FileColumns.MEDIA_TYPE).append(" IN (?, ?)")
         append(" AND ").append(MediaStore.MediaColumns.SIZE).append(" > 0")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            append(" AND ").append(MediaStore.MediaColumns.IS_PENDING).append(" = 0")
-        }
+        append(" AND ").append(MediaStore.MediaColumns.IS_PENDING).append(" = 0")
     }
     val args = arrayOf(
         MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
@@ -891,7 +901,6 @@ private fun querySearch(context: Context, rawQuery: String, localFavourites: Set
 }
 
 private fun queryTrashed(context: Context): List<MediaItem> {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
     val projection = arrayOf(
         MediaStore.MediaColumns._ID,
         MediaStore.MediaColumns.DISPLAY_NAME,
@@ -1005,7 +1014,7 @@ fun requiredMediaPermissions(): Array<String> = when {
 }
 
 fun hasAllFilesAccess(): Boolean =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.R || runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+    runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
 
 fun hasMediaPermission(context: Context): Boolean {
     val permissions = when {

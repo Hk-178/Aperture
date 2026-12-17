@@ -4,12 +4,12 @@ This file contains Aperture's release history, implementation details, build ins
 
 ## Current release
 
-- **Version/date:** 1.0.2 / 2026-12-17
+- **Version/date:** 1.0.3 / 2026-12-17
 - **APK:** `dist/aperture.apk` (release asset `aperture.apk`)
-- **Size:** 1,518,350 bytes (~1.45 MiB)
-- **SHA-256:** `2057fe218f7760948238b33e4058b94f300439903665bce4986682f235d0eda4`
+- **Size:** 1,487,422 bytes (~1.42 MiB)
+- **SHA-256:** `d42a497b147a69b6ad8126e084c130046877c43d70451d3bf9cb036ffb173255`
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
-- **What's new:** follow-up motion and playback polish — Settings, More albums, Cleanup suggestions and Recently deleted slide back off on close, and closing Settings returns to the tab it was opened from (Photos, Albums or Create). Album sub-pages without a shared-element cover (Private and media categories such as GIFs and HDR) slide in from the right and back out. Neighbouring videos are preloaded in the viewer and the outgoing player stays prepared during a swipe so video-to-video paging hands off smoothly. A floating glass scroll pill now sits in the right-edge scroll lane on Photos and scrollable albums, settings and cleanup pages, keeping the fast-scroll drag and date bubble. The existing album and viewer open/close transforms are unchanged.
+- **What's new:** Android 15 delete, trash and restore fixes — MediaStore request dialogs now receive media-collection item URIs instead of generic file URIs, direct trash no longer writes the derived `DATE_EXPIRES` column and only failed items fall back to the system dialog. Settings no longer shows a floating scroll pill and its root layout fits without scrolling, keeping scroll only as a fallback. Minimum Android version is now Android 11 (API 30); legacy `WRITE_EXTERNAL_STORAGE`, `requestLegacyExternalStorage` and pre-Android-11 branches were removed.
 - **Signing certificate SHA-256:** `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
 
 ## Build and toolchain
@@ -21,7 +21,7 @@ Aperture uses the same current Android toolchain as Backdrop:
 - Android Gradle Plugin 9.5.3
 - Kotlin 2.5.0
 - `compileSdk` / `targetSdk` 37.2
-- `minSdk` 26 (Android 8.0)
+- `minSdk` 30 (Android 11)
 - Android SDK Platform 37.2 and Build-Tools 37.0.0
 
 ```bash
@@ -69,9 +69,8 @@ The app does not use a database, navigation library, image-loading network stack
 
 ## Permissions
 
-- `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 12 and lower)
+- `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 11-12)
 - `READ_MEDIA_VISUAL_USER_SELECTED` (Android 14+ partial media access)
-- `WRITE_EXTERNAL_STORAGE` only on Android 9 and lower, for saving frames and JPG copies
 - `SET_WALLPAPER` for "Set as wallpaper"
 - `MANAGE_EXTERNAL_STORAGE` (All files access) for direct MediaStore edits and moving items to Recently deleted without the system dialog
 - `ACCESS_MEDIA_LOCATION` for location metadata in the info panel and sharing options
@@ -94,7 +93,7 @@ See [`architecture.md`](architecture.md) and [`agent.md`](agent.md) for the deta
   - **Rearrangements:** Photos grid tiles use `animateItem` placement plus a short fade when columns, filter, edited state, search or sort changes; the empty/loading state fades/scales. Album pinned grids keep `animateBounds`, the More albums row uses `animateItem`, and album search results fade; Cleanup and Trash grids use `animateItem` placement and fade. The album Custom layout sheet still slides down to close, and the existing album open/close and viewer open/close container transforms were not modified.
   - **Remove animations:** with system animation scale at zero, all menus, dialogs, page slides, grid fades and scrim animations snap directly to their end state.
 - **Album rows and cards:** Media type / More card rows use plain clickable without press-scale so starting a scroll over the card no longer wiggles it. Create uses large strictly black-and-white gradient cards with white monochrome icons and descriptions that route to the existing Coming soon page. All UI icons are monochrome white/black; the viewer favourite heart stays white in both outline and filled states. The viewer bottom toolbar has share, favourite, info and delete (no edit action); the Settings UI only exposes implemented options (sharing toggles and Private album toggle are hidden while their internal preferences remain readable).
-- **Glass and blur:** liquid glass is used for the bottom nav bar, round top buttons, small popup menus and the floating scroll pill in the right-edge scroll lane (Photos, Albums, More albums, Cleanup, Recently deleted, Settings and About). Backdrop uses `RenderEffect` blur on Android 12+ and lens refraction on Android 13+; on Android 8–11 surfaces fall back to dark translucent/solid tints without blur, and the app still runs normally. The progressive blur header uses AGSL on Android 13+ with a 16-layer fallback on Android 12 and older. Viewer transitions skip the underlying glass blur to avoid flicker.
+- **Glass and blur:** liquid glass is used for the bottom nav bar, round top buttons, small popup menus and the floating scroll pill in the right-edge scroll lane (Photos, Albums, More albums, Cleanup, Recently deleted, Settings and About). Backdrop uses `RenderEffect` blur on Android 12+ and lens refraction on Android 13+; on Android 11 surfaces fall back to dark translucent/solid tints without blur, and the app still runs normally. The progressive blur header uses AGSL on Android 13+ with a 16-layer fallback on Android 12 and older. Viewer transitions skip the underlying glass blur to avoid flicker.
 - **Themes:** dark-only palette; settings and hidden-item lists are stored in `SharedPreferences`.
 - **Hidden items:** app-level filtering only; files are not encrypted or removed from other apps.
 
@@ -120,6 +119,7 @@ All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icon
 
 ### 2026-12-17
 
+- Local 1.0.3 build (not yet pushed/published): Android 15 delete/trash/restore fix — media-collection URIs for MediaStore requests, no read-only `DATE_EXPIRES` write, per-item fallback to the system dialog; Settings scroll pill removed and root layout fits; minimum Android raised to 11 (API 30), legacy write permission and pre-R branches removed; versionCode 4, versionName 1.0.3.
 - `1373a6d` — Motion and playback follow-up (v1.0.2): full-size overlay placeholder restores slide-back exits for Settings, More albums, Cleanup suggestions and Recently deleted; Settings closes back to its originating tab; album sub-pages without a shared-element cover slide in/back out; adjacent viewer videos preload and the outgoing player is kept prepared for smooth swipes; floating glass scroll pill in the right-edge scroll lane across Photos, albums, cleanup and settings screens; versionCode 3, versionName 1.0.2.
 - `5f309a1` — Motion polish (v1.0.1): bouncy origin-aware pop-ups with exit transitions, slide-in/slide-off page and bar transitions, animated grid/section rearrangements after filter/search/sort/pin changes; preserved album and viewer open/close transforms; bumped version to 1.0.1 (versionCode 2).
 

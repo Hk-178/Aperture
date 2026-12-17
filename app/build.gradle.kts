@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.aperture.gallery"
-        minSdk = 26
+        minSdk = 30
         targetSdk = 37
         versionCode = 4
         versionName = "1.0.3"
