@@ -130,6 +130,7 @@ fun PhotosScreen(
     scrollToId: Long? = null,
     scrollNonce: Int = 0,
     quickTypePage: Boolean = false,
+    transition: ViewerTransitionState? = null,
     onOpenViewer: (List<MediaItem>, Int, Rect?) -> Unit,
     onOpenSettings: () -> Unit,
     deletingPhotos: List<DeletingPhoto> = emptyList()
@@ -237,11 +238,13 @@ fun PhotosScreen(
         animationSpec = appSpringSpec(animations),
         label = "header-fade"
     )
-    val dim by animateFloatAsState(
-        targetValue = if (viewerOpen) 1f else 0f,
-        animationSpec = appSpringSpec(animations),
-        label = "viewer-dim"
-    )
+    val dim = if (viewerOpen && transition != null) {
+        (transition.clipProgress.value * (1f - transition.dragProgress.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+    } else if (viewerOpen) {
+        1f
+    } else {
+        0f
+    }
 
     BackHandler(
         enabled = menuOpen || (!pickerMode && state.selecting) || (!pickerMode && state.searchOpen) || (pickerMode && state.selectedIds.isNotEmpty())

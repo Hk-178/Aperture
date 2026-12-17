@@ -1129,6 +1129,7 @@ private fun AppContent(
                         hiddenThumbId = hiddenThumbId,
                         scrollToId = viewerScrollId,
                         scrollNonce = viewerScrollNonce,
+                        transition = viewerTransition,
                         onOpenViewer = { list, index, origin -> openViewer(list, index, origin) },
                         onOpenSettings = { openSettings() },
                         deletingPhotos = deletingPhotos
@@ -1392,6 +1393,7 @@ private fun AppContent(
                     scrollToId = viewerScrollId,
                     scrollNonce = viewerScrollNonce,
                     deletingPhotos = deletingPhotos,
+                    transition = viewerTransition,
                     onClose = {
                         albumPage = null
                         tab = MainTab.ALBUMS
@@ -1655,6 +1657,7 @@ private fun AlbumPageHost(
     scrollToId: Long?,
     scrollNonce: Int,
     deletingPhotos: List<DeletingPhoto>,
+    transition: ViewerTransitionState,
     onClose: () -> Unit,
     onAddItems: (String) -> Unit,
     onOpenViewer: (List<MediaItem>, Int, ComposeRect?) -> Unit,
@@ -1793,6 +1796,7 @@ private fun AlbumPageHost(
                 scrollNonce = scrollNonce,
                 quickTypePage = quickTypeForKey(page.key) != null,
                 deletingPhotos = deletingPhotos,
+                transition = transition,
                 onOpenViewer = onOpenViewer,
                 onOpenSettings = onOpenSettings
             )
