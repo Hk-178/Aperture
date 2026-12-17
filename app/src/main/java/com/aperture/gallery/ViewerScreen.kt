@@ -146,24 +146,30 @@ private class VideoHandle(initialMuted: Boolean, initialAspect: Float = 16f / 9f
     var surfaceTexture: SurfaceTexture? = null
     private var pendingPlay = false
 
-    fun prepare(context: Context, item: MediaItem, autoPlay: Boolean, motion: MotionPhotoInfo? = null) {
+    suspend fun prepare(context: Context, item: MediaItem, autoPlay: Boolean, motion: MotionPhotoInfo? = null) {
         val st = surfaceTexture ?: return
         if (player != null) return
+        val mp = MediaPlayer()
+        player = mp
         runCatching {
-            val mp = MediaPlayer()
-            player = mp
             mp.setSurface(Surface(st))
-            if (motion != null) {
-                context.contentResolver.openFileDescriptor(item.uri, "r")?.use { pfd ->
-                    val fis = java.io.FileInputStream(pfd.fileDescriptor)
-                    try {
-                        mp.setDataSource(fis.fd, motion.videoOffset, motion.videoLength)
-                    } finally {
-                        runCatching { fis.close() }
-                    }
-                } ?: throw IllegalStateException("No file descriptor for motion photo")
-            } else {
-                mp.setDataSource(context, item.uri)
+            withContext(Dispatchers.IO) {
+                if (motion != null) {
+                    context.contentResolver.openFileDescriptor(item.uri, "r")?.use { pfd ->
+                        val fis = java.io.FileInputStream(pfd.fileDescriptor)
+                        try {
+                            mp.setDataSource(fis.fd, motion.videoOffset, motion.videoLength)
+                        } finally {
+                            runCatching { fis.close() }
+                        }
+                    } ?: throw IllegalStateException("No file descriptor for motion photo")
+                } else {
+                    mp.setDataSource(context, item.uri)
+                }
+            }
+            if (player !== mp) {
+                runCatching { mp.release() }
+                return
             }
             mp.isLooping = true
             mp.setOnPreparedListener { p ->
@@ -191,6 +197,8 @@ private class VideoHandle(initialMuted: Boolean, initialAspect: Float = 16f / 9f
         }.onFailure {
             Log.e(VIDEO_TAG, "MediaPlayer prepare failed", it)
             prepared = false
+            if (player === mp) player = null
+            runCatching { mp.release() }
         }
     }
 
@@ -2292,6 +2300,12 @@ private fun VideoPage(
         }
     }
 
+    LaunchedEffect(isCurrent, transition.phase) {
+        if (isCurrent && transition.phase == ViewerPhase.Closing) {
+            handle.pause(resetAutoStart = false)
+        }
+    }
+
     suspend fun springBackFromDrag(velocity: Offset, heightPx: Float) {
         if (transition.phase != ViewerPhase.Dragging && transition.phase != ViewerPhase.Settling) return
         transition.phase = ViewerPhase.Settling
@@ -2534,12 +2548,14 @@ private fun VideoPage(
                                     handle.textureView = this@apply
                                     handle.surfaceTexture = st
                                     if (preloadState.value) {
-                                        handle.prepare(
-                                            ctx,
-                                            item,
-                                            isCurrentState.value && autoplayState.value,
-                                            motionInfoState.value
-                                        )
+                                        scope.launch {
+                                            handle.prepare(
+                                                ctx,
+                                                item,
+                                                isCurrentState.value && autoplayState.value,
+                                                motionInfoState.value
+                                            )
+                                        }
                                     }
                                 }
 
