@@ -14,10 +14,13 @@ import android.graphics.BitmapFactory
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.pdf.PdfDocument
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.util.Log
 import android.os.Bundle
 import android.os.Environment
@@ -49,6 +52,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,6 +151,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var imageLoader: ImageLoader
     private var observers: List<ContentObserver> = emptyList()
     private var resumeTick by mutableStateOf(0)
+    private var appUnlocked by mutableStateOf(true)
+    private var showingSystemAuth = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -157,6 +163,7 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
 
         galleryState = GalleryState(applicationContext, appScope)
+        appUnlocked = !galleryState.appLockEnabled || !canUseAppLock(this)
 
         imageLoader = ImageLoader.Builder(applicationContext)
             .components {
@@ -196,7 +203,9 @@ class MainActivity : ComponentActivity() {
                 state = galleryState,
                 imageLoader = imageLoader,
                 permissionTick = resumeTick,
-                onPermissionTick = { resumeTick++ }
+                onPermissionTick = { resumeTick++ },
+                appUnlocked = appUnlocked,
+                onRequestUnlock = { requestAppUnlock() }
             )
         }
     }
@@ -206,6 +215,65 @@ class MainActivity : ComponentActivity() {
         resumeTick++
         if (::galleryState.isInitialized && hasMediaPermission(this)) {
             galleryState.refresh()
+        }
+        if (::galleryState.isInitialized && galleryState.appLockEnabled && !appUnlocked && !showingSystemAuth) {
+            requestAppUnlock()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::galleryState.isInitialized && galleryState.appLockEnabled && !showingSystemAuth && !isChangingConfigurations) {
+            appUnlocked = false
+        }
+    }
+
+    private fun canUseAppLock(context: Context = this): Boolean {
+        val bm = context.getSystemService(BiometricManager::class.java) ?: return false
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return bm.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun requestAppUnlock() {
+        if (showingSystemAuth || appUnlocked) return
+        if (!canUseAppLock(this)) {
+            appUnlocked = true
+            return
+        }
+        showingSystemAuth = true
+        val executor = mainExecutor
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                showingSystemAuth = false
+                appUnlocked = true
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                showingSystemAuth = false
+                // User cancelled/backed out; stay locked and show the lock screen.
+                if (!appUnlocked) {
+                    // no-op: lock overlay remains visible
+                }
+            }
+
+            override fun onAuthenticationFailed() {
+                // Biometric not recognized; system prompt handles retry.
+            }
+        }
+        try {
+            val prompt = BiometricPrompt.Builder(this)
+                .setTitle("Unlock Aperture")
+                .setSubtitle("Use your device screen lock")
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+                .build()
+            prompt.authenticate(CancellationSignal(), executor, callback)
+        } catch (_: Throwable) {
+            showingSystemAuth = false
+            appUnlocked = true
         }
     }
 
@@ -217,11 +285,50 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun AppLockScreen(onUnlock: () -> Unit) {
+    val pal = LocalPalette.current
+    LaunchedEffect(Unit) { onUnlock() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pal.bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "Aperture is locked",
+                color = pal.text,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Use your device screen lock to continue",
+                color = pal.muted,
+                fontSize = 14.sp
+            )
+            Spacer(Modifier.height(24.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .clickable(onClick = onUnlock)
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+            ) {
+                Text(text = "Unlock", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ApertureApp(
     state: GalleryState,
     imageLoader: ImageLoader,
     permissionTick: Int,
-    onPermissionTick: () -> Unit
+    onPermissionTick: () -> Unit,
+    appUnlocked: Boolean,
+    onRequestUnlock: () -> Unit
 ) {
     val context = LocalContext.current
     val animations = remember(permissionTick) { systemAnimationsEnabled(context) }
@@ -241,7 +348,9 @@ private fun ApertureApp(
                 imageLoader = imageLoader,
                 permissionTick = permissionTick,
                 onPermissionTick = onPermissionTick,
-                animations = animations
+                animations = animations,
+                appUnlocked = appUnlocked,
+                onRequestUnlock = onRequestUnlock
             )
         }
     }
@@ -269,7 +378,9 @@ private fun AppContent(
     imageLoader: ImageLoader,
     permissionTick: Int,
     onPermissionTick: () -> Unit,
-    animations: Boolean
+    animations: Boolean,
+    appUnlocked: Boolean,
+    onRequestUnlock: () -> Unit
 ) {
     val context = LocalContext.current
     val palette = LocalPalette.current
@@ -278,6 +389,11 @@ private fun AppContent(
     val hasPermission = remember(permissionTick) { hasMediaPermission(context) }
     val hasAllFiles = remember(permissionTick) { hasAllFilesAccess() }
     val needsAllFilesSetup = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+    if (state.appLockEnabled && !appUnlocked) {
+        AppLockScreen(onUnlock = onRequestUnlock)
+        return
+    }
     val needsSetup = hasPermission && !hasAllFiles && needsAllFilesSetup
     var permissionsSkipped by rememberSaveable { mutableStateOf(false) }
 

@@ -63,6 +63,7 @@ private const val KEY_HIDDEN = "hidden_items"
 private const val KEY_FAVOURITES = "local_favourites"
 private const val KEY_EDITED = "local_edited"
 private const val KEY_ERASE_EXIF = "erase_exif_on_share"
+private const val KEY_APP_LOCK = "app_lock_enabled"
 private const val KEY_COMPAT_SHARE = "compat_share"
 private const val KEY_EDIT_SAVING = "edit_saving"
 private const val KEY_EMPTY_ALBUMS = "empty_albums"
@@ -430,6 +431,8 @@ class GalleryState(
         private set
     var eraseExifOnShare by mutableStateOf(prefs.getBoolean(KEY_ERASE_EXIF, false))
         private set
+    var appLockEnabled by mutableStateOf(prefs.getBoolean(KEY_APP_LOCK, false))
+        private set
     var compatShare by mutableStateOf(prefs.getBoolean(KEY_COMPAT_SHARE, false))
         private set
     var editSaving by mutableStateOf(
@@ -580,6 +583,11 @@ class GalleryState(
     fun updateEraseExifOnShare(value: Boolean) {
         eraseExifOnShare = value
         prefs.edit().putBoolean(KEY_ERASE_EXIF, value).apply()
+    }
+
+    fun updateAppLockEnabled(value: Boolean) {
+        appLockEnabled = value
+        prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
     }
 
     fun updateCompatShare(value: Boolean) {

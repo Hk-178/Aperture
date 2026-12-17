@@ -838,11 +838,14 @@ fun ReorderableAlbumGrid(
             if (activeKey != null) {
                 val album = albums.firstOrNull { it.key == activeKey }
                 if (album != null && dragSize != IntSize.Zero) {
-                    val x = dragRoot.x - gridOrigin.x - grabOffset.x
-                    val y = dragRoot.y - gridOrigin.y - grabOffset.y
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                            .offset {
+                                IntOffset(
+                                    (dragRoot.x - gridOrigin.x - grabOffset.x).roundToInt(),
+                                    (dragRoot.y - gridOrigin.y - grabOffset.y).roundToInt()
+                                )
+                            }
                             .zIndex(6f)
                             .then(
                                 with(density) {

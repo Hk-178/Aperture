@@ -714,6 +714,8 @@ fun ViewerScreen(
                                                 abs(page - pagerState.settledPage) <= 1,
                                             overlaysVisible = uiVisible && !infoOpen,
                                             infoOpen = infoOpen,
+                                            animations = animations,
+                                            transition = transitionState,
                                             handles = videoHandles,
                                             bandTopPx = bandTopPx,
                                             bottomChromePx = bottomChromePx,
@@ -726,6 +728,9 @@ fun ViewerScreen(
                                                     infoOpen = true
                                                     uiVisible = true
                                                 }
+                                            },
+                                            onSwipeClose = { velocity ->
+                                                if (isCurrent) requestClose(velocity)
                                             },
                                             onContentReady = {
                                                 if (isCurrent) pagerReady = true
@@ -2211,6 +2216,8 @@ private fun VideoPage(
     preload: Boolean,
     overlaysVisible: Boolean,
     infoOpen: Boolean,
+    animations: Boolean,
+    transition: ViewerTransitionState,
     handles: MutableMap<Long, VideoHandle>,
     bandTopPx: Float,
     bottomChromePx: Float,
@@ -2219,10 +2226,12 @@ private fun VideoPage(
     onToggleUi: () -> Unit,
     onDismissInfo: () -> Unit,
     onSwipeUp: () -> Unit,
+    onSwipeClose: (Offset) -> Unit,
     onContentReady: () -> Unit,
     motionInfo: MotionPhotoInfo? = null
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val onContentReadyState = rememberUpdatedState(onContentReady)
     val initialAspect = remember(item.id) {
         (cachedMediaAspect(imageLoader, item) ?: aspectOf(item)).coerceIn(0.1f, 10f)
@@ -2236,6 +2245,7 @@ private fun VideoPage(
     val onToggleUiState = rememberUpdatedState(onToggleUi)
     val onDismissInfoState = rememberUpdatedState(onDismissInfo)
     val onSwipeUpState = rememberUpdatedState(onSwipeUp)
+    val onSwipeCloseState = rememberUpdatedState(onSwipeClose)
     val motionInfoState = rememberUpdatedState(motionInfo)
 
     DisposableEffect(item.id) {
@@ -2282,6 +2292,40 @@ private fun VideoPage(
         }
     }
 
+    suspend fun springBackFromDrag(velocity: Offset, heightPx: Float) {
+        if (transition.phase != ViewerPhase.Dragging && transition.phase != ViewerPhase.Settling) return
+        transition.phase = ViewerPhase.Settling
+        if (!animations) {
+            transition.translation.snapTo(Offset.Zero)
+            transition.scale.snapTo(1f)
+            transition.dragProgress = 0f
+            transition.phase = ViewerPhase.Open
+            return
+        }
+        val v = velocity
+        coroutineScope {
+            launch {
+                transition.translation.animateTo(
+                    targetValue = Offset.Zero,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
+                    initialVelocity = v
+                ) {
+                    transition.dragProgress = transition.progressFor(transition.translation.value.y, heightPx)
+                }
+            }
+            launch {
+                transition.scale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f)
+                )
+            }
+        }
+        transition.translation.snapTo(Offset.Zero)
+        transition.scale.snapTo(1f)
+        transition.dragProgress = 0f
+        transition.phase = ViewerPhase.Open
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2289,27 +2333,131 @@ private fun VideoPage(
             .tap(role = null) {
                 if (infoOpenState.value) onDismissInfoState.value() else onToggleUiState.value()
             }
-            .pointerInput(item.id) {
+            .pointerInput(item.id, animations) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (infoOpenState.value) {
+                        val slop = viewConfiguration.touchSlop
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var totalX = 0f
+                        var totalY = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            if (!change.pressed) break
+                            totalX += change.position.x - change.previousPosition.x
+                            totalY += change.position.y - change.previousPosition.y
+                        }
+                        val velocity = tracker.calculateVelocity()
+                        val dragged = totalY > slop * 2f && abs(totalY) > abs(totalX)
+                        val flung = velocity.y > 700f && abs(velocity.y) > abs(velocity.x) && totalY > 0f
+                        if (dragged || flung) onDismissInfoState.value()
+                        return@awaitEachGesture
+                    }
+
+                    val phaseNow = transition.phase
+                    if (phaseNow != ViewerPhase.Open && phaseNow != ViewerPhase.Settling) return@awaitEachGesture
                     val slop = viewConfiguration.touchSlop
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val flingThreshold = 1200.dp.toPx()
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
                     var totalX = 0f
                     var totalY = 0f
-                    var active = true
-                    while (active) {
+                    var mode = 0 // 0 undecided, 1 vertical drag dismiss, 2 horizontal pager, 3 swipe up Info
+                    while (mode == 0) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        tracker.addPosition(change.uptimeMillis, change.position)
                         if (!change.pressed) break
                         totalX += change.position.x - change.previousPosition.x
                         totalY += change.position.y - change.previousPosition.y
-                        if (abs(totalX) > slop && abs(totalX) > abs(totalY)) active = false
-                    }
-                    if (infoOpenState.value) {
-                        if (totalY > slop * 3 && abs(totalY) > abs(totalX)) {
-                            onDismissInfoState.value()
+                        if (abs(totalY) > slop && abs(totalY) > abs(totalX)) {
+                            change.consume()
+                            if (totalY < 0f) {
+                                mode = 3
+                                var upY = totalY
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                                    if (!ch.pressed) break
+                                    if (ev.changes.count { it.pressed } > 1) break
+                                    upY += ch.position.y - ch.previousPosition.y
+                                    ch.consume()
+                                }
+                                val tracked = tracker.calculateVelocity()
+                                if (upY < -h * 0.08f ||
+                                    (tracked.y < -flingThreshold && abs(tracked.y) > abs(tracked.x))
+                                ) {
+                                    onSwipeUpState.value()
+                                }
+                            } else {
+                                mode = 1
+                                val base = transition.translation.value
+                                var offset = Offset(base.x + totalX, base.y + totalY)
+                                fun push(raw: Offset) {
+                                    val clamped = Offset(raw.x, raw.y.coerceAtLeast(0f))
+                                    val progress = transition.progressFor(clamped.y, h)
+                                    scope.launch {
+                                        transition.mutex.withLock {
+                                            transition.translation.stop()
+                                            transition.scale.stop()
+                                            transition.clipProgress.stop()
+                                            transition.phase = ViewerPhase.Dragging
+                                            transition.translation.snapTo(clamped)
+                                            transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                            transition.dragProgress = progress
+                                        }
+                                    }
+                                }
+                                push(offset)
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                                    if (!ch.pressed) break
+                                    if (ev.changes.count { it.pressed } > 1) break
+                                    offset += Offset(
+                                        ch.position.x - ch.previousPosition.x,
+                                        ch.position.y - ch.previousPosition.y
+                                    )
+                                    push(offset)
+                                    ch.consume()
+                                }
+                                val tracked = tracker.calculateVelocity()
+                                val velocity = Offset(tracked.x, tracked.y)
+                                val settled = Offset(offset.x, offset.y.coerceAtLeast(0f))
+                                val progress = transition.progressFor(settled.y, h)
+                                if (settled.y > 0f && (progress > 0.25f || velocity.y > flingThreshold)) {
+                                    scope.launch {
+                                        transition.mutex.withLock {
+                                            transition.translation.stop()
+                                            transition.scale.stop()
+                                            transition.clipProgress.stop()
+                                            transition.translation.snapTo(settled)
+                                            transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                            transition.dragProgress = progress
+                                            transition.phase = ViewerPhase.Dragging
+                                        }
+                                    }
+                                    onSwipeCloseState.value(velocity)
+                                } else {
+                                    scope.launch {
+                                        transition.mutex.withLock {
+                                            transition.translation.snapTo(settled)
+                                            transition.scale.snapTo(1f + (0.85f - 1f) * progress)
+                                            transition.dragProgress = progress
+                                            springBackFromDrag(velocity, h)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (abs(totalX) > slop && abs(totalX) > abs(totalY)) {
+                            mode = 2
                         }
-                    } else if (totalY < -slop * 3 && abs(totalY) > abs(totalX)) {
-                        onSwipeUpState.value()
                     }
                 }
             },

@@ -228,6 +228,17 @@ private fun SettingsMain(
                 }
 
                 Spacer(Modifier.height(16.dp))
+                SectionLabel("Security")
+                SettingsCard {
+                    ToggleRow(
+                        title = "App lock",
+                        subtitle = "Use your device screen lock to unlock Aperture",
+                        checked = state.appLockEnabled,
+                        onCheckedChange = { state.updateAppLockEnabled(it) }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
                 SettingsCard {
                     SettingsNavRow(
                         title = "About Aperture",
