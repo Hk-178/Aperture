@@ -20,7 +20,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -77,6 +80,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LookaheadScope
@@ -1518,10 +1522,38 @@ fun TrashScreen(
                 )
             }
             if (state.trashed.isNotEmpty()) {
+                var trashGridRoot by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(state.columns),
                     state = gridState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { trashGridRoot = it.positionInRoot() }
+                        .pointerInput(selecting) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (!state.selecting) return@awaitEachGesture
+                                val start = down.position
+                                var drag = false
+                                var lastId: Long? = null
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    if (event.changes.size > 1) break
+                                    val pos = change.position
+                                    if (!drag && (pos - start).getDistance() > viewConfiguration.touchSlop) drag = true
+                                    if (drag) {
+                                        val root = trashGridRoot + pos
+                                        val hit = tileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
+                                        if (hit != null && hit != lastId) {
+                                            lastId = hit
+                                            if (hit !in state.selectedIds) state.selectedIds = state.selectedIds + hit
+                                        }
+                                    }
+                                }
+                            }
+                        },
                     contentPadding = PaddingValues(
                         top = statusTop + 88.dp,
                         bottom = navBottom + 96.dp

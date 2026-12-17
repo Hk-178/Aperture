@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -83,7 +84,12 @@ import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -318,30 +324,118 @@ fun PhotosScreen(
                         .fillMaxSize()
                         .onGloballyPositioned { gridRoot = it.positionInRoot() }
                         .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                if (!latestSelecting) return@awaitEachGesture
+                            val inputScope = this
+                            while (true) {
+                                val down = awaitPointerEventScope {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                }
+                                if (!latestSelecting) {
+                                    // Not in selection mode: don't interfere, just wait for release.
+                                    inputScope.awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            if (event.changes.all { !it.pressed }) break
+                                        }
+                                    }
+                                    continue
+                                }
                                 val start = down.position
                                 var dragSelecting = false
-                                var lastId: Long? = null
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    if (event.changes.size > 1) break
-                                    val pos = change.position
-                                    if (!dragSelecting && (pos - start).getDistance() > viewConfiguration.touchSlop) {
-                                        dragSelecting = true
+                                var addMode = true
+                                var anchorIndex: Int? = null
+                                val baseSelection = state.selectedIds
+                                var currentPos = start
+                                var pressed = true
+                                val pointerId = down.id
+                                val touchSlop = viewConfiguration.touchSlop
+                                val densityVal = density
+                                val heightPx = size.height.toFloat()
+
+                                fun hitId(pos: Offset): Long? {
+                                    val root = gridRoot + pos
+                                    return latestTileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
+                                }
+
+                                fun applySelection(pos: Offset) {
+                                    val hit = hitId(pos) ?: return
+                                    val hitIndex = indexById[hit] ?: return
+                                    if (anchorIndex == null) anchorIndex = hitIndex
+                                    val anchor = anchorIndex ?: return
+                                    val from = minOf(anchor, hitIndex)
+                                    val to = maxOf(anchor, hitIndex)
+                                    val rangeIds = displayItems.subList(from, to + 1).map { it.id }.toSet()
+                                    state.selectedIds = if (addMode) {
+                                        baseSelection + rangeIds
+                                    } else {
+                                        baseSelection - rangeIds
                                     }
-                                    if (dragSelecting) {
-                                        val root = gridRoot + pos
-                                        val hit = latestTileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
-                                        if (hit != null && hit != lastId) {
-                                            lastId = hit
-                                            if (hit !in state.selectedIds) {
-                                                state.selectedIds = state.selectedIds + hit
+                                }
+
+                                fun edgeScrollDelta(pos: Offset): Float {
+                                    val edge = 56f * densityVal
+                                    val confirm = 18f * densityVal
+                                    val maxSpeed = 10f * densityVal // capped px per frame
+                                    val y = pos.y
+                                    return when {
+                                        y < edge -> {
+                                            val d = (edge - y - confirm).coerceAtLeast(0f)
+                                            if (d <= 0f) 0f else -((d / edge).coerceIn(0f, 1f) * maxSpeed)
+                                        }
+                                        y > heightPx - edge -> {
+                                            val d = (y - (heightPx - edge) - confirm).coerceAtLeast(0f)
+                                            if (d <= 0f) 0f else ((d / edge).coerceIn(0f, 1f) * maxSpeed)
+                                        }
+                                        else -> 0f
+                                    }
+                                }
+
+                                coroutineScope {
+                                    val pointerJob = launch {
+                                        inputScope.awaitPointerEventScope {
+                                            while (pressed) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                                if (!change.pressed) {
+                                                    if (dragSelecting) change.consume()
+                                                    pressed = false
+                                                    break
+                                                }
+                                                if (event.changes.size > 1) {
+                                                    pressed = false
+                                                    break
+                                                }
+                                                currentPos = change.position
+                                                if (!dragSelecting && (currentPos - start).getDistance() > touchSlop) {
+                                                    dragSelecting = true
+                                                    val root = gridRoot + currentPos
+                                                    val firstHit = latestTileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
+                                                    if (firstHit != null) {
+                                                        addMode = firstHit !in state.selectedIds
+                                                    }
+                                                    change.consume()
+                                                    applySelection(currentPos)
+                                                } else if (dragSelecting) {
+                                                    change.consume()
+                                                    applySelection(currentPos)
+                                                }
                                             }
                                         }
+                                        pressed = false
+                                    }
+                                    try {
+                                        while (pressed) {
+                                            withFrameNanos { _ -> }
+                                            if (dragSelecting) {
+                                                val delta = edgeScrollDelta(currentPos)
+                                                if (delta != 0f) {
+                                                    gridState.scrollBy(delta)
+                                                    applySelection(currentPos)
+                                                }
+                                            }
+                                        }
+                                    } finally {
+                                        pressed = false
+                                        pointerJob.cancel()
                                     }
                                 }
                             }
