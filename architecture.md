@@ -64,6 +64,7 @@ Contains all composable functions organized by concern:
 - `AppBottomBar()` - Bottom navigation with pill tabs and side buttons
 - `NavPill()` - Animated tab pill with sliding effect
 - `GlassMenu()` - Small glass popup menus anchored to their trigger, with spring entrance and exit
+- `GlassScrollPill()` - Floating glass scrollbar pill in the right-edge scroll lane, driven in the layout phase with `gridScrollProgress` / `gridViewportFraction` for lazy grids and scroll-state ratios for columns; respects `LocalAnimationsEnabled` and the glass fallback
 - `SolidBottomSheet()` / `SolidDialog()` - Dark overlay sheets/dialogs; `SolidDialog` pops from `anchor` and exposes `close` for animated dismissal
 - `PillButton()`, `ToggleSwitch()`, `DarkInputField()` - Common UI controls
 - `ConfirmDeleteDialog()` - Origin-aware delete confirmation with pop spring entrance and animated exit
@@ -78,7 +79,8 @@ Contains all composable functions organized by concern:
 - Overlay pages: `Settings`, `MoreAlbums`, `Cleanup`, `Trash` — slide in from the right and slide back off via `AnimatedContent`
 - Picker page slides in/out; album page host stays above overlays and below the picker so album open/close is never hidden
 - Settings sub-pages slide horizontally in the navigation direction; Photos selection/picker top bars and search field slide in/out
-- Album page with shared element expand/shrink transitions
+- Album page with shared element expand/shrink transitions; sub-pages without a cover (Private, media-type categories) slide in from the right and back out
+- Overlay pages (Settings, More albums, Cleanup suggestions, Recently deleted) slide in from the right and back off over a full-size transparent placeholder; closing Settings returns to its originating root tab
 - Viewer screen on top with phase-based visibility
 
 ### 4. Settings System (`SettingsScreen.kt`)
@@ -124,6 +126,7 @@ Contains all composable functions organized by concern:
 - Shared memory cache key: `aperture-media-${item.id}` used by both grid thumbnail and viewer
 - Memory cache: 14 MB max size
 - Video frame decoding: `VideoFrameDecoder.Factory()`
+- Viewer video paging: settled page and neighbours stay preloaded; outgoing players pause in place and are only released outside the preload window so swipes reveal a decoded frame
 
 ### 8. Permissions Handling
 - Runtime permissions for MediaStore access:
