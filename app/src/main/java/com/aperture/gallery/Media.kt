@@ -128,7 +128,11 @@ data class MediaItem(
     val xmpMotion: Boolean = false,
     val xmpPanorama: Boolean = false,
     val xmpHdr: Boolean = false,
-    val isLivePhoto: Boolean = false
+    val isLivePhoto: Boolean = false,
+    /** Absolute file path on Android 8-10, or the app-trash file path for a legacy trashed item. */
+    val filePath: String = "",
+    /** Non-null only for items held in the legacy (Android 8-10) app-managed trash. */
+    val legacyTrash: LegacyTrashEntry? = null
 ) {
     private val lowerName: String = name.lowercase(Locale.ROOT)
     private val lowerBucket: String = bucket.lowercase(Locale.ROOT)
@@ -387,7 +391,11 @@ class GalleryState(
         refreshJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val list = runCatching { queryMedia(context, localFavourites) }.getOrDefault(emptyList())
-                val trash = runCatching { queryTrashed(context) }.getOrDefault(emptyList())
+                val trash = if (usesLegacyTrash(context)) {
+                    runCatching { legacyQueryTrash(context) }.getOrDefault(emptyList())
+                } else {
+                    runCatching { queryTrashed(context) }.getOrDefault(emptyList())
+                }
                 list to trash
             }
             items = loaded.first
@@ -598,16 +606,20 @@ private fun writeLongSet(prefs: android.content.SharedPreferences, key: String, 
 private fun readList(prefs: android.content.SharedPreferences, key: String): List<String>? =
     prefs.getString(key, null)?.split('\n')?.filter { it.isNotBlank() }
 
-fun externalVolumes(context: Context): List<String> =
-    runCatching {
+fun externalVolumes(context: Context): List<String> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return listOf("external")
+    return runCatching {
         MediaStore.getExternalVolumeNames(context).toList().ifEmpty { listOf("external") }
     }.getOrDefault(listOf("external"))
+}
 
 private fun queryMedia(context: Context, localFavourites: Set<Long>): List<MediaItem> {
     val selection = buildString {
         append(MediaStore.Files.FileColumns.MEDIA_TYPE).append(" IN (?, ?)")
         append(" AND ").append(MediaStore.MediaColumns.SIZE).append(" > 0")
-        append(" AND ").append(MediaStore.MediaColumns.IS_PENDING).append(" = 0")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            append(" AND ").append(MediaStore.MediaColumns.IS_PENDING).append(" = 0")
+        }
     }
     val args = arrayOf(
         MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
@@ -670,6 +682,11 @@ private fun readMediaCursor(
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         projection += MediaStore.MediaColumns.RELATIVE_PATH
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            // Android 10 legacy builds still need the absolute path for file operations and trash.
+            @Suppress("DEPRECATION")
+            projection += MediaStore.MediaColumns.DATA
+        }
     } else {
         @Suppress("DEPRECATION")
         projection += MediaStore.MediaColumns.DATA
@@ -740,10 +757,16 @@ private fun readMediaCursor(
             val isVideo = c.getInt(typeIdx) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
             val name = c.getString(nameIdx) ?: "Untitled"
             val mime = c.getString(mimeIdx) ?: if (isVideo) "video/*" else "image/*"
+            val rawData = if (dataIdx >= 0) c.getString(dataIdx).orEmpty() else ""
             val path = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 (if (relativeIdx >= 0) c.getString(relativeIdx).orEmpty() else "") + name
             } else {
-                if (dataIdx >= 0) c.getString(dataIdx).orEmpty() else name
+                rawData.ifBlank { name }
+            }
+            val filePath = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> ""
+                rawData.isNotBlank() -> rawData
+                else -> if (path.startsWith('/')) path else ""
             }
             val bucketFromPath = path.substringBeforeLast('/', "").substringAfterLast('/')
             val bucket = (if (bucketIdx >= 0) c.getString(bucketIdx) else null)?.takeIf { it.isNotBlank() }
@@ -779,7 +802,8 @@ private fun readMediaCursor(
                 colorTransfer = colorTransfer,
                 xmpMotion = xmpMotion,
                 xmpPanorama = xmpPanorama,
-                xmpHdr = xmpHdr
+                xmpHdr = xmpHdr,
+                filePath = filePath
             )
         }
     }
@@ -901,6 +925,7 @@ private fun querySearch(context: Context, rawQuery: String, localFavourites: Set
 }
 
 private fun queryTrashed(context: Context): List<MediaItem> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
     val projection = arrayOf(
         MediaStore.MediaColumns._ID,
         MediaStore.MediaColumns.DISPLAY_NAME,
@@ -1000,7 +1025,18 @@ fun formatDaysLeft(item: MediaItem): String {
     return if (days == 1) "1 day left" else "$days days left"
 }
 
-fun requiredMediaPermissions(): Array<String> = when {
+/** True in the separate Android 8-10 legacy build (applicationId .legacy). */
+fun isLegacyBuild(context: Context): Boolean =
+    runCatching { context.resources.getBoolean(R.bool.legacy_trash) }.getOrDefault(false)
+
+/**
+ * Android 8-10 have no system-wide trash, so the legacy build keeps deleted files in an
+ * app-managed trash folder with local metadata instead of MediaStore's R+ trash columns.
+ */
+fun usesLegacyTrash(context: Context): Boolean =
+    isLegacyBuild(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+
+fun requiredMediaPermissions(context: Context): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
         Manifest.permission.READ_MEDIA_IMAGES,
         Manifest.permission.READ_MEDIA_VIDEO,
@@ -1010,11 +1046,16 @@ fun requiredMediaPermissions(): Array<String> = when {
         Manifest.permission.READ_MEDIA_IMAGES,
         Manifest.permission.READ_MEDIA_VIDEO
     )
+    isLegacyBuild(context) -> arrayOf(
+        Manifest.permission.READ_EXTERNAL_STORAGE,
+        Manifest.permission.WRITE_EXTERNAL_STORAGE
+    )
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
 fun hasAllFilesAccess(): Boolean =
-    runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
 
 fun hasMediaPermission(context: Context): Boolean {
     val permissions = when {
@@ -1027,7 +1068,16 @@ fun hasMediaPermission(context: Context): Boolean {
             Manifest.permission.READ_MEDIA_IMAGES,
             Manifest.permission.READ_MEDIA_VIDEO
         )
+        isLegacyBuild(context) -> listOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        )
         else -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    if (isLegacyBuild(context) && Build.VERSION.SDK_INT < 30) {
+        return permissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
     }
     return permissions.any {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED

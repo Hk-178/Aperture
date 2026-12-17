@@ -5,11 +5,16 @@ This file contains Aperture's release history, implementation details, build ins
 ## Current release
 
 - **Version/date:** 1.0.3 / 2026-12-17
-- **APK:** `dist/aperture.apk` (release asset `aperture.apk`)
-- **Size:** 1,487,422 bytes (~1.42 MiB)
-- **SHA-256:** `d42a497b147a69b6ad8126e084c130046877c43d70451d3bf9cb036ffb173255`
-- **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
-- **What's new:** Android 15 delete, trash and restore fixes — MediaStore request dialogs now receive media-collection item URIs instead of generic file URIs, direct trash no longer writes the derived `DATE_EXPIRES` column and only failed items fall back to the system dialog. Settings no longer shows a floating scroll pill and its root layout fits without scrolling, keeping scroll only as a fallback. Minimum Android version is now Android 11 (API 30); legacy `WRITE_EXTERNAL_STORAGE`, `requestLegacyExternalStorage` and pre-Android-11 branches were removed.
+- **Main APK (Android 11+):** `dist/aperture.apk` (release asset `aperture.apk`)
+  - **Size:** 1,494,106 bytes (~1.42 MiB)
+  - **SHA-256:** `6729d78ace154f482071e74c53fc4ee9ad73a63104dd73ec865394871a3a466e`
+  - **Package:** `com.aperture.gallery`, minSdk 30, targetSdk 37
+- **Legacy APK (Android 8–10):** `dist/aperture-legacy.apk` (release asset `aperture-legacy.apk`)
+  - **Size:** 1,523,654 bytes (~1.45 MiB)
+  - **SHA-256:** `45d3c6d82e5a19e5a2dff3a504c681ebb4736d8ca46a6c3d1f873695428fbcf4`
+  - **Package:** `com.aperture.gallery.legacy`, label "Aperture Legacy", minSdk 26, maxSdk/targetSdk 29
+- **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included in both APKs (arm64-v8a, armeabi-v7a, x86 and x86_64).
+- **What's new:** Android 15 delete, trash and restore fixes — MediaStore request dialogs now receive media-collection item URIs instead of generic file URIs, direct trash no longer writes the derived `DATE_EXPIRES` column and only failed items fall back to the system dialog. Settings no longer shows a floating scroll pill and its root layout fits without scrolling, keeping scroll only as a fallback. The main APK now requires Android 11 (API 30). A separate **Aperture Legacy** APK covers Android 8–10 with solid non-glass surfaces, a faded-inner-circle launcher icon and an app-managed Recently deleted folder (move to app trash on delete, restore, permanent delete, 30-day auto-expiry) because Android 8–10 have no system-wide trash.
 - **Signing certificate SHA-256:** `EF:FD:54:DA:FD:94:13:F5:2A:E2:95:F2:CE:AB:09:27:2F:5F:CB:A9:F4:90:24:D6:FE:7F:AD:99:D8:E2:B7:CE`
 
 ## Build and toolchain
@@ -20,8 +25,8 @@ Aperture uses the same current Android toolchain as Backdrop:
 - Gradle 9.9.3 (wrapper included)
 - Android Gradle Plugin 9.5.3
 - Kotlin 2.5.0
-- `compileSdk` / `targetSdk` 37.2
-- `minSdk` 30 (Android 11)
+- `compileSdk` 37.2
+- Product flavors `modern` (`minSdk` 30 / Android 11+, `targetSdk` 37) and `legacy` (`minSdk` 26 / Android 8, `maxSdk`/`targetSdk` 29)
 - Android SDK Platform 37.2 and Build-Tools 37.0.0
 
 ```bash
@@ -31,10 +36,16 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :app:assembleDebug
 ```
 
-`assembleRelease` produces a signed, minified APK at `app/build/outputs/apk/release/app-release.apk`. A built copy is kept in the repo as `dist/aperture.apk`. Install it by opening the file on the device or running:
+`assembleRelease` produces two signed, minified APKs:
+
+- `app/build/outputs/apk/modern/release/app-modern-release.apk` → copied to `dist/aperture.apk`
+- `app/build/outputs/apk/legacy/release/app-legacy-release.apk` → copied to `dist/aperture-legacy.apk`
+
+Install them by opening the files on the device or running:
 
 ```bash
-adb install dist/aperture.apk
+adb install dist/aperture.apk          # Android 11+
+adb install dist/aperture-legacy.apk   # Android 8-10 (separate app id)
 ```
 
 ### Signing
@@ -69,10 +80,11 @@ The app does not use a database, navigation library, image-loading network stack
 
 ## Permissions
 
-- `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 11-12)
+- `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 8-12)
 - `READ_MEDIA_VISUAL_USER_SELECTED` (Android 14+ partial media access)
 - `SET_WALLPAPER` for "Set as wallpaper"
-- `MANAGE_EXTERNAL_STORAGE` (All files access) for direct MediaStore edits and moving items to Recently deleted without the system dialog
+- `MANAGE_EXTERNAL_STORAGE` (All files access) for direct MediaStore edits and moving items to Recently deleted without the system dialog (Android 11+)
+- Legacy APK only: `WRITE_EXTERNAL_STORAGE` (maxSdkVersion 29) and `requestLegacyExternalStorage="true"` for direct file moves, renames, saves and the app-managed trash on Android 8-10
 - `ACCESS_MEDIA_LOCATION` for location metadata in the info panel and sharing options
 
 `<queries>` declares `com.google.android.apps.photos` so Android 11+ package visibility allows the Back up to Google Photos button to launch Google Photos when installed.
@@ -83,6 +95,7 @@ The app has no `INTERNET` permission. "Back up to Google Photos" only opens the 
 
 See [`architecture.md`](architecture.md) and [`agent.md`](agent.md) for the detailed component map and collaboration notes.
 
+- **Editions:** the `modern` flavor (`com.aperture.gallery`, Android 11+) uses MediaStore's system trash and All files access. The `legacy` flavor (`com.aperture.gallery.legacy`, Android 8-10, targetSdk 29) uses solid fallback surfaces, legacy storage paths, `LegacyTrash.kt` (app trash folder under `filesDir/trash` plus a JSON index) and direct file moves/rescans. Both share the same Compose UI and source set.
 - **Media source:** reads photos and videos directly from `MediaStore` (`GalleryState` in `Media.kt`) with no database. Optional metadata columns (`SPECIAL_FORMAT` API 37+, `HAS_GAIN_MAP` API 37.1/U Ext 23+, `COLOR_TRANSFER` and `XMP` API 30+) are version-gated and queried with a progressive fallback if a provider rejects one; Apple Live Photos are paired by same-folder/same-basename still + `.MOV`.
 - **Viewer transitions:** `ViewerTransitionState` in `ViewerTransition.kt` holds translation, scale, clip progress, drag progress, thumbnail bounds and release velocity. Open/close use a container transform that morphs a clip rectangle between the grid tile and the image bounds with a single image layer changing smoothly from center-crop to fit. The overlay stays up until the pager has painted its image/poster (mounted near the end of open), and grid tiles remain composed while hidden with alpha so returning to the holder never shows a blank frame. Closing waits for the overlay bitmap from the shared cache before animating.
 - **Viewer paging:** `HorizontalPager` with adjacent-page composition; videos on the settled page's neighbouring pages are preloaded and the outgoing player is paused instead of released until it leaves the preload window, so swiping between videos hands off to a prepared decoder. The filmstrip is a `LazyRow` that stays synced to the current page and clamps indices when the list shrinks.
@@ -119,7 +132,7 @@ All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icon
 
 ### 2026-12-17
 
-- Local 1.0.3 build (not yet pushed/published): Android 15 delete/trash/restore fix — media-collection URIs for MediaStore requests, no read-only `DATE_EXPIRES` write, per-item fallback to the system dialog; Settings scroll pill removed and root layout fits; minimum Android raised to 11 (API 30), legacy write permission and pre-R branches removed; versionCode 4, versionName 1.0.3.
+- 1.0.3 — Android 15 delete/trash/restore fix (media-collection URIs for MediaStore requests, no read-only `DATE_EXPIRES` write, per-item fallback to the system dialog); Settings scroll pill removed and root layout fits; main APK now Android 11+ (minSdk 30), plus a separate Android 8–10 **Aperture Legacy** APK (`com.aperture.gallery.legacy`, label "Aperture Legacy", faded-inner-circle launcher icon, no glass fallback surfaces, app-managed trash with restore, permanent delete and 30-day auto-expiry, legacy `WRITE_EXTERNAL_STORAGE`/`requestLegacyExternalStorage`); versionCode 4, versionName 1.0.3.
 - `1373a6d` — Motion and playback follow-up (v1.0.2): full-size overlay placeholder restores slide-back exits for Settings, More albums, Cleanup suggestions and Recently deleted; Settings closes back to its originating tab; album sub-pages without a shared-element cover slide in/back out; adjacent viewer videos preload and the outgoing player is kept prepared for smooth swipes; floating glass scroll pill in the right-edge scroll lane across Photos, albums, cleanup and settings screens; versionCode 3, versionName 1.0.2.
 - `5f309a1` — Motion polish (v1.0.1): bouncy origin-aware pop-ups with exit transitions, slide-in/slide-off page and bar transitions, animated grid/section rearrangements after filter/search/sort/pin changes; preserved album and viewer open/close transforms; bumped version to 1.0.1 (versionCode 2).
 

@@ -13,9 +13,6 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.aperture.gallery"
-        minSdk = 30
-        targetSdk = 37
         versionCode = 4
         versionName = "1.0.3"
 
@@ -24,6 +21,22 @@ android {
 
         // No ABI filter: keep every ABI the dependencies ship so the APK
         // installs on 32-bit, 64-bit and x86 devices alike.
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("modern") {
+            dimension = "edition"
+            applicationId = "com.aperture.gallery"
+            minSdk = 30
+            targetSdk = 37
+        }
+        create("legacy") {
+            dimension = "edition"
+            applicationId = "com.aperture.gallery.legacy"
+            minSdk = 26
+            targetSdk = 29
+        }
     }
 
     signingConfigs {
