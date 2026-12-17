@@ -9,7 +9,6 @@ Aperture is a native Android gallery application built with **Jetpack Compose**,
 app/src/main/java/com/aperture/gallery/
 ├── MainActivity.kt          # Main entry point, Compose setup, permission handling
 ├── Media.kt                 # GalleryState, MediaItem, Album data classes, queries
-├── LegacyTrash.kt           # Android 8-10 app-managed trash, restore, file moves/renames
 ├── Ui.kt                    # All UI composables (palette, animations, buttons, menus)
 ├── SettingsScreen.kt        # Settings UI and preferences management
 ├── Icons.kt                 # Central icon object used throughout the app
@@ -134,8 +133,7 @@ Contains all composable functions organized by concern:
   - Android 13+: `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`
   - Android 14+: `READ_MEDIA_VISUAL_USER_SELECTED` for partial media access
   - Android 11-12 (modern): `READ_EXTERNAL_STORAGE`
-  - Android 8-10 (legacy): `READ_EXTERNAL_STORAGE` + `WRITE_EXTERNAL_STORAGE` (manifest `maxSdkVersion=29`, `requestLegacyExternalStorage=true`, `uses-sdk maxSdkVersion=29`)
-- `allFilesAccess` permission via `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` (Android 11+ modern APK only; the legacy permission screen hides this step)
+- `allFilesAccess` permission via `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` (Android 11+)
 - Permission state tracked in `GalleryState` and UI
 
 ### 9. Data Model
@@ -145,9 +143,7 @@ Contains all composable functions organized by concern:
 - **PhotoInfo**: EXIF data (GPS, camera details, resolution, size, duration)
 
 ### 10. Trash and Deletion
-- **Editions**: product flavors `modern` (`com.aperture.gallery`, minSdk 30, targetSdk 37) and `legacy` (`com.aperture.gallery.legacy`, minSdk 26, maxSdk/targetSdk 29, label "Aperture Legacy", faded inner-circle launcher icon, res `bool/legacy_trash=true`).
-- **Android 8-10 legacy app-managed trash (`LegacyTrash.kt`)**: deleting moves the file into `<filesDir>/trash` and records original path, name, MIME, dimensions, size, date and deletion time in `index.json`; Recently deleted maps those entries to `MediaItem`s backed by `file://` URIs; restore moves the file back, deletes the index entry and rescans/reindexes it (preserving `DATE_ADDED`); permanent delete removes the file; entries older than 30 days are purged automatically on refresh. Move/rename use direct file moves + MediaStore delete + rescan, and saves/copies use pre-Android-10 public-directory paths + MediaStore `DATA` inserts. No system request dialogs exist on these versions.
-- **Android 11+ system trash (`Media.kt`/`MainActivity.kt`)**:
+- **Android 11+ (`Media.kt`/`MainActivity.kt`)**:
 - **All files access**: `IS_TRASHED=1` is written directly through MediaStore (MediaProvider derives `DATE_EXPIRES` itself); restore writes `IS_TRASHED=0` the same way.
 - **Fallback (system dialogs)**: `MediaStore.createTrashRequest`, `createDeleteRequest` and `createWriteRequest` only accept media-collection item URIs (`images/media/#`, `video/media/#`), not the generic `file/#` rows used by the gallery queries. `MediaItem.mediaStoreRequestUri()` translates each item to its images/video collection URI before requesting or retrying an operation.
 - Permanent delete first calls `ContentResolver.delete` on the media URI; anything MediaProvider refuses (for example non-owned pending/trashed items) is sent to the system delete dialog.
@@ -192,14 +188,14 @@ Contains all composable functions organized by concern:
 - **androidx.activity:activity-compose:1.13.0**
 - **Coil 3.7.0**: `coil-compose`, `coil-video`
 - **Backdrop 2.0.2**: `io.github.kyant0:backdrop` from Maven Central (liquid glass effects)
-- **Android SDK**: 37.2, compileSdk 37.2; `modern` flavor minSdk 30 (Android 11), targetSdk 37; `legacy` flavor minSdk 26 (Android 8.0), maxSdk/targetSdk 29 (Android 10)
+- **Android SDK**: 37.2, compileSdk 37.2; minSdk 30 (Android 11), targetSdk 37
 - **Kotlin**: 2.5.0
 - **Gradle**: 9.9.3
 
 ## Build Configuration
-- `assembleModernDebug` / `assembleLegacyDebug`: Debug builds for testing
-- `assembleRelease`: Builds both signed, minified release APKs with R8 full mode (`app-modern-release.apk` and `app-legacy-release.apk`)
+- `assembleDebug`: Debug build for testing
+- `assembleRelease`: Signed, minified APK with R8 full mode
 - Release signing: local keystore configured via gitignored `keystore.properties` (keystore/password kept out of Git)
-- APKs kept in repo at `dist/aperture.apk` (modern, Android 11+) and `dist/aperture-legacy.apk` (legacy, Android 8–10)
+- APK kept in repo at `dist/aperture.apk`
 - All ABI variants included (arm64-v8a, armeabi-v7a, x86, x86_64)
 - Locales filtered to English only

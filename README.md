@@ -5,7 +5,7 @@
 <h1 align="center">Aperture</h1>
 
 <p align="center">
-  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 8.0+"></a>
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-11.0%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 11.0+"></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=for-the-badge&amp;logo=kotlin&amp;logoColor=white" alt="Kotlin"></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-2026.12-4285F4?style=for-the-badge&amp;logo=jetpackcompose&amp;logoColor=white" alt="Jetpack Compose"></a>
   <a href="https://m3.material.io"><img src="https://img.shields.io/badge/Material%203-dark-000000?style=for-the-badge&amp;logo=materialdesign&amp;logoColor=white" alt="Material 3"></a>
@@ -24,12 +24,10 @@ No account. No cloud uploads. No ads.
 
 ## Download
 
-- **Latest APK (Android 11+):** [`dist/aperture.apk`](dist/aperture.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/aperture.apk)
-- **Legacy APK (Android 8–10):** [`dist/aperture-legacy.apk`](dist/aperture-legacy.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/aperture-legacy.apk)
-- **GitHub release:** [Aperture releases](https://github.com/Hk-178/Aperture/releases/latest) — [download `aperture.apk`](https://github.com/Hk-178/Aperture/releases/latest/download/aperture.apk) or [`aperture-legacy.apk`](https://github.com/Hk-178/Aperture/releases/latest/download/aperture-legacy.apk)
-- **Requires:** Android 11.0 or newer for the main APK; Android 8.0–10 (API 26–29) for **Aperture Legacy**
-- Both signed release builds include all four common CPU architectures.
-- **Aperture Legacy** is a separate app (`com.aperture.gallery.legacy`, label "Aperture Legacy") with a faded-inner-circle icon and the same features using solid dark surfaces instead of glass. Android 8–10 have no system-wide trash, so its Recently deleted is an app-managed trash folder with restore, permanent delete and 30-day auto-expiry.
+- **Latest APK:** [`dist/aperture.apk`](dist/aperture.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/aperture.apk)
+- **GitHub release:** [Aperture releases](https://github.com/Hk-178/Aperture/releases/latest) — [download `aperture.apk`](https://github.com/Hk-178/Aperture/releases/latest/download/aperture.apk)
+- **Requires:** Android 11.0 or newer
+- Signed release build includes all four common CPU architectures (arm64-v8a, armeabi-v7a, x86, x86_64).
 
 ## Screenshots
 
@@ -54,10 +52,10 @@ Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
 - **Fullscreen viewer:** edge-to-edge photo and video viewing with a seamless grid-to-viewer transition, tap to show or hide controls, swipe down to close, swipe left/right to change items, swipe up for info, pinch or double-tap to zoom, and a scrollable thumbnail filmstrip. Tap a thumbnail to open that item; adjacent photos animate, while videos and distant items open immediately. Toolbar actions are share, favourite, info and delete.
 - **Videos:** play with optional muted autoplay, change speed from 0.25x to 2x, drag to seek, capture a frame, and save as wallpaper. Adjacent videos preload in the viewer so swiping between clips hands off smoothly.
 - **Info panel:** shows date, file name, camera/location details, resolution, size, type, path and album. Swipe down on the photo or the sheet to close it.
-- **Delete and recover:** animated delete, Recently deleted with restore or permanent delete, bulk actions and selective restore. On Android 11+, deletion and restore go directly through media storage with All files access, otherwise Android's confirmation dialog is used. On Android 8–10 (Aperture Legacy), deleted items move to an app-managed trash folder for 30 days.
+- **Delete and recover:** animated delete, Recently deleted with restore or permanent delete, bulk actions and selective restore. On Android 11+, deletion and restore go directly through media storage with All files access, otherwise Android's confirmation dialog is used.
 - **Settings:** Back up to Google Photos, sort order, muted autoplay, edited-file saving behaviour, permissions, About, and Help & feedback.
 - **Create:** large black-and-white Photo Editor, Video Editor and Collage Maker cards with monochrome white icons and short descriptions; each opens a Coming soon page for now.
-- **Glass on older Android:** liquid glass blur and lens effects work where Android supports them (blur on Android 12+, lens refraction on Android 13+). On Android 11 and in the Android 8–10 Aperture Legacy build, glass surfaces fall back to dark translucent or solid surfaces; the rest of the app works normally.
+- **Glass on older Android:** liquid glass blur and lens effects work where Android supports them (blur on Android 12+, lens refraction on Android 13+). On Android 11, glass surfaces fall back to dark translucent or solid surfaces; the rest of the app works normally.
 - **Motion:** Aperture respects Android's "Remove animations" setting and snaps transitions when it is enabled. Menu, dialog and sheet pop-ups use a bouncy spring from their trigger and animate closed; search, selection bars, picker/overlay pages, album sub-pages and Settings sub-pages slide in and out; closing Settings returns to the tab it was opened from; photo, album, Cleanup and Recently deleted grids animate rearrangements after filtering, searching, sorting or pinning. A glass scroll pill floats in the right-edge scroll lane on scrollable pages, and the existing album and viewer open/close transforms are preserved.
 
 ## Back up to Google Photos
@@ -72,7 +70,6 @@ Permissions used:
 
 - **Photos and videos** — read your media library.
 - **All files access** — edit, move and delete media directly without repeated system prompts (Android 11+ main APK).
-- **Storage access** — on Android 8–10, Aperture Legacy requests read and write access to manage photos, albums and its app trash.
 - **Set wallpaper** — apply a photo or video as wallpaper.
 
 ## Yet to implement
