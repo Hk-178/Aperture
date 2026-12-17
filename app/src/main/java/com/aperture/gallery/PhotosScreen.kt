@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,6 +69,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -306,11 +308,44 @@ fun PhotosScreen(
                         }
                     }
             ) {
+                var gridRoot by remember { mutableStateOf(Offset.Zero) }
+                val latestTileBounds by rememberUpdatedState(tileBounds)
+                val latestSelecting by rememberUpdatedState(pickerMode || state.selecting)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(state.columns),
                     state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .onGloballyPositioned { gridRoot = it.positionInRoot() }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (!latestSelecting) return@awaitEachGesture
+                                val start = down.position
+                                var dragSelecting = false
+                                var lastId: Long? = null
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    if (event.changes.size > 1) break
+                                    val pos = change.position
+                                    if (!dragSelecting && (pos - start).getDistance() > viewConfiguration.touchSlop) {
+                                        dragSelecting = true
+                                    }
+                                    if (dragSelecting) {
+                                        val root = gridRoot + pos
+                                        val hit = latestTileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
+                                        if (hit != null && hit != lastId) {
+                                            lastId = hit
+                                            if (hit !in state.selectedIds) {
+                                                state.selectedIds = state.selectedIds + hit
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         .graphicsLayer { alpha = columnFade.value },
                     contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
