@@ -4,18 +4,19 @@ This file contains Aperture's release history, implementation details, build ins
 
 ## Current release
 
-- **Version/date:** 1.0.3 / 2026-12-17
+- **Version/date:** 1.0.4 / 2026-12-17
+- **Important:** The release signing key was rotated because the old test key/password had been exposed publicly. **Uninstall any previous Aperture build signed with the old key before installing 1.0.4** (Android will not update across different signing keys).
 - **Main APK (Android 11+):** `dist/aperture.apk` (release asset `aperture.apk`)
-  - **Size:** 1,494,106 bytes (~1.42 MiB)
-  - **SHA-256:** `6729d78ace154f482071e74c53fc4ee9ad73a63104dd73ec865394871a3a466e`
+  - **Size:** 1,501,162 bytes (~1.43 MiB)
+  - **SHA-256:** `199506ee8ec55778b00edf5a1cead85bff8e756a7cf05c9dfa803767b4a7d538`
   - **Package:** `com.aperture.gallery`, minSdk 30, targetSdk 37
 - **Legacy APK (Android 8–10):** `dist/aperture-legacy.apk` (release asset `aperture-legacy.apk`)
-  - **Size:** 1,523,654 bytes (~1.45 MiB)
-  - **SHA-256:** `45d3c6d82e5a19e5a2dff3a504c681ebb4736d8ca46a6c3d1f873695428fbcf4`
+  - **Size:** 1,531,154 bytes (~1.46 MiB)
+  - **SHA-256:** `bb1436fc7c8cb23db7ea6bced3772b29ae97583059d1c72ea59b030bc08d3192`
   - **Package:** `com.aperture.gallery.legacy`, label "Aperture Legacy", minSdk 26, maxSdk/targetSdk 29
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included in both APKs (arm64-v8a, armeabi-v7a, x86 and x86_64).
-- **What's new:** Android 15 delete, trash and restore fixes — MediaStore request dialogs now receive media-collection item URIs instead of generic file URIs, direct trash no longer writes the derived `DATE_EXPIRES` column and only failed items fall back to the system dialog. Settings no longer shows a floating scroll pill and its root layout fits without scrolling, keeping scroll only as a fallback. The main APK now requires Android 11 (API 30). A separate **Aperture Legacy** APK covers Android 8–10 with solid non-glass surfaces, a faded-inner-circle launcher icon and an app-managed Recently deleted folder (move to app trash on delete, restore, permanent delete, 30-day auto-expiry) because Android 8–10 have no system-wide trash.
-- **Signing:** release builds are signed with a local keystore configured via untracked `keystore.properties` (keystore/password are not stored in Git). The previous public test key was rotated; installs signed with the old key must be uninstalled before installing builds signed with the new key.
+- **What's new:** Signing-key rotation (reinstall required from old-key builds). Drag-to-select in photo/trash grids (horizontal drag selects; vertical scroll preserved; hold-to-select flows into drag). Viewer return-transition dim flicker fixed. OPPO/GCamera motion photo detection/playback (embedded MP4 offset, no copy) with lazy background probing. Scroll pill made fixed-size and drag-only on photo grids.
+- **Signing certificate SHA-256 (new):** `ED:EF:C8:20:1E:31:DB:A5:A6:ED:31:0B:E2:48:B0:B3:99:0D:6E:EB:55:18:1D:4C:8C:E0:5B:F9:13:90:E5:5C`
 
 ## Build and toolchain
 

@@ -15,8 +15,8 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
 
         // Equivalent to resConfigs "en": keep English resources only.
         androidResources.localeFilters += arrayOf("en")
