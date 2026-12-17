@@ -4,15 +4,15 @@ This file contains Aperture's release history, implementation details, build ins
 
 ## Current release
 
-- **Version/date:** 1.0.4 / 2026-12-17
-- **Important:** The release signing key was rotated because the old test key/password had been exposed publicly. **Uninstall any previous Aperture build signed with the old key before installing 1.0.4** (Android will not update across different signing keys).
+- **Version/date:** 1.0.5 / 2026-12-17
+- **Important:** Builds from 1.0.4+ use the rotated release signing key. If you still have an old-key (pre-1.0.4) build installed, uninstall it before installing this APK.
 - **APK (Android 11+):** `dist/aperture.apk` (release asset `aperture.apk`)
-  - **Size:** 1,501,162 bytes (~1.43 MiB)
-  - **SHA-256:** `199506ee8ec55778b00edf5a1cead85bff8e756a7cf05c9dfa803767b4a7d538`
+  - **Size:** 1,501,886 bytes (~1.43 MiB)
+  - **SHA-256:** `4301e191846925baea3a125076df0e344873d224a400f406128381fff22d55cb`
   - **Package:** `com.aperture.gallery`, minSdk 30, targetSdk 37
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
-- **What's new:** Signing-key rotation (reinstall required from old-key builds). Drag-to-select in photo/trash grids (horizontal drag selects; vertical scroll preserved; hold-to-select flows into drag). Viewer return-transition dim flicker fixed. OPPO/GCamera motion photo detection/playback (embedded MP4 offset, no copy) with lazy background probing. Scroll pill made fixed-size and drag-only on photo grids.
-- **Signing certificate SHA-256 (new):** `ED:EF:C8:20:1E:31:DB:A5:A6:ED:31:0B:E2:48:B0:B3:99:0D:6E:EB:55:18:1D:4C:8C:E0:5B:F9:13:90:E5:5C`
+- **What's new:** Video viewer swipe-down-to-close works like photos, with smoother close (pause during drag/close + async media prepare). Added App lock using the system device screen lock. Fixed settings sub-page back transition peeking through Photos. Reworked pinned/more album reorder (container drag gesture, stable keyed layout, fixed slot targets, animated moves, no parent scroll while dragging, edge auto-scroll). Legacy Android 8–10 flavor/code removed from repo and releases (Android 11+ only).
+- **Signing certificate SHA-256:** `ED:EF:C8:20:1E:31:DB:A5:A6:ED:31:0B:E2:48:B0:B3:99:0D:6E:EB:55:18:1D:4C:8C:E0:5B:F9:13:90:E5:5C`
 
 ## Build and toolchain
 
@@ -33,7 +33,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :app:assembleDebug
 ```
 
-`assembleRelease` produces a signed, minified APK at `app/build/outputs/apk/modern/release/app-modern-release.apk` (copied to `dist/aperture.apk`).
+`assembleRelease` produces a signed, minified APK at `app/build/outputs/apk/release/app-release.apk` (copied to `dist/aperture.apk`).
 
 ```bash
 adb install dist/aperture.apk

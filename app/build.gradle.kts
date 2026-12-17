@@ -18,8 +18,8 @@ android {
         applicationId = "com.aperture.gallery"
         minSdk = 30
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 6
+        versionName = "1.0.5"
 
         // Equivalent to resConfigs "en": keep English resources only.
         androidResources.localeFilters += arrayOf("en")
