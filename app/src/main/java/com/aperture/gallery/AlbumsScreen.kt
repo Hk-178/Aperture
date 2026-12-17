@@ -82,6 +82,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -141,6 +142,7 @@ fun AlbumsScreen(
     var adjustOpen by remember { mutableStateOf(false) }
     var adjustRect by remember { mutableStateOf(Rect.Zero) }
     val contentScroll = rememberScrollState()
+    var contentViewportHeight by remember { mutableStateOf(0) }
     val coverBounds = remember { mutableMapOf<String, Rect>() }
 
     val albums = remember(
@@ -199,6 +201,7 @@ fun AlbumsScreen(
             topPad = topPad,
             bottomPad = bottomPad,
             contentScroll = contentScroll,
+            onViewportHeight = { contentViewportHeight = it },
             coverBounds = coverBounds,
             backdrop = backdrop,
             onAdjustClick = { rect ->
@@ -211,6 +214,24 @@ fun AlbumsScreen(
             onOpenTrash = onOpenTrash,
             onOpenPrivate = onOpenPrivate,
             onOpenQuickType = onOpenQuickType
+        )
+
+        GlassScrollPill(
+            backdrop = backdrop,
+            progress = {
+                val max = contentScroll.maxValue
+                if (max <= 0) 0f else contentScroll.value.toFloat() / max
+            },
+            viewportFraction = {
+                val viewport = contentViewportHeight.coerceAtLeast(1).toFloat()
+                val max = contentScroll.maxValue.coerceAtLeast(0).toFloat()
+                (viewport / (viewport + max).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
+            },
+            scrollable = contentScroll.maxValue > 0,
+            active = contentScroll.isScrollInProgress,
+            trackTop = topPad + 8.dp,
+            trackBottom = bottomPad + 4.dp,
+            endPadding = 4.dp
         )
 
         ProgressiveBlurHeader(
@@ -300,6 +321,7 @@ private fun AlbumsContent(
     topPad: androidx.compose.ui.unit.Dp,
     bottomPad: androidx.compose.ui.unit.Dp,
     contentScroll: androidx.compose.foundation.ScrollState,
+    onViewportHeight: (Int) -> Unit,
     coverBounds: MutableMap<String, Rect>,
     backdrop: LayerBackdrop,
     onAdjustClick: (Rect) -> Unit,
@@ -325,6 +347,7 @@ private fun AlbumsContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { onViewportHeight(it.height) }
             .layerBackdrop(backdrop)
             .verticalScroll(contentScroll)
             .padding(top = topPad, bottom = bottomPad)
@@ -1213,6 +1236,7 @@ fun MoreAlbumsScreen(
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
     val scrollState = rememberScrollState()
+    var viewportHeight by remember { mutableStateOf(0) }
     val blurVisible by remember { derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) } }
     val coverBounds = remember { mutableMapOf<String, Rect>() }
     val albums = remember(
@@ -1239,6 +1263,7 @@ fun MoreAlbumsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onSizeChanged { viewportHeight = it.height }
                 .layerBackdrop(backdrop)
                 .verticalScroll(scrollState)
                 .padding(top = statusTop + 84.dp, bottom = navBottom + 28.dp)
@@ -1253,6 +1278,23 @@ fun MoreAlbumsScreen(
                 onReorder = { keys -> state.saveMoreOrder(keys) }
             )
         }
+        GlassScrollPill(
+            backdrop = backdrop,
+            progress = {
+                val max = scrollState.maxValue
+                if (max <= 0) 0f else scrollState.value.toFloat() / max
+            },
+            viewportFraction = {
+                val viewport = viewportHeight.coerceAtLeast(1).toFloat()
+                val max = scrollState.maxValue.coerceAtLeast(0).toFloat()
+                (viewport / (viewport + max).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
+            },
+            scrollable = scrollState.maxValue > 0,
+            active = scrollState.isScrollInProgress,
+            trackTop = statusTop + 88.dp,
+            trackBottom = navBottom + 24.dp,
+            endPadding = 4.dp
+        )
         ProgressiveBlurHeader(
             backdrop = backdrop,
             height = statusTop + 88.dp,
@@ -1358,6 +1400,17 @@ fun CleanupScreen(
                 }
             }
         }
+        GlassScrollPill(
+            backdrop = backdrop,
+            progress = { gridScrollProgress(gridState) },
+            viewportFraction = { gridViewportFraction(gridState) },
+            scrollable = suggestions.isNotEmpty() &&
+                (gridState.canScrollForward || gridState.canScrollBackward),
+            active = gridState.isScrollInProgress,
+            trackTop = statusTop + 114.dp,
+            trackBottom = navBottom + 92.dp,
+            endPadding = 4.dp
+        )
         ProgressiveBlurHeader(
             backdrop = backdrop,
             height = statusTop + 88.dp,
@@ -1530,6 +1583,17 @@ fun TrashScreen(
                 )
             }
         }
+        GlassScrollPill(
+            backdrop = backdrop,
+            progress = { gridScrollProgress(gridState) },
+            viewportFraction = { gridViewportFraction(gridState) },
+            scrollable = state.trashed.isNotEmpty() &&
+                (gridState.canScrollForward || gridState.canScrollBackward),
+            active = gridState.isScrollInProgress,
+            trackTop = statusTop + 96.dp,
+            trackBottom = navBottom + 92.dp,
+            endPadding = 4.dp
+        )
         ProgressiveBlurHeader(
             backdrop = backdrop,
             height = statusTop + 88.dp,

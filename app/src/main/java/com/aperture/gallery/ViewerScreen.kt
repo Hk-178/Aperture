@@ -187,6 +187,8 @@ private class VideoHandle(initialMuted: Boolean, initialAspect: Float = 16f / 9f
         player = null
         prepared = false
         playing = false
+        autoStarted = false
+        pendingPlay = false
         if (mp != null) {
             runCatching { mp.setSurface(null) }
             runCatching { mp.reset() }
@@ -205,10 +207,13 @@ private class VideoHandle(initialMuted: Boolean, initialAspect: Float = 16f / 9f
         autoStarted = true
     }
 
-    fun pause() {
+    fun pause(resetAutoStart: Boolean = false) {
         pendingPlay = false
-        runCatching { player?.pause() }
+        // Only pause a player that actually started: pausing a preloaded-but-unstarted
+        // MediaPlayer in Prepared state is invalid.
+        if (playing) runCatching { player?.pause() }
         playing = false
+        if (resetAutoStart) autoStarted = false
     }
 
     fun toggle() {
@@ -678,6 +683,11 @@ fun ViewerScreen(
                                             imageLoader = imageLoader,
                                             autoplay = state.autoplayMuted,
                                             isCurrent = isCurrent,
+                                            // Keep the settled page and its neighbours prepared so a
+                                            // swipe reveals a decoded frame instead of stalling, while
+                                            // deferring new-neighbour preparation until the swipe settles.
+                                            preload = page == pagerState.currentPage ||
+                                                abs(page - pagerState.settledPage) <= 1,
                                             overlaysVisible = uiVisible && !infoOpen,
                                             infoOpen = infoOpen,
                                             handles = videoHandles,
@@ -2173,6 +2183,7 @@ private fun VideoPage(
     imageLoader: ImageLoader,
     autoplay: Boolean,
     isCurrent: Boolean,
+    preload: Boolean,
     overlaysVisible: Boolean,
     infoOpen: Boolean,
     handles: MutableMap<Long, VideoHandle>,
@@ -2193,6 +2204,7 @@ private fun VideoPage(
     val handle = remember(item.id) { VideoHandle(autoplay, initialAspect) }
     val aspect = handle.aspect.coerceIn(0.1f, 10f)
     val isCurrentState = rememberUpdatedState(isCurrent)
+    val preloadState = rememberUpdatedState(preload)
     val autoplayState = rememberUpdatedState(autoplay)
     val infoOpenState = rememberUpdatedState(infoOpen)
     val onToggleUiState = rememberUpdatedState(onToggleUi)
@@ -2209,10 +2221,10 @@ private fun VideoPage(
         }
     }
 
-    LaunchedEffect(isCurrent) {
-        if (isCurrent) {
+    LaunchedEffect(isCurrent, preload) {
+        if (preload) {
             if (handle.surfaceTexture != null) {
-                handle.prepare(context, item, autoplayState.value)
+                handle.prepare(context, item, isCurrent && autoplayState.value)
             }
         } else {
             handle.release()
@@ -2223,8 +2235,10 @@ private fun VideoPage(
         if (isCurrent && handle.prepared && autoplay && !handle.autoStarted) {
             handle.play()
         }
-        if (!isCurrent && handle.playing) {
-            handle.pause()
+        if (!isCurrent) {
+            // Keep the outgoing player prepared and its last frame visible while it slides
+            // off-screen; only far-away pages are released by the effect above.
+            handle.pause(resetAutoStart = true)
         }
     }
 
@@ -2344,8 +2358,12 @@ private fun VideoPage(
                                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                                     handle.textureView = this@apply
                                     handle.surfaceTexture = st
-                                    if (isCurrentState.value) {
-                                        handle.prepare(ctx, item, autoplayState.value)
+                                    if (preloadState.value) {
+                                        handle.prepare(
+                                            ctx,
+                                            item,
+                                            isCurrentState.value && autoplayState.value
+                                        )
                                     }
                                 }
 

@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -95,6 +96,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -104,6 +106,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
@@ -117,6 +120,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.effects.vibrancy
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 val PureBlack = Color.Black
 val GlassTint = Color(0x5C000000)
@@ -1494,5 +1498,102 @@ fun BoxScope.AlbumChooserDialog(
                 }
             )
         }
+    }
+}
+
+/** Normalized scroll progress for a LazyVerticalGrid when its full extent is not known up front. */
+fun gridScrollProgress(state: LazyGridState): Float {
+    val info = state.layoutInfo
+    val total = info.totalItemsCount
+    if (total <= 0) return 0f
+    val visible = info.visibleItemsInfo
+    val denominator = (total - visible.size).coerceAtLeast(1)
+    val itemHeight = visible.firstOrNull()?.size?.height?.coerceAtLeast(1) ?: 1
+    val offset = state.firstVisibleItemScrollOffset.toFloat() / itemHeight
+    return ((state.firstVisibleItemIndex + offset) / denominator.toFloat()).coerceIn(0f, 1f)
+}
+
+/** Fraction of the grid content visible at once; drives the scroll pill's height. */
+fun gridViewportFraction(state: LazyGridState): Float {
+    val info = state.layoutInfo
+    val total = info.totalItemsCount.coerceAtLeast(1)
+    return (info.visibleItemsInfo.size.toFloat() / total).coerceIn(0.05f, 1f)
+}
+
+/**
+ * Floating glass scrollbar pill for the right-edge scroll lane. [progress] and [viewportFraction]
+ * are read in the layout phase so scrolling never recomposes the screen holding the pills.
+ */
+@Composable
+fun BoxScope.GlassScrollPill(
+    backdrop: Backdrop,
+    progress: () -> Float,
+    viewportFraction: () -> Float,
+    scrollable: Boolean,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    trackTop: Dp = 0.dp,
+    trackBottom: Dp = 0.dp,
+    thumbWidth: Dp = 8.dp,
+    endPadding: Dp = 4.dp,
+    minThumbHeight: Dp = 56.dp,
+    idleAlpha: Float = 0.5f
+) {
+    val animations = LocalAnimationsEnabled.current
+    val glassEnabled = LocalGlassEnabled.current
+    val alpha by animateFloatAsState(
+        targetValue = if (!scrollable) 0f else if (active) 1f else idleAlpha,
+        animationSpec = if (animations) {
+            tween(durationMillis = if (active) 140 else 420)
+        } else {
+            snap()
+        },
+        label = "glass-scroll-pill"
+    )
+    val minThumbPx = with(LocalDensity.current) { minThumbHeight.toPx() }
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .align(Alignment.CenterEnd)
+            .fillMaxHeight()
+            .padding(top = trackTop, bottom = trackBottom, end = endPadding)
+            .width(thumbWidth)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val trackPx = constraints.maxHeight.toFloat()
+                    val widthPx = constraints.maxWidth
+                    if (trackPx <= 0f || widthPx <= 0) {
+                        layout(widthPx.coerceAtLeast(0), 0) {}
+                    } else {
+                        val fraction = viewportFraction().coerceIn(0.05f, 1f)
+                        val thumbPx = (trackPx * fraction)
+                            .coerceAtLeast(minThumbPx.coerceAtMost(trackPx))
+                            .coerceAtMost(trackPx)
+                        val travel = (trackPx - thumbPx).coerceAtLeast(0f)
+                        val offsetY = (progress().coerceIn(0f, 1f) * travel).roundToInt()
+                        val placeable = measurable.measure(
+                            Constraints.fixed(widthPx, thumbPx.roundToInt().coerceAtLeast(1))
+                        )
+                        layout(widthPx, trackPx.roundToInt()) {
+                            placeable.place(0, offsetY)
+                        }
+                    }
+                }
+                .graphicsLayer { this.alpha = alpha }
+                .glass(
+                    backdrop = backdrop,
+                    shape = shape,
+                    tint = Color(0x66FFFFFF),
+                    blurRadius = 6.dp,
+                    lensHeight = 4.dp,
+                    lensAmount = 10.dp,
+                    enabled = glassEnabled
+                )
+                .clip(shape)
+                .border(0.75.dp, Color.White.copy(alpha = 0.32f), shape)
+        )
     }
 }

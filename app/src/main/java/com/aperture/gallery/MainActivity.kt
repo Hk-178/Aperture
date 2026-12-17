@@ -961,7 +961,7 @@ private fun AppContent(
         state.clearSelection()
         state.closeSearch()
         photosMenu = null
-        tab = MainTab.PHOTOS
+        // Keep the current root tab so closing Settings slides back to the page it was opened from.
         albumPage = null
         overlay = OverlayPage.Settings
     }
@@ -1277,7 +1277,6 @@ private fun AppContent(
                     onBack = {
                         overlay = OverlayPage.None
                         albumPage = null
-                        tab = MainTab.PHOTOS
                     },
                     onOpenGooglePhotos = {
                         val launch = context.packageManager.getLaunchIntentForPackage(PHOTOS_PACKAGE)
@@ -1350,7 +1349,8 @@ private fun AppContent(
                     onOpenViewer = { list, index, origin -> openTrashViewer(list, index, origin) }
                 )
 
-                OverlayPage.None -> Unit
+                // Keep a full-size target while the closing overlay slides back out.
+                OverlayPage.None -> Box(modifier = Modifier.fillMaxSize())
             }
         }
 
@@ -1643,6 +1643,12 @@ private fun AlbumPageHost(
     val origin = page.origin
     val coverBitmap = page.coverId?.let { coverBitmaps[it] }
     val animated = animations && origin != null && coverBitmap != null
+    // Media-category / private album pages have no shared-element cover, so they slide in and
+    // back out like the other sub-pages instead of appearing and vanishing abruptly.
+    val slideAnimated = animations && origin == null
+    val slide = remember(page.key) {
+        Animatable(if (slideAnimated) 0f else 1f)
+    }
     val progress = remember(page.key) {
         Animatable(if (animated) 0f else 1f)
     }
@@ -1660,6 +1666,11 @@ private fun AlbumPageHost(
             if (!closing[0]) {
                 progress.animateTo(1f, appSpringSpec(true))
             }
+        } else if (slideAnimated && !closing[0]) {
+            withFrameNanos { }
+            if (!closing[0]) {
+                slide.animateTo(1f, tween(durationMillis = 260))
+            }
         }
     }
 
@@ -1667,17 +1678,19 @@ private fun AlbumPageHost(
         if (closing[0]) return
         closing[0] = true
         scope.launch {
-            if (animated) {
-                if (progress.value > 1f) progress.snapTo(1f)
-                progress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = 300,
-                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+            when {
+                animated -> {
+                    if (progress.value > 1f) progress.snapTo(1f)
+                    progress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = 300,
+                            easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                        )
                     )
-                )
-            } else {
-                progress.snapTo(0f)
+                }
+                slideAnimated -> slide.animateTo(0f, tween(durationMillis = 220))
+                else -> progress.snapTo(0f)
             }
             onClose()
         }
@@ -1693,9 +1706,19 @@ private fun AlbumPageHost(
         items.isEmpty() &&
         page.key.removePrefix(BUCKET_PREFIX) in state.emptyAlbums
 
+    val slideModifier = if (slideAnimated) {
+        Modifier.graphicsLayer {
+            val p = slide.value.coerceIn(0f, 1f)
+            translationX = (1f - p) * size.width
+            alpha = p
+        }
+    } else {
+        Modifier
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(slideModifier)
             .drawBehind {
                 val p = progress.value.coerceIn(0f, 1f)
                 if (p > 0f) drawRect(Color.Black.copy(alpha = p))

@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -150,6 +151,7 @@ private fun SettingsMain(
     var sortRect by remember { mutableStateOf(Rect.Zero) }
     var editRect by remember { mutableStateOf(Rect.Zero) }
     val scrollState = rememberScrollState()
+    var viewportHeight by remember { mutableStateOf(0) }
 
     BackHandler(enabled = openMenu != null) { openMenu = null }
     BackHandler(enabled = openMenu == null) { onBack() }
@@ -171,6 +173,7 @@ private fun SettingsMain(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged { viewportHeight = it.height }
                     .verticalScroll(scrollState)
                     .padding(start = 16.dp, end = 16.dp, top = statusTop + 88.dp, bottom = navBottom + 32.dp)
             ) {
@@ -234,7 +237,7 @@ private fun SettingsMain(
 
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    text = "Aperture 1.0.1",
+                    text = "Aperture 1.0.2",
                     color = pal.text.copy(alpha = 0.35f),
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -244,6 +247,24 @@ private fun SettingsMain(
             }
 
         }
+
+        GlassScrollPill(
+            backdrop = backdrop,
+            progress = {
+                val max = scrollState.maxValue
+                if (max <= 0) 0f else scrollState.value.toFloat() / max
+            },
+            viewportFraction = {
+                val viewport = viewportHeight.coerceAtLeast(1).toFloat()
+                val max = scrollState.maxValue.coerceAtLeast(0).toFloat()
+                (viewport / (viewport + max).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
+            },
+            scrollable = scrollState.maxValue > 0,
+            active = scrollState.isScrollInProgress,
+            trackTop = statusTop + 84.dp,
+            trackBottom = navBottom + 24.dp,
+            endPadding = 4.dp
+        )
 
         ProgressiveBlurHeader(
             backdrop = backdrop,
@@ -315,9 +336,10 @@ private fun AboutScreen(
     val version = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.0.1"
+        }.getOrNull() ?: "1.0.2"
     }
     val scrollState = rememberScrollState()
+    var viewportHeight by remember { mutableStateOf(0) }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
@@ -334,6 +356,7 @@ private fun AboutScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged { viewportHeight = it.height }
                     .verticalScroll(scrollState)
                     .padding(start = 16.dp, end = 16.dp, top = statusTop + 88.dp, bottom = navBottom + 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -409,6 +432,24 @@ private fun AboutScreen(
             }
         }
 
+        GlassScrollPill(
+            backdrop = backdrop,
+            progress = {
+                val max = scrollState.maxValue
+                if (max <= 0) 0f else scrollState.value.toFloat() / max
+            },
+            viewportFraction = {
+                val viewport = viewportHeight.coerceAtLeast(1).toFloat()
+                val max = scrollState.maxValue.coerceAtLeast(0).toFloat()
+                (viewport / (viewport + max).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
+            },
+            scrollable = scrollState.maxValue > 0,
+            active = scrollState.isScrollInProgress,
+            trackTop = statusTop + 84.dp,
+            trackBottom = navBottom + 24.dp,
+            endPadding = 4.dp
+        )
+
         ProgressiveBlurHeader(
             backdrop = backdrop,
             height = statusTop + 96.dp,
@@ -433,6 +474,7 @@ private fun AboutSubScreen(
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
     val scrollState = rememberScrollState()
+    var viewportHeight by remember { mutableStateOf(0) }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
@@ -449,6 +491,7 @@ private fun AboutSubScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged { viewportHeight = it.height }
                     .verticalScroll(scrollState)
                     .padding(start = 22.dp, end = 22.dp, top = statusTop + 90.dp, bottom = navBottom + 32.dp)
             ) {
@@ -489,6 +532,24 @@ private fun AboutSubScreen(
                 }
             }
         }
+
+        GlassScrollPill(
+            backdrop = backdrop,
+            progress = {
+                val max = scrollState.maxValue
+                if (max <= 0) 0f else scrollState.value.toFloat() / max
+            },
+            viewportFraction = {
+                val viewport = viewportHeight.coerceAtLeast(1).toFloat()
+                val max = scrollState.maxValue.coerceAtLeast(0).toFloat()
+                (viewport / (viewport + max).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
+            },
+            scrollable = scrollState.maxValue > 0,
+            active = scrollState.isScrollInProgress,
+            trackTop = statusTop + 86.dp,
+            trackBottom = navBottom + 24.dp,
+            endPadding = 4.dp
+        )
 
         ProgressiveBlurHeader(
             backdrop = backdrop,

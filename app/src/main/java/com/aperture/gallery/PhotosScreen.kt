@@ -502,14 +502,15 @@ fun PhotosScreen(
             modifier = Modifier.matchParentSize()
         ) {
             Box(modifier = Modifier.matchParentSize()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(top = topPad + 12.dp, bottom = bottomPad + 12.dp, end = 5.dp)
-                        .width(3.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(50))
-                        .background(pal.text.copy(alpha = if (bubbleSticky) 0.4f else 0.14f))
+                GlassScrollPill(
+                    backdrop = backdrop,
+                    progress = { gridScrollProgress(gridState) },
+                    viewportFraction = { gridViewportFraction(gridState) },
+                    scrollable = gridState.canScrollForward || gridState.canScrollBackward,
+                    active = scrolling || bubbleSticky,
+                    trackTop = topPad + 12.dp,
+                    trackBottom = bottomPad + 12.dp,
+                    endPadding = 4.dp
                 )
                 Box(
                     modifier = Modifier
