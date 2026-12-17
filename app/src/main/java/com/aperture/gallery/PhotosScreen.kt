@@ -329,21 +329,11 @@ fun PhotosScreen(
                                 val down = awaitPointerEventScope {
                                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 }
-                                if (!latestSelecting) {
-                                    // Not in selection mode: don't interfere, just wait for release.
-                                    inputScope.awaitPointerEventScope {
-                                        while (true) {
-                                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                                            if (event.changes.all { !it.pressed }) break
-                                        }
-                                    }
-                                    continue
-                                }
                                 val start = down.position
                                 var dragSelecting = false
                                 var addMode = true
                                 var anchorIndex: Int? = null
-                                val baseSelection = state.selectedIds
+                                var baseSelection = state.selectedIds
                                 var currentPos = start
                                 var pressed = true
                                 val pointerId = down.id
@@ -405,12 +395,16 @@ fun PhotosScreen(
                                                     break
                                                 }
                                                 currentPos = change.position
-                                                if (!dragSelecting && (currentPos - start).getDistance() > touchSlop) {
+                                                if (!dragSelecting && latestSelecting && (currentPos - start).getDistance() > touchSlop) {
                                                     dragSelecting = true
+                                                    baseSelection = state.selectedIds
                                                     val root = gridRoot + currentPos
                                                     val firstHit = latestTileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
                                                     if (firstHit != null) {
-                                                        addMode = firstHit !in state.selectedIds
+                                                        val wasSelected = firstHit in baseSelection
+                                                        // Long-press just selected this single item: keep add mode for drag.
+                                                        addMode = if (wasSelected && baseSelection.size == 1) true else !wasSelected
+                                                        anchorIndex = indexById[firstHit]
                                                     }
                                                     change.consume()
                                                     applySelection(currentPos)
