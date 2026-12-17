@@ -335,7 +335,7 @@ private fun AboutScreen(
     val version = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.0.3"
+        }.getOrNull() ?: "1.0.5"
     }
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
