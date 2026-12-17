@@ -1,10 +1,18 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,6 +137,7 @@ fun AlbumsScreen(
     val density = LocalDensity.current
 
     var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
     var adjustOpen by remember { mutableStateOf(false) }
     var adjustRect by remember { mutableStateOf(Rect.Zero) }
     val contentScroll = rememberScrollState()
@@ -232,48 +241,49 @@ fun AlbumsScreen(
             query = state.query,
             onQueryChange = { state.query = it },
             onOpenSearch = { state.openSearch() },
-            onCloseSearch = { state.closeSearch() }
+            onCloseSearch = { state.closeSearch() },
+            onMenuBounds = { menuAnchor = it }
         )
 
-        if (menuOpen) {
-            GlassMenu(
-                backdrop = backdrop,
-                entries = listOf(
-                    MenuEntry(label = "Settings", onClick = onOpenSettings)
-                ),
-                onDismiss = { menuOpen = false },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = statusTop + 68.dp, end = 16.dp),
-                width = 190.dp
-            )
-        }
+        GlassMenu(
+            backdrop = backdrop,
+            entries = listOf(
+                MenuEntry(label = "Settings", onClick = onOpenSettings)
+            ),
+            onDismiss = { menuOpen = false },
+            visible = menuOpen,
+            anchor = menuAnchor,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = statusTop + 68.dp, end = 16.dp),
+            width = 190.dp
+        )
 
-        if (adjustOpen) {
-            GlassMenu(
-                backdrop = backdrop,
-                entries = albums.all.map { album ->
-                    val isPinned = album.key in albums.pinned.map { it.key }
-                    MenuEntry(
-                        label = album.name,
-                        checked = isPinned,
-                        onClick = {
-                            state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
-                        }
-                    )
-                },
-                onDismiss = { adjustOpen = false },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(
-                        top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
-                        end = 16.dp
-                    ),
-                width = 220.dp,
-                maxHeight = maxAdjustHeight,
-                origin = TransformOrigin(1f, 0f)
-            )
-        }
+        GlassMenu(
+            backdrop = backdrop,
+            entries = albums.all.map { album ->
+                val isPinned = album.key in albums.pinned.map { it.key }
+                MenuEntry(
+                    label = album.name,
+                    checked = isPinned,
+                    onClick = {
+                        state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
+                    }
+                )
+            },
+            onDismiss = { adjustOpen = false },
+            visible = adjustOpen,
+            anchor = adjustRect,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(
+                    top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
+                    end = 16.dp
+                ),
+            width = 220.dp,
+            maxHeight = maxAdjustHeight,
+            origin = TransformOrigin(1f, 0f)
+        )
     }
 }
 
@@ -301,6 +311,16 @@ private fun AlbumsContent(
     onOpenQuickType: (QuickType) -> Unit
 ) {
     val pal = LocalPalette.current
+    val animations = LocalAnimationsEnabled.current
+    val contentFade = remember { Animatable(1f) }
+    LaunchedEffect(pinned, more, mediaTypes, searching, animations) {
+        if (animations) {
+            contentFade.snapTo(0.55f)
+            contentFade.animateTo(1f, appSpringSpec(true))
+        } else {
+            contentFade.snapTo(1f)
+        }
+    }
     var adjustBounds by remember { mutableStateOf(Rect.Zero) }
     Column(
         modifier = Modifier
@@ -308,6 +328,7 @@ private fun AlbumsContent(
             .layerBackdrop(backdrop)
             .verticalScroll(contentScroll)
             .padding(top = topPad, bottom = bottomPad)
+            .graphicsLayer { alpha = contentFade.value }
     ) {
         // Pinned section
         Row(
@@ -375,7 +396,13 @@ private fun AlbumsContent(
                                     album = album,
                                     imageLoader = imageLoader,
                                     coverBitmaps = coverBitmaps,
-                                    modifier = Modifier.width(112.dp),
+                                    modifier = Modifier
+                                        .width(112.dp)
+                                        .animateItem(
+                                            placementSpec = appSpringFor<IntOffset>(animations),
+                                            fadeInSpec = tween(220),
+                                            fadeOutSpec = tween(160)
+                                        ),
                                     onCoverBounds = { rect -> coverBounds[album.key] = rect },
                                     onClick = { onOpenAlbum(album, coverBounds[album.key]) }
                                 )
@@ -843,28 +870,30 @@ fun ReorderableAlbumGrid(
 fun NewAlbumDialog(
     state: GalleryState,
     onDismiss: () -> Unit,
-    onCreated: (String) -> Unit
+    onCreated: (String) -> Unit,
+    anchor: Rect? = null
 ) {
     val animations = LocalAnimationsEnabled.current
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(if (animations) 0f else 1f) }
     var closing by remember { mutableStateOf(false) }
+    var cardBounds by remember { mutableStateOf(Rect.Zero) }
     var scrimTarget by remember { mutableFloatStateOf(0f) }
     val scrim by animateFloatAsState(
         targetValue = scrimTarget,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = if (animations) tween(durationMillis = 150) else snap(),
         label = "new-album-scrim"
     )
     LaunchedEffect(Unit) {
         scrimTarget = 1f
-        if (animations) progress.animateTo(1f, appSpringSpec(true))
+        if (animations) progress.animateTo(1f, appPopSpringSpec(true))
     }
     fun closeThen(after: () -> Unit) {
         if (closing) return
         closing = true
         scrimTarget = 0f
         scope.launch {
-            if (animations) progress.animateTo(0f, appSpringSpec(true))
+            if (animations) progress.animateTo(0f, tween(150))
             after()
         }
     }
@@ -882,11 +911,26 @@ fun NewAlbumDialog(
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth()
+                .onGloballyPositioned { cardBounds = it.boundsInRoot() }
                 .graphicsLayer {
-                    val p = progress.value.coerceIn(0f, 1f)
-                    scaleX = 0.85f + 0.15f * p
-                    scaleY = 0.85f + 0.15f * p
-                    alpha = p
+                    val w = size.width.coerceAtLeast(1f)
+                    val h = size.height.coerceAtLeast(1f)
+                    val a = anchor
+                    val bounds = cardBounds
+                    transformOrigin = if (a != null && a.width > 0f && a.height > 0f &&
+                        bounds.width > 0f && bounds.height > 0f
+                    ) {
+                        TransformOrigin(
+                            ((a.center.x - bounds.left) / w).coerceIn(0f, 1f),
+                            ((a.center.y - bounds.top) / h).coerceIn(0f, 1f)
+                        )
+                    } else {
+                        TransformOrigin(0.5f, 0.5f)
+                    }
+                    val p = progress.value
+                    scaleX = 0.68f + 0.32f * p
+                    scaleY = 0.68f + 0.32f * p
+                    alpha = p.coerceIn(0f, 1f)
                 }
                 .clip(shape)
                 .background(DialogColor)
@@ -971,7 +1015,7 @@ fun AlbumsCustomSheet(
         }
     }
     LaunchedEffect(Unit) {
-        if (animatedSections) sheetIn.animateTo(1f, appSpringSpec(true))
+        if (animatedSections) sheetIn.animateTo(1f, appPopSpringSpec(true))
     }
     BackHandler(enabled = true) { closeThen() }
 
@@ -1231,7 +1275,7 @@ fun CleanupScreen(
     state: GalleryState,
     imageLoader: ImageLoader,
     onBack: () -> Unit,
-    onDelete: (List<MediaItem>) -> Unit
+    onDelete: (List<MediaItem>, Offset?) -> Unit
 ) {
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
@@ -1241,6 +1285,8 @@ fun CleanupScreen(
     }
     val suggestions = remember(visibleItems) { cleanupSuggestions(visibleItems) }
     val total = remember(suggestions) { suggestions.sumOf { it.size } }
+    val animations = LocalAnimationsEnabled.current
+    var deleteBarRect by remember { mutableStateOf(Rect.Zero) }
     var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val selectedItems = remember(suggestions, selected) { suggestions.filter { it.id in selected } }
     val gridState = rememberLazyGridState()
@@ -1299,6 +1345,11 @@ fun CleanupScreen(
                             imageLoader = imageLoader,
                             selected = isSelected,
                             showSize = true,
+                            modifier = Modifier.animateItem(
+                                placementSpec = appSpringFor<IntOffset>(animations),
+                                fadeInSpec = tween(220),
+                                fadeOutSpec = tween(160)
+                            ),
                             onClick = {
                                 selected = if (isSelected) selected - item.id else selected + item.id
                             }
@@ -1319,12 +1370,17 @@ fun CleanupScreen(
             statusTop = statusTop,
             onBack = onBack
         )
-        if (suggestions.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = suggestions.isNotEmpty(),
+            enter = if (animations) slideInVertically(appPopSpringFor<IntOffset>(true)) { it } + fadeIn(tween(130)) else fadeIn(snap()),
+            exit = if (animations) slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(130)) else fadeOut(snap()),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .onGloballyPositioned { deleteBarRect = it.boundsInRoot() }
                     .padding(bottom = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1333,7 +1389,10 @@ fun CleanupScreen(
                     background = Color.White,
                     textColor = Color.Black,
                     enabled = selectedItems.isNotEmpty(),
-                    onClick = { onDelete(selectedItems) }
+                    onClick = {
+                        val origin = deleteBarRect.takeIf { it.width > 0f }?.center
+                        onDelete(selectedItems, origin)
+                    }
                 )
             }
         }
@@ -1356,6 +1415,7 @@ fun TrashScreen(
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
     val gridState = rememberLazyGridState()
+    val animations = LocalAnimationsEnabled.current
     val blurVisible by remember {
         derivedStateOf {
             (if (gridState.firstVisibleItemIndex > 0) 1f
@@ -1367,6 +1427,8 @@ fun TrashScreen(
         if (selecting) state.trashed.filter { it.id in state.selectedIds } else emptyList()
     }
     var pendingDelete by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var pendingDeleteOrigin by remember { mutableStateOf<Offset?>(null) }
+    var actionBarRect by remember { mutableStateOf(Rect.Zero) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -1385,15 +1447,24 @@ fun TrashScreen(
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
         ) {
-            if (state.trashed.isEmpty()) {
+            AnimatedVisibility(
+                visible = state.trashed.isEmpty(),
+                enter = if (animations) {
+                    fadeIn(tween(200)) + scaleIn(appPopSpringFor<Float>(true), initialScale = 0.9f)
+                } else {
+                    fadeIn(snap())
+                },
+                exit = if (animations) fadeOut(tween(140)) else fadeOut(snap()),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
                 Text(
                     text = "There are no deleted items.",
                     color = pal.muted,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.align(Alignment.Center)
+                    fontWeight = FontWeight.Medium
                 )
-            } else {
+            }
+            if (state.trashed.isNotEmpty()) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(state.columns),
                     state = gridState,
@@ -1412,6 +1483,11 @@ fun TrashScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .animateItem(
+                                    placementSpec = appSpringFor<IntOffset>(animations),
+                                    fadeInSpec = tween(220),
+                                    fadeOutSpec = tween(160)
+                                )
                                 .onGloballyPositioned { coords ->
                                     tileBounds[item.id] = coords.boundsInRoot()
                                 }
@@ -1468,14 +1544,19 @@ fun TrashScreen(
                 if (state.selecting) state.clearSelection() else onBack()
             }
         )
-        if (state.trashed.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = state.trashed.isNotEmpty(),
+            enter = if (animations) slideInVertically(appPopSpringFor<IntOffset>(true)) { it } + fadeIn(tween(130)) else fadeIn(snap()),
+            exit = if (animations) slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(130)) else fadeOut(snap()),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             val targets = if (state.selecting) selected else state.trashed
             val enabled = targets.isNotEmpty()
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .onGloballyPositioned { actionBarRect = it.boundsInRoot() }
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
@@ -1486,7 +1567,10 @@ fun TrashScreen(
                     textColor = Color.White,
                     enabled = enabled,
                     onClick = {
-                        if (targets.isNotEmpty()) pendingDelete = targets
+                        if (targets.isNotEmpty()) {
+                            pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
+                            pendingDelete = targets
+                        }
                     }
                 )
                 Spacer(Modifier.width(10.dp))
@@ -1509,13 +1593,18 @@ fun TrashScreen(
                 title = if (pendingDelete.size == 1) "Delete this item permanently?"
                         else "Delete ${pendingDelete.size} items permanently?",
                 message = "This can't be undone.",
+                origin = pendingDeleteOrigin,
                 onConfirm = {
                     val targets = pendingDelete
                     pendingDelete = emptyList()
+                    pendingDeleteOrigin = null
                     if (state.selecting) state.clearSelection()
                     onDeletePermanently(targets)
                 },
-                onDismiss = { pendingDelete = emptyList() }
+                onDismiss = {
+                    pendingDelete = emptyList()
+                    pendingDeleteOrigin = null
+                }
             )
         }
     }

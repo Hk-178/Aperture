@@ -3,6 +3,7 @@ package com.aperture.gallery
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -33,7 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +82,7 @@ fun CreateScreen(
     val topPad = statusTop + 96.dp
     val bottomPad = navBottom + 92.dp
     var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
     var openTool by remember { mutableStateOf<CreateTool?>(null) }
 
     BackHandler(enabled = menuOpen || openTool != null) {
@@ -102,13 +107,19 @@ fun CreateScreen(
                 targetState = openTool,
                 transitionSpec = {
                     if (animations) {
-                        (slideInHorizontally(appSpringFor<IntOffset>(true)) { it / 4 } + fadeIn()) togetherWith
-                            (slideOutHorizontally(appSpringFor<IntOffset>(true)) { -it / 6 } + fadeOut())
+                        if (targetState != null) {
+                            (slideInHorizontally(appSpringFor<IntOffset>(true)) { it / 3 } + fadeIn(tween(140))) togetherWith
+                                (slideOutHorizontally(tween(200)) { -it / 6 } + fadeOut(tween(120)))
+                        } else {
+                            (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(140))) togetherWith
+                                (slideOutHorizontally(appSpringFor<IntOffset>(true)) { it / 3 } + fadeOut(tween(120)))
+                        }
                     } else {
                         fadeIn(snap()) togetherWith fadeOut(snap())
                     }
                 },
-                label = "create-page"
+                label = "create-page",
+                modifier = Modifier.fillMaxSize()
             ) { tool ->
                 if (tool == null) {
                     Box(
@@ -146,36 +157,56 @@ fun CreateScreen(
             }
         }
 
-        if (openTool == null) {
-            MainTopBar(
-                backdrop = backdrop,
-                title = "Create",
-                statusTop = statusTop,
-                onMenuClick = { menuOpen = true },
-                showSearch = false
-            )
-        } else {
-            PageHeader(
-                backdrop = backdrop,
-                title = openTool?.label.orEmpty(),
-                statusTop = statusTop,
-                onBack = { openTool = null }
-            )
+        AnimatedContent(
+            targetState = openTool,
+            transitionSpec = {
+                if (animations) {
+                    if (targetState == null) {
+                        (slideInHorizontally(tween(240)) { -it / 3 } + fadeIn(tween(140))) togetherWith
+                            (slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(120)))
+                    } else {
+                        (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(140))) togetherWith
+                            (slideOutHorizontally(tween(200)) { -it / 3 } + fadeOut(tween(120)))
+                    }
+                } else {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                }
+            },
+            label = "create-topbar",
+            modifier = Modifier.fillMaxWidth()
+        ) { tool ->
+            if (tool == null) {
+                MainTopBar(
+                    backdrop = backdrop,
+                    title = "Create",
+                    statusTop = statusTop,
+                    onMenuClick = { menuOpen = true },
+                    showSearch = false,
+                    onMenuBounds = { menuAnchor = it }
+                )
+            } else {
+                PageHeader(
+                    backdrop = backdrop,
+                    title = tool.label,
+                    statusTop = statusTop,
+                    onBack = { openTool = null }
+                )
+            }
         }
 
-        if (menuOpen) {
-            GlassMenu(
-                backdrop = backdrop,
-                entries = listOf(
-                    MenuEntry(label = "Settings", onClick = onOpenSettings)
-                ),
-                onDismiss = { menuOpen = false },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = statusTop + 68.dp, end = 16.dp),
-                width = 190.dp
-            )
-        }
+        GlassMenu(
+            backdrop = backdrop,
+            entries = listOf(
+                MenuEntry(label = "Settings", onClick = onOpenSettings)
+            ),
+            onDismiss = { menuOpen = false },
+            visible = menuOpen,
+            anchor = menuAnchor,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = statusTop + 68.dp, end = 16.dp),
+            width = 190.dp
+        )
     }
 }
 

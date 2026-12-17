@@ -304,6 +304,8 @@ fun ViewerScreen(
     var uiVisible by remember { mutableStateOf(true) }
     var isZoomed by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
+    var speedAnchor by remember { mutableStateOf(Rect.Zero) }
     var infoOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
@@ -948,6 +950,7 @@ fun ViewerScreen(
                         today = today,
                         onBack = { requestClose() },
                         onMenu = { menuOpen = true },
+                        onMenuBounds = { menuAnchor = it },
                         showMenu = !trashMode,
                         onCapture = if (currentItem.isVideo && !trashMode) {
                             { onCaptureFrame(currentItem, (currentVideoHandle?.positionMs ?: 0).toLong()) }
@@ -990,6 +993,7 @@ fun ViewerScreen(
                                 VideoControls(
                                     handle = currentVideoHandle,
                                     onSpeedClick = { speedOpen = true },
+                                    onSpeedBounds = { speedAnchor = it },
                                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 2.dp)
                                 )
                             }
@@ -1021,81 +1025,83 @@ fun ViewerScreen(
                 }
             }
 
-            if (menuOpen) {
-                val hidden = currentItem.id in state.hiddenIds
-                val privateEntry = MenuEntry(
-                    label = if (hidden) "Remove from private" else "Set as private",
-                    onClick = {
-                        if (hidden) {
-                            state.unhide(currentItem.id)
-                        } else {
-                            state.hide(currentItem.id)
-                            requestClose()
-                        }
-                    }
-                )
-                val entries = buildList {
-                    if (!currentItem.isVideo) {
-                        add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
-                        add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
-                        add(MenuEntry(label = "Rename") { renameOpen = true })
-                        add(MenuEntry(label = "Convert to PDF") { onConvertPdf(currentItem) })
-                        add(MenuEntry(label = "Set as wallpaper") {
-                            if (currentItem.isVideo) onSetWallpaper(currentItem, 0)
-                            else wallpaperOpen = true
-                        })
-                        add(MenuEntry(label = "Set as contact avatar") { onSetContactAvatar(currentItem) })
-                        add(privateEntry)
-                        if (currentItem.isCompatibleCandidate) {
-                            add(MenuEntry(label = "Convert to compatible format") { onConvertCompatible(currentItem) })
-                        }
+            val hidden = currentItem.id in state.hiddenIds
+            val privateEntry = MenuEntry(
+                label = if (hidden) "Remove from private" else "Set as private",
+                onClick = {
+                    if (hidden) {
+                        state.unhide(currentItem.id)
                     } else {
-                        add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
-                        add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
-                        add(MenuEntry(label = "Rename") { renameOpen = true })
-                        add(MenuEntry(label = "Set as wallpaper") { onSetWallpaper(currentItem, 0) })
-                        add(privateEntry)
+                        state.hide(currentItem.id)
+                        requestClose()
                     }
                 }
-                GlassMenu(
-                    backdrop = backdrop,
-                    entries = entries,
-                    onDismiss = { menuOpen = false },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = statusTop + 64.dp, end = 16.dp),
-                    width = 200.dp,
-                    rowHeight = 44.dp,
-                    corner = 20.dp,
-                    origin = TransformOrigin(1f, 0f)
-                )
+            )
+            val entries = buildList {
+                if (!currentItem.isVideo) {
+                    add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
+                    add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
+                    add(MenuEntry(label = "Rename") { renameOpen = true })
+                    add(MenuEntry(label = "Convert to PDF") { onConvertPdf(currentItem) })
+                    add(MenuEntry(label = "Set as wallpaper") {
+                        if (currentItem.isVideo) onSetWallpaper(currentItem, 0)
+                        else wallpaperOpen = true
+                    })
+                    add(MenuEntry(label = "Set as contact avatar") { onSetContactAvatar(currentItem) })
+                    add(privateEntry)
+                    if (currentItem.isCompatibleCandidate) {
+                        add(MenuEntry(label = "Convert to compatible format") { onConvertCompatible(currentItem) })
+                    }
+                } else {
+                    add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
+                    add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
+                    add(MenuEntry(label = "Rename") { renameOpen = true })
+                    add(MenuEntry(label = "Set as wallpaper") { onSetWallpaper(currentItem, 0) })
+                    add(privateEntry)
+                }
             }
+            GlassMenu(
+                backdrop = backdrop,
+                entries = entries,
+                onDismiss = { menuOpen = false },
+                visible = menuOpen,
+                anchor = menuAnchor,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = statusTop + 64.dp, end = 16.dp),
+                width = 200.dp,
+                rowHeight = 44.dp,
+                corner = 20.dp,
+                origin = TransformOrigin(1f, 0f)
+            )
 
-            if (speedOpen && currentVideoHandle != null) {
-                val speeds = listOf(2f, 1.5f, 1f, 0.5f, 0.25f)
-                GlassMenu(
-                    backdrop = backdrop,
-                    entries = speeds.map { value ->
-                        MenuEntry(
-                            label = speedLabel(value),
-                            checked = abs(currentVideoHandle.speed - value) < 0.01f,
-                            onClick = { currentVideoHandle.changeSpeed(value) }
-                        )
-                    },
-                    onDismiss = { speedOpen = false },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = navBottom + 182.dp),
-                    width = 140.dp,
-                    rowHeight = 40.dp,
-                    corner = 20.dp,
-                    origin = TransformOrigin(1f, 1f)
-                )
-            }
+            val speeds = listOf(2f, 1.5f, 1f, 0.5f, 0.25f)
+            GlassMenu(
+                backdrop = backdrop,
+                entries = speeds.map { value ->
+                    MenuEntry(
+                        label = speedLabel(value),
+                        checked = currentVideoHandle != null &&
+                            abs(currentVideoHandle.speed - value) < 0.01f,
+                        onClick = { currentVideoHandle?.changeSpeed(value) }
+                    )
+                },
+                onDismiss = { speedOpen = false },
+                visible = speedOpen && currentVideoHandle != null,
+                anchor = speedAnchor,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = navBottom + 182.dp),
+                width = 140.dp,
+                rowHeight = 40.dp,
+                corner = 20.dp,
+                origin = TransformOrigin(1f, 1f)
+            )
 
             if (renameOpen) {
                 var name by remember(currentItem.id) { mutableStateOf(currentItem.name) }
-                SolidDialog(onDismiss = { renameOpen = false }) {
+                var submitted by remember(currentItem.id) { mutableStateOf(false) }
+                SolidDialog(onDismiss = { renameOpen = false }, anchor = menuAnchor) { close ->
                     Text(
                         text = "Rename",
                         color = Color.White,
@@ -1118,7 +1124,7 @@ fun ViewerScreen(
                             text = "Cancel",
                             background = Color(0xFF3A3A3C),
                             textColor = Color.White,
-                            onClick = { renameOpen = false }
+                            onClick = { close() }
                         )
                         Spacer(Modifier.width(10.dp))
                         PillButton(
@@ -1127,9 +1133,10 @@ fun ViewerScreen(
                             textColor = Color.White,
                             enabled = name.isNotBlank(),
                             onClick = {
-                                if (name.isNotBlank()) {
+                                if (name.isNotBlank() && !submitted) {
+                                    submitted = true
                                     onRename(currentItem, name)
-                                    renameOpen = false
+                                    close()
                                 }
                             }
                         )
@@ -1142,19 +1149,19 @@ fun ViewerScreen(
                 val choose: (String) -> Unit = { album ->
                     if (action == AlbumAction.MOVE) onMoveToAlbum(currentItem, album)
                     else onCopyToAlbum(currentItem, album)
-                    albumDialog = null
                 }
                 AlbumChooserDialog(
                     title = if (action == AlbumAction.MOVE) "Move to album" else "Copy to album",
                     albums = albumNames,
                     confirmLabel = if (action == AlbumAction.MOVE) "Move" else "Copy",
+                    anchor = menuAnchor,
                     onChoose = choose,
                     onDismiss = { albumDialog = null }
                 )
             }
 
             if (wallpaperOpen) {
-                SolidDialog(onDismiss = { wallpaperOpen = false }) {
+                SolidDialog(onDismiss = { wallpaperOpen = false }, anchor = menuAnchor) { close ->
                     Text(
                         text = "Set as wallpaper",
                         color = Color.White,
@@ -1173,8 +1180,8 @@ fun ViewerScreen(
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .pressTap(role = Role.Button) {
-                                    wallpaperOpen = false
                                     onSetWallpaper(currentItem, flag)
+                                    close()
                                 }
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1196,7 +1203,7 @@ fun ViewerScreen(
                             text = "Cancel",
                             background = Color(0xFF3A3A3C),
                             textColor = Color.White,
-                            onClick = { wallpaperOpen = false }
+                            onClick = { close() }
                         )
                     }
                 }
@@ -1272,6 +1279,7 @@ private fun ViewerTopBar(
     today: LocalDate,
     onBack: () -> Unit,
     onMenu: () -> Unit,
+    onMenuBounds: (Rect) -> Unit = {},
     onCapture: (() -> Unit)?,
     modifier: Modifier = Modifier,
     showMenu: Boolean = true
@@ -1326,7 +1334,8 @@ private fun ViewerTopBar(
                 icon = Icons.more,
                 contentDescription = "More options",
                 onClick = onMenu,
-                tint = Color.White
+                tint = Color.White,
+                onBounds = onMenuBounds
             )
         }
     }
@@ -1336,6 +1345,7 @@ private fun ViewerTopBar(
 private fun VideoControls(
     handle: VideoHandle,
     onSpeedClick: () -> Unit,
+    onSpeedBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(50)
@@ -1393,6 +1403,7 @@ private fun VideoControls(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
+                .onGloballyPositioned { onSpeedBounds(it.boundsInRoot()) }
                 .pressTap(role = Role.Button, onClick = onSpeedClick)
                 .padding(horizontal = 8.dp, vertical = 8.dp)
         )
@@ -1748,6 +1759,19 @@ private fun androidx.compose.foundation.layout.RowScope.ToolbarAction(
     tint: Color = Color.White,
     onClick: () -> Unit
 ) {
+    val animations = LocalAnimationsEnabled.current
+    val iconPop = remember { Animatable(1f) }
+    var firstIcon by remember { mutableStateOf(true) }
+    LaunchedEffect(icon) {
+        if (firstIcon) {
+            firstIcon = false
+        } else if (animations) {
+            iconPop.snapTo(0.55f)
+            iconPop.animateTo(1f, appPopSpringSpec(true))
+        } else {
+            iconPop.snapTo(1f)
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxHeight()
@@ -1756,7 +1780,12 @@ private fun androidx.compose.foundation.layout.RowScope.ToolbarAction(
     ) {
         Glyph(
             id = icon,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
+                    scaleX = iconPop.value
+                    scaleY = iconPop.value
+                },
             tint = tint,
             contentDescription = description
         )

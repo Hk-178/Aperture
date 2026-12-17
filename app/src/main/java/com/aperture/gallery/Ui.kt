@@ -1,6 +1,7 @@
 package com.aperture.gallery
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import android.os.Build
 import android.provider.Settings
 import androidx.annotation.DrawableRes
@@ -18,6 +19,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -78,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -101,6 +105,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -183,6 +188,24 @@ fun appSpring(): FiniteAnimationSpec<Float> = appSpringSpec(LocalAnimationsEnabl
 
 @Composable
 fun appSpringDp(): FiniteAnimationSpec<Dp> = appSpringFor(LocalAnimationsEnabled.current)
+
+/**
+ * Bouncier spring for pop-ups and pop-in controls. The low damping makes the element
+ * overshoot its target briefly (exponential-style spring bounce) before it settles.
+ */
+const val POP_DAMPING = 0.55f
+const val POP_STIFFNESS = 420f
+
+fun <T> appPopSpringFor(animations: Boolean): FiniteAnimationSpec<T> =
+    if (animations) spring(dampingRatio = POP_DAMPING, stiffness = POP_STIFFNESS) else snap()
+
+fun appPopSpringSpec(animations: Boolean): FiniteAnimationSpec<Float> = appPopSpringFor(animations)
+
+@Composable
+fun appPopSpring(): FiniteAnimationSpec<Float> = appPopSpringSpec(LocalAnimationsEnabled.current)
+
+@Composable
+fun appPopSpringDp(): FiniteAnimationSpec<Dp> = appPopSpringFor(LocalAnimationsEnabled.current)
 
 enum class MainTab(val label: String, @DrawableRes val icon: Int) {
     PHOTOS("Photos", Icons.photos),
@@ -444,13 +467,15 @@ fun GlassCircleButton(
     size: Dp = 44.dp,
     iconSize: Dp = 20.dp,
     tint: Color = Color.Unspecified,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onBounds: (Rect) -> Unit = {}
 ) {
     val pal = LocalPalette.current
     val resolved = if (tint == Color.Unspecified) pal.text else tint
     Box(
         modifier = modifier
             .size(size)
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
             .glass(
                 backdrop = backdrop,
@@ -525,9 +550,11 @@ fun MainTopBar(
     onOpenSearch: () -> Unit = {},
     onCloseSearch: () -> Unit = {},
     leadingBack: (() -> Unit)? = null,
-    titleSize: TextUnit = 34.sp
+    titleSize: TextUnit = 34.sp,
+    onMenuBounds: (Rect) -> Unit = {}
 ) {
     val pal = LocalPalette.current
+    val animations = LocalAnimationsEnabled.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -535,54 +562,77 @@ fun MainTopBar(
             .padding(horizontal = 16.dp)
             .height(58.dp)
     ) {
-        if (searchOpen) {
-            SearchField(
-                backdrop = backdrop,
-                query = query,
-                onQueryChange = onQueryChange,
-                onClose = onCloseSearch,
-                placeholder = "Search photos and albums"
-            )
-        } else {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (leadingBack != null) {
-                    GlassCircleButton(
-                        backdrop = backdrop,
-                        icon = Icons.back,
-                        contentDescription = "Back",
-                        onClick = leadingBack
-                    )
-                    Spacer(Modifier.width(10.dp))
+        // Search slides in from the right over the title row and slides back off to the right.
+        AnimatedContent(
+            targetState = searchOpen,
+            transitionSpec = {
+                if (animations) {
+                    val slide = appSpringFor<IntOffset>(true)
+                    if (targetState) {
+                        (slideInHorizontally(slide) { it * 3 / 4 } + fadeIn(tween(130))) togetherWith
+                            (slideOutHorizontally(tween(180)) { -it / 4 } + fadeOut(tween(130)))
+                    } else {
+                        (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(130))) togetherWith
+                            (slideOutHorizontally(tween(180)) { it * 3 / 4 } + fadeOut(tween(130)))
+                    }
+                } else {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
                 }
-                Text(
-                    text = title,
-                    color = pal.text,
-                    fontSize = if (leadingBack != null) 24.sp else titleSize,
-                    fontWeight = if (leadingBack != null) FontWeight.SemiBold else FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = if (leadingBack == null) 4.dp else 0.dp)
-                )
-                if (showSearch) {
-                    GlassCircleButton(
-                        backdrop = backdrop,
-                        icon = Icons.search,
-                        contentDescription = "Search",
-                        onClick = onOpenSearch
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                GlassCircleButton(
+            },
+            label = "topbar-search",
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) { searching ->
+            if (searching) {
+                SearchField(
                     backdrop = backdrop,
-                    icon = Icons.more,
-                    contentDescription = "More options",
-                    onClick = onMenuClick
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onClose = onCloseSearch,
+                    placeholder = "Search photos and albums"
                 )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (leadingBack != null) {
+                        GlassCircleButton(
+                            backdrop = backdrop,
+                            icon = Icons.back,
+                            contentDescription = "Back",
+                            onClick = leadingBack
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = title,
+                        color = pal.text,
+                        fontSize = if (leadingBack != null) 24.sp else titleSize,
+                        fontWeight = if (leadingBack != null) FontWeight.SemiBold else FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = if (leadingBack == null) 4.dp else 0.dp)
+                    )
+                    if (showSearch) {
+                        GlassCircleButton(
+                            backdrop = backdrop,
+                            icon = Icons.search,
+                            contentDescription = "Search",
+                            onClick = onOpenSearch
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    GlassCircleButton(
+                        backdrop = backdrop,
+                        icon = Icons.more,
+                        contentDescription = "More options",
+                        onClick = onMenuClick,
+                        onBounds = onMenuBounds
+                    )
+                }
             }
         }
     }
@@ -597,37 +647,17 @@ private fun SearchField(
     placeholder: String
 ) {
     val pal = LocalPalette.current
-    val animations = LocalAnimationsEnabled.current
-    val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(50)
-    val progress = remember { Animatable(if (animations) 0f else 1f) }
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
         keyboard?.show()
-    }
-    LaunchedEffect(Unit) {
-        if (animations) progress.animateTo(1f, appSpringSpec(true))
-    }
-    fun collapse() {
-        scope.launch {
-            keyboard?.hide()
-            if (animations) progress.animateTo(0f, appSpringSpec(true))
-            onClose()
-        }
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .graphicsLayer {
-                val p = progress.value
-                scaleX = 0.3f + 0.7f * p
-                scaleY = 0.6f + 0.4f * p
-                alpha = p.coerceIn(0f, 1f)
-                transformOrigin = TransformOrigin(1f, 0.5f)
-            }
             .background(Color(0xE60C0C0E), shape)
             .clip(shape)
             .padding(start = 15.dp, end = 6.dp),
@@ -668,7 +698,10 @@ private fun SearchField(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .tap { collapse() },
+                .tap {
+                    keyboard?.hide()
+                    onClose()
+                },
             contentAlignment = Alignment.Center
         ) {
             Glyph(
@@ -688,7 +721,9 @@ fun AppBottomBar(
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
     left: NavSideButton? = null,
-    right: NavSideButton? = null
+    right: NavSideButton? = null,
+    onLeftBounds: (Rect) -> Unit = {},
+    onRightBounds: (Rect) -> Unit = {}
 ) {
     Box(
         modifier = modifier
@@ -704,7 +739,7 @@ fun AppBottomBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                if (left != null) SideButton(backdrop, left)
+                if (left != null) SideButton(backdrop, left, onLeftBounds)
             }
             Spacer(Modifier.width(8.dp))
             Box(
@@ -723,29 +758,31 @@ fun AppBottomBar(
             }
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                if (right != null) SideButton(backdrop, right)
+                if (right != null) SideButton(backdrop, right, onRightBounds)
             }
         }
     }
 }
 
 @Composable
-private fun SideButton(backdrop: Backdrop, button: NavSideButton) {
+private fun SideButton(backdrop: Backdrop, button: NavSideButton, onBounds: (Rect) -> Unit) {
     val animations = LocalAnimationsEnabled.current
     val pop = remember { Animatable(1f) }
     LaunchedEffect(button.icon) {
         if (animations) {
             pop.snapTo(0.5f)
-            pop.animateTo(1f, appSpringSpec(true))
+            pop.animateTo(1f, appPopSpringSpec(true))
         } else {
             pop.snapTo(1f)
         }
     }
     Box(
-        modifier = Modifier.graphicsLayer {
-            scaleX = pop.value
-            scaleY = pop.value
-        },
+        modifier = Modifier
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+            .graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            },
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
@@ -847,40 +884,75 @@ data class MenuEntry(
     val onClick: (() -> Unit)? = null
 )
 
-/** Small glass popup menu: wrap content height, anchored to its button with scale origin. */
+/**
+ * Small glass popup menu: wrap content height, anchored to its trigger. It pops out of the
+ * trigger's bounds with an underdamped spring bounce and shrinks back into it on dismiss.
+ * Pass [visible] = false to play the exit transition; the host may keep it composed.
+ */
 @Composable
 fun BoxScope.GlassMenu(
     backdrop: Backdrop,
     entries: List<MenuEntry>,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    visible: Boolean = true,
     width: Dp = 200.dp,
     rowHeight: Dp = 44.dp,
     corner: Dp = 20.dp,
     maxHeight: Dp = 480.dp,
-    origin: TransformOrigin = TransformOrigin(1f, 0f)
+    origin: TransformOrigin = TransformOrigin(1f, 0f),
+    anchor: Rect? = null
 ) {
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
     val progress = remember { Animatable(if (animations) 0f else 1f) }
-    LaunchedEffect(Unit) {
-        if (animations) progress.animateTo(1f, appSpringSpec(true))
+    var mounted by remember { mutableStateOf(visible) }
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            mounted = true
+            if (animations) {
+                progress.snapTo(0f)
+                progress.animateTo(1f, appPopSpringSpec(true))
+            } else {
+                progress.snapTo(1f)
+            }
+        } else if (mounted) {
+            if (animations) progress.animateTo(0f, tween(durationMillis = 150))
+            else progress.snapTo(0f)
+            mounted = false
+        }
     }
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .tap(role = null) { onDismiss() }
-    )
+    if (!mounted) return
+    if (visible) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .tap(role = null) { onDismiss() }
+        )
+    }
     val shape = RoundedCornerShape(corner)
     Column(
         modifier = modifier
             .width(width)
+            .onGloballyPositioned { menuBounds = it.boundsInRoot() }
             .graphicsLayer {
+                val a = anchor
+                val bounds = menuBounds
+                transformOrigin = if (a != null && a.width > 0f && a.height > 0f &&
+                    bounds.width > 0f && bounds.height > 0f
+                ) {
+                    TransformOrigin(
+                        ((a.center.x - bounds.left) / bounds.width).coerceIn(0f, 1f),
+                        ((a.center.y - bounds.top) / bounds.height).coerceIn(0f, 1f)
+                    )
+                } else {
+                    origin
+                }
                 val p = progress.value
-                scaleX = 0.85f + 0.15f * p
-                scaleY = 0.85f + 0.15f * p
+                scaleX = 0.68f + 0.32f * p
+                scaleY = 0.68f + 0.32f * p
                 alpha = p.coerceIn(0f, 1f)
-                transformOrigin = origin
             }
             .glass(
                 backdrop = backdrop,
@@ -914,7 +986,7 @@ fun BoxScope.GlassMenu(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(rowHeight)
-                            .pressTap(enabled = entry.enabled, role = Role.Button) {
+                            .pressTap(enabled = entry.enabled && visible, role = Role.Button) {
                                 entry.onClick?.invoke()
                                 onDismiss()
                             }
@@ -982,12 +1054,47 @@ fun BoxScope.SolidBottomSheet(
     )
 }
 
-/** Solid dark dialog card (#1C1C1E). No glass. */
+/**
+ * Solid dark dialog card (#1C1C1E). No glass. Pops out of [anchor] (or the screen centre)
+ * with a spring bounce and shrinks back smoothly when closed. Use the supplied `close`
+ * callback for buttons and back so the exit animation can finish before [onDismiss] runs.
+ */
 @Composable
 fun BoxScope.SolidDialog(
     onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
+    anchor: Rect? = null,
+    content: @Composable ColumnScope.(close: () -> Unit) -> Unit
 ) {
+    val animations = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(if (animations) 0f else 1f) }
+    val scrim = remember { Animatable(if (animations) 0f else 1f) }
+    var closing by remember { mutableStateOf(false) }
+    var cardBounds by remember { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(Unit) {
+        if (animations) {
+            launch { scrim.animateTo(1f, tween(180)) }
+            progress.animateTo(1f, appPopSpringSpec(true))
+        } else {
+            scrim.snapTo(1f)
+            progress.snapTo(1f)
+        }
+    }
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            if (animations) {
+                launch { scrim.animateTo(0f, tween(140)) }
+                progress.animateTo(0f, tween(150))
+            } else {
+                progress.snapTo(0f)
+                scrim.snapTo(0f)
+            }
+            onDismiss()
+        }
+    }
+    BackHandler(enabled = true) { close() }
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -996,8 +1103,9 @@ fun BoxScope.SolidDialog(
         Box(
             modifier = Modifier
                 .matchParentSize()
+                .graphicsLayer { alpha = scrim.value.coerceIn(0f, 1f) }
                 .background(Color.Black.copy(alpha = 0.55f))
-                .tap(role = null) { onDismiss() }
+                .tap(role = null) { close() }
         )
         val shape = RoundedCornerShape(24.dp)
         Column(
@@ -1005,13 +1113,35 @@ fun BoxScope.SolidDialog(
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth()
+                .onGloballyPositioned { cardBounds = it.boundsInRoot() }
+                .graphicsLayer {
+                    val w = size.width.coerceAtLeast(1f)
+                    val h = size.height.coerceAtLeast(1f)
+                    val a = anchor
+                    val bounds = cardBounds
+                    transformOrigin = if (a != null && a.width > 0f && a.height > 0f &&
+                        bounds.width > 0f && bounds.height > 0f
+                    ) {
+                        TransformOrigin(
+                            ((a.center.x - bounds.left) / w).coerceIn(0f, 1f),
+                            ((a.center.y - bounds.top) / h).coerceIn(0f, 1f)
+                        )
+                    } else {
+                        TransformOrigin(0.5f, 0.5f)
+                    }
+                    val p = progress.value
+                    scaleX = 0.68f + 0.32f * p
+                    scaleY = 0.68f + 0.32f * p
+                    alpha = p.coerceIn(0f, 1f)
+                }
                 .clip(shape)
                 .background(DialogColor)
                 .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
                 .tap(role = null) {}
-                .padding(horizontal = 22.dp, vertical = 22.dp),
-            content = content
-        )
+                .padding(horizontal = 22.dp, vertical = 22.dp)
+        ) {
+            content(::close)
+        }
     }
 }
 
@@ -1157,19 +1287,19 @@ fun BoxScope.ConfirmDeleteDialog(
     var scrimTarget by remember { mutableFloatStateOf(0f) }
     val scrim by animateFloatAsState(
         targetValue = scrimTarget,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = if (animations) tween(durationMillis = 150) else snap(),
         label = "delete-scrim"
     )
     LaunchedEffect(Unit) {
         scrimTarget = 1f
-        if (animations) progress.animateTo(1f, appSpringSpec(true))
+        if (animations) progress.animateTo(1f, appPopSpringSpec(true))
     }
     fun closeThen(after: () -> Unit) {
         if (closing) return
         closing = true
         scrimTarget = 0f
         scope.launch {
-            if (animations) progress.animateTo(0f, appSpringSpec(true))
+            if (animations) progress.animateTo(0f, tween(150))
             after()
         }
     }
@@ -1204,10 +1334,10 @@ fun BoxScope.ConfirmDeleteDialog(
                         (ox / width).coerceIn(0f, 1f),
                         (oy / height).coerceIn(0f, 1f)
                     )
-                    val p = progress.value.coerceIn(0f, 1f)
-                    scaleX = 0.85f + 0.15f * p
-                    scaleY = 0.85f + 0.15f * p
-                    alpha = p
+                    val p = progress.value
+                    scaleX = 0.68f + 0.32f * p
+                    scaleY = 0.68f + 0.32f * p
+                    alpha = p.coerceIn(0f, 1f)
                 }
                 .clip(shape)
                 .background(DialogColor)
@@ -1263,11 +1393,20 @@ fun BoxScope.AlbumChooserDialog(
     albums: List<String>,
     confirmLabel: String,
     onChoose: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    anchor: Rect? = null
 ) {
     var newAlbum by remember { mutableStateOf("") }
+    var handled by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    SolidDialog(onDismiss = onDismiss) {
+    SolidDialog(onDismiss = onDismiss, anchor = anchor) { close ->
+        fun chooseThenClose(name: String) {
+            if (!handled) {
+                handled = true
+                onChoose(name)
+                close()
+            }
+        }
         Text(
             text = title,
             color = Color.White,
@@ -1290,7 +1429,9 @@ fun BoxScope.AlbumChooserDialog(
                             .height(44.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color.White.copy(alpha = 0.08f))
-                            .pressTap(role = Role.Button) { onChoose(album) }
+                            .pressTap(role = Role.Button) {
+                                chooseThenClose(album)
+                            }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1339,7 +1480,7 @@ fun BoxScope.AlbumChooserDialog(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .pressTap(role = Role.Button, onClick = onDismiss)
+                    .pressTap(role = Role.Button, onClick = { close() })
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             )
             Spacer(Modifier.width(8.dp))
@@ -1348,7 +1489,9 @@ fun BoxScope.AlbumChooserDialog(
                 background = Blue,
                 textColor = Color.White,
                 enabled = newAlbum.isNotBlank(),
-                onClick = { if (newAlbum.isNotBlank()) onChoose(newAlbum) }
+                onClick = {
+                    if (newAlbum.isNotBlank()) chooseThenClose(newAlbum)
+                }
             )
         }
     }

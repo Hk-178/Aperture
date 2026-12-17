@@ -1,10 +1,19 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,6 +102,8 @@ private sealed interface GridRow {
 @Stable
 data class DeletingPhoto(val item: MediaItem, val bounds: Rect)
 
+private enum class PhotosTopMode { PICKER, SELECTION, MAIN }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PhotosScreen(
@@ -124,8 +136,14 @@ fun PhotosScreen(
     val today = remember(state.refreshTick) { LocalDate.now() }
 
     var menuOpen by remember { mutableStateOf(false) }
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
     var bubbleText by remember { mutableStateOf<String?>(null) }
     var bubbleSticky by remember { mutableStateOf(false) }
+    var lastBubbleText by remember { mutableStateOf("") }
+    LaunchedEffect(bubbleText) {
+        val text = bubbleText
+        if (text != null) lastBubbleText = text
+    }
     val gridState = rememberLazyGridState()
 
     val normalizedQuery = state.query.trim().lowercase(Locale.ROOT)
@@ -184,9 +202,12 @@ fun PhotosScreen(
         }
     }
 
-    // Columns change with a soft crossfade instead of a jump.
+    // Column, filter, search and sort changes soften in with a quick fade instead of a jump;
+    // individual tiles also spring to new slots and fade through animateItem.
     val columnFade = remember { Animatable(1f) }
-    LaunchedEffect(state.columns, animations) {
+    LaunchedEffect(
+        state.columns, state.filter, state.localEdited, searching, state.sortAtBottom, animations
+    ) {
         if (animations) {
             columnFade.snapTo(0.35f)
             columnFade.animateTo(1f, appSpringSpec(true))
@@ -285,7 +306,92 @@ fun PhotosScreen(
                         }
                     }
             ) {
-                if (flatRows.isEmpty()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(state.columns),
+                    state = gridState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = columnFade.value },
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    groups.forEach { (date, list) ->
+                        if (!state.immersive) {
+                            stickyHeader(key = "header-${date.toEpochDay()}") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer { alpha = headerAlpha }
+                                        .background(pal.bg)
+                                ) {
+                                    Text(
+                                        text = formatDateHeader(date, today),
+                                        color = pal.text,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(
+                                            start = 8.dp,
+                                            end = 8.dp,
+                                            top = 13.dp,
+                                            bottom = 7.dp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        items(list, key = { it.id }, contentType = { "photo" }) { item ->
+                            DisposableEffect(item.id) {
+                                onDispose { tileBounds.remove(item.id) }
+                            }
+                            val index = indexById[item.id] ?: -1
+                            val selecting = pickerMode || state.selecting
+                            val isSelected = item.id in state.selectedIds
+                            PhotoTile(
+                                item = item,
+                                imageLoader = imageLoader,
+                                selecting = selecting,
+                                selected = isSelected,
+                                hidden = item.id == hiddenThumbId,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem(
+                                        fadeInSpec = tween(220),
+                                        placementSpec = appSpringFor<IntOffset>(animations),
+                                        fadeOutSpec = tween(160)
+                                    ),
+                                onBounds = { rect -> tileBounds[item.id] = rect },
+                                onClick = {
+                                    if (pickerMode || state.selecting) {
+                                        state.toggleSelected(item.id)
+                                    } else if (index >= 0) {
+                                        onOpenViewer(displayItems, index, tileBounds[item.id])
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!state.selecting && !pickerMode) {
+                                        state.startSelecting(item.id)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                // Empty / loading state overlays the grid and eases in and out.
+                AnimatedVisibility(
+                    visible = flatRows.isEmpty(),
+                    enter = if (animations) {
+                        fadeIn(tween(220)) + scaleIn(appPopSpringFor<Float>(true), initialScale = 0.88f)
+                    } else {
+                        fadeIn(snap())
+                    },
+                    exit = if (animations) {
+                        fadeOut(tween(140)) + scaleOut(tween(160), targetScale = 0.94f)
+                    } else {
+                        fadeOut(snap())
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) {
                     EmptyGrid(
                         loading = state.loading || !state.loadedOnce,
                         searchOrFilterActive = searching || state.filter != MediaFilter.ALL ||
@@ -294,78 +400,6 @@ fun PhotosScreen(
                             .fillMaxSize()
                             .padding(top = topPad, bottom = bottomPad)
                     )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(state.columns),
-                        state = gridState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = columnFade.value },
-                        contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
-                        horizontalArrangement = Arrangement.spacedBy(1.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        groups.forEach { (date, list) ->
-                            if (!state.immersive) {
-                                stickyHeader(key = "header-${date.toEpochDay()}") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .graphicsLayer { alpha = headerAlpha }
-                                            .background(pal.bg)
-                                    ) {
-                                        Text(
-                                            text = formatDateHeader(date, today),
-                                            color = pal.text,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(
-                                                start = 8.dp,
-                                                end = 8.dp,
-                                                top = 13.dp,
-                                                bottom = 7.dp
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                            items(list, key = { it.id }, contentType = { "photo" }) { item ->
-                                DisposableEffect(item.id) {
-                                    onDispose { tileBounds.remove(item.id) }
-                                }
-                                val index = indexById[item.id] ?: -1
-                                val selecting = pickerMode || state.selecting
-                                val isSelected = item.id in state.selectedIds
-                                PhotoTile(
-                                    item = item,
-                                    imageLoader = imageLoader,
-                                    selecting = selecting,
-                                    selected = isSelected,
-                                    hidden = item.id == hiddenThumbId,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .animateItem(
-                                            fadeInSpec = snap(),
-                                            placementSpec = appSpringFor<IntOffset>(animations),
-                                            fadeOutSpec = snap()
-                                        ),
-                                    onBounds = { rect -> tileBounds[item.id] = rect },
-                                    onClick = {
-                                        if (pickerMode || state.selecting) {
-                                            state.toggleSelected(item.id)
-                                        } else if (index >= 0) {
-                                            onOpenViewer(displayItems, index, tileBounds[item.id])
-                                        }
-                                    },
-                                    onLongClick = {
-                                        if (!state.selecting && !pickerMode) {
-                                            state.startSelecting(item.id)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -410,9 +444,28 @@ fun PhotosScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        when {
-            pickerMode -> {
-                PickerTopBar(
+        val topMode = when {
+            pickerMode -> PhotosTopMode.PICKER
+            state.selecting -> PhotosTopMode.SELECTION
+            else -> PhotosTopMode.MAIN
+        }
+        // Selection / picker chrome slides in from the top and slides back off on exit.
+        AnimatedContent(
+            targetState = topMode,
+            transitionSpec = {
+                if (animations) {
+                    val slide = appSpringFor<IntOffset>(true)
+                    (slideInVertically(slide) { -it } + fadeIn(tween(130))) togetherWith
+                        (slideOutVertically(tween(170)) { -it / 2 } + fadeOut(tween(130)))
+                } else {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                }
+            },
+            label = "photos-top-bar",
+            modifier = Modifier.fillMaxWidth()
+        ) { mode ->
+            when (mode) {
+                PhotosTopMode.PICKER -> PickerTopBar(
                     backdrop = backdrop,
                     statusTop = statusTop,
                     title = title,
@@ -420,17 +473,13 @@ fun PhotosScreen(
                     onBack = { onBack?.invoke() },
                     onConfirm = onConfirmPick
                 )
-            }
-            state.selecting -> {
-                SelectionTopBar(
+                PhotosTopMode.SELECTION -> SelectionTopBar(
                     backdrop = backdrop,
                     statusTop = statusTop,
                     count = state.selectedIds.size,
                     onClose = { state.clearSelection() }
                 )
-            }
-            else -> {
-                MainTopBar(
+                PhotosTopMode.MAIN -> MainTopBar(
                     backdrop = backdrop,
                     title = title,
                     statusTop = statusTop,
@@ -440,69 +489,99 @@ fun PhotosScreen(
                     onQueryChange = { state.query = it },
                     onOpenSearch = { state.openSearch() },
                     onCloseSearch = { state.closeSearch() },
-                    leadingBack = if (onBack != null && backLabel != null) onBack else null
+                    leadingBack = if (onBack != null && backLabel != null) onBack else null,
+                    onMenuBounds = { menuBounds = it }
                 )
             }
         }
 
-        if (flatRows.isNotEmpty() && !menuOpen && !pickerMode) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(top = topPad + 12.dp, bottom = bottomPad + 12.dp, end = 5.dp)
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(50))
-                    .background(pal.text.copy(alpha = if (bubbleSticky) 0.4f else 0.14f))
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(top = topPad, bottom = bottomPad)
-                    .width(28.dp)
-                    .fillMaxHeight()
-                    .pointerInput(flatRows) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
+        AnimatedVisibility(
+            visible = flatRows.isNotEmpty() && !menuOpen && !pickerMode,
+            enter = if (animations) fadeIn(tween(180)) else fadeIn(snap()),
+            exit = if (animations) fadeOut(tween(140)) else fadeOut(snap()),
+            modifier = Modifier.matchParentSize()
+        ) {
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(top = topPad + 12.dp, bottom = bottomPad + 12.dp, end = 5.dp)
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(pal.text.copy(alpha = if (bubbleSticky) 0.4f else 0.14f))
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(top = topPad, bottom = bottomPad)
+                        .width(28.dp)
+                        .fillMaxHeight()
+                        .pointerInput(flatRows) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
 
-                            fun update(y: Float) {
-                                val rows = rowsState.value
-                                if (rows.isEmpty()) return
-                                val fraction = (y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                val index = (fraction * (rows.size - 1)).roundToInt().coerceIn(0, rows.lastIndex)
-                                gridState.requestScrollToItem(index)
-                                val date = when (val row = rows[index]) {
-                                    is GridRow.Header -> row.date
-                                    is GridRow.Photo -> dayOf(row.item.dateMillis)
+                                fun update(y: Float) {
+                                    val rows = rowsState.value
+                                    if (rows.isEmpty()) return
+                                    val fraction = (y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val index = (fraction * (rows.size - 1)).roundToInt().coerceIn(0, rows.lastIndex)
+                                    gridState.requestScrollToItem(index)
+                                    val date = when (val row = rows[index]) {
+                                        is GridRow.Header -> row.date
+                                        is GridRow.Photo -> dayOf(row.item.dateMillis)
+                                    }
+                                    bubbleSticky = true
+                                    bubbleText = monthYearLabel(date)
                                 }
-                                bubbleSticky = true
-                                bubbleText = monthYearLabel(date)
-                            }
 
-                            update(down.position.y)
-                            drag(down.id) { change ->
-                                update(change.position.y)
-                                change.consume()
+                                update(down.position.y)
+                                drag(down.id) { change ->
+                                    update(change.position.y)
+                                    change.consume()
+                                }
+                                bubbleSticky = false
+                                bubbleText = null
                             }
-                            bubbleSticky = false
-                            bubbleText = null
                         }
-                    }
-            )
+                )
+            }
         }
 
-        if (bubbleText != null) {
+        // Date / column bubble pops out of the fast-scroll thumb with a spring bounce.
+        AnimatedVisibility(
+            visible = bubbleText != null,
+            enter = if (animations) {
+                fadeIn(tween(120)) + scaleIn(
+                    appPopSpringFor<Float>(true),
+                    initialScale = 0.68f,
+                    transformOrigin = TransformOrigin(1f, 0.5f)
+                )
+            } else {
+                fadeIn(snap())
+            },
+            exit = if (animations) {
+                fadeOut(tween(130)) + scaleOut(
+                    tween(150),
+                    targetScale = 0.82f,
+                    transformOrigin = TransformOrigin(1f, 0.5f)
+                )
+            } else {
+                fadeOut(snap())
+            },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 38.dp)
+        ) {
             val shape = RoundedCornerShape(50)
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 38.dp)
                     .background(Color(0xCC0C0C0E), shape)
                     .clip(shape)
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = bubbleText.orEmpty(),
+                    text = bubbleText ?: lastBubbleText,
                     color = pal.text,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -511,19 +590,19 @@ fun PhotosScreen(
             }
         }
 
-        if (menuOpen) {
-            GlassMenu(
-                backdrop = backdrop,
-                entries = listOf(
-                    MenuEntry(label = "Settings", onClick = onOpenSettings)
-                ),
-                onDismiss = { menuOpen = false },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = statusTop + 68.dp, end = 16.dp),
-                width = 190.dp
-            )
-        }
+        GlassMenu(
+            backdrop = backdrop,
+            entries = listOf(
+                MenuEntry(label = "Settings", onClick = onOpenSettings)
+            ),
+            onDismiss = { menuOpen = false },
+            visible = menuOpen,
+            anchor = menuBounds,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = statusTop + 68.dp, end = 16.dp),
+            width = 190.dp
+        )
     }
 }
 

@@ -337,6 +337,9 @@ private fun AppContent(
     var moveDialogOpen by remember { mutableStateOf(false) }
     var pendingDeleteConfirm by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var photosMenu by remember { mutableStateOf<PhotosMenu?>(null) }
+    var leftNavBounds by remember { mutableStateOf(ComposeRect.Zero) }
+    var rightNavBounds by remember { mutableStateOf(ComposeRect.Zero) }
+    var moveDialogAnchor by remember { mutableStateOf<ComposeRect?>(null) }
     var viewerIds by remember { mutableStateOf<List<Long>?>(null) }
     var viewerTrashItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     var viewerStartId by remember { mutableStateOf(-1L) }
@@ -1145,62 +1148,54 @@ private fun AppContent(
             }
         }
 
-        // Bottom popups for the Photos tab
-        when (photosMenu) {
-            PhotosMenu.LAYOUT -> {
-                if (showBottomBar && tab == MainTab.PHOTOS) {
-                    GlassMenu(
-                        backdrop = backdrop,
-                        entries = listOf(
-                            MenuEntry(label = "Select", onClick = { state.startSelecting() }),
-                            MenuEntry(label = "View", header = true),
-                            MenuEntry(
-                                label = "Immersive",
-                                checked = state.immersive,
-                                onClick = { state.updateImmersive(true) }
-                            ),
-                            MenuEntry(
-                                label = "By date",
-                                checked = !state.immersive,
-                                onClick = { state.updateImmersive(false) }
-                            )
-                        ),
-                        onDismiss = { photosMenu = null },
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 16.dp, bottom = navBottom + 78.dp),
-                        width = 200.dp,
-                        origin = TransformOrigin(0f, 1f)
-                    )
-                }
-            }
-
-            PhotosMenu.FILTER -> {
-                if (showBottomBar && tab == MainTab.PHOTOS) {
-                    GlassMenu(
-                        backdrop = backdrop,
-                        entries = MediaFilter.entries.map { filter ->
-                            MenuEntry(
-                                label = filter.label,
-                                checked = state.filter == filter,
-                                onClick = {
-                                    state.filter = filter
-                                    state.clearSelection()
-                                }
-                            )
-                        },
-                        onDismiss = { photosMenu = null },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = navBottom + 78.dp),
-                        width = 210.dp,
-                        origin = TransformOrigin(1f, 1f)
-                    )
-                }
-            }
-
-            null -> Unit
-        }
+        // Bottom popups for the Photos tab. Kept composed while closing so they can shrink
+        // back into their trigger buttons; each pops out of the button bounds it belongs to.
+        GlassMenu(
+            backdrop = backdrop,
+            entries = listOf(
+                MenuEntry(label = "Select", onClick = { state.startSelecting() }),
+                MenuEntry(label = "View", header = true),
+                MenuEntry(
+                    label = "Immersive",
+                    checked = state.immersive,
+                    onClick = { state.updateImmersive(true) }
+                ),
+                MenuEntry(
+                    label = "By date",
+                    checked = !state.immersive,
+                    onClick = { state.updateImmersive(false) }
+                )
+            ),
+            onDismiss = { photosMenu = null },
+            visible = showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT,
+            anchor = leftNavBounds,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 16.dp, bottom = navBottom + 78.dp),
+            width = 200.dp,
+            origin = TransformOrigin(0f, 1f)
+        )
+        GlassMenu(
+            backdrop = backdrop,
+            entries = MediaFilter.entries.map { filter ->
+                MenuEntry(
+                    label = filter.label,
+                    checked = state.filter == filter,
+                    onClick = {
+                        state.filter = filter
+                        state.clearSelection()
+                    }
+                )
+            },
+            onDismiss = { photosMenu = null },
+            visible = showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER,
+            anchor = rightNavBounds,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = navBottom + 78.dp),
+            width = 210.dp,
+            origin = TransformOrigin(1f, 1f)
+        )
 
         // Bottom nav bar: slides down when selection mode starts.
         AnimatedVisibility(
@@ -1213,6 +1208,8 @@ private fun AppContent(
                 backdrop = backdrop,
                 selected = tab,
                 onSelect = { selectTab(it) },
+                onLeftBounds = { leftNavBounds = it },
+                onRightBounds = { rightNavBounds = it },
                 left = when (tab) {
                     MainTab.PHOTOS -> NavSideButton(Icons.layout, "Layout and sort") {
                         photosMenu = if (photosMenu == PhotosMenu.LAYOUT) null else PhotosMenu.LAYOUT
@@ -1248,8 +1245,113 @@ private fun AppContent(
                     pendingDeleteOrigin = rect.center
                     pendingDeleteConfirm = selectedItems
                 },
-                onMove = { moveDialogOpen = true }
+                onMove = { rect ->
+                    moveDialogAnchor = rect
+                    moveDialogOpen = true
+                }
             )
+        }
+
+        // Overlay pages slide in from the right and slide back off on back.
+        AnimatedContent(
+            targetState = overlay,
+            transitionSpec = {
+                if (animations) {
+                    if (targetState != OverlayPage.None) {
+                        (slideInHorizontally(tween(260)) { it } + fadeIn(tween(140))) togetherWith
+                            fadeOut(tween(100))
+                    } else {
+                        fadeIn(tween(100)) togetherWith
+                            (slideOutHorizontally(tween(220)) { it } + fadeOut(tween(140)))
+                    }
+                } else {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                }
+            },
+            label = "overlay-page",
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            when (page) {
+                OverlayPage.Settings -> SettingsScreen(
+                    state = state,
+                    onBack = {
+                        overlay = OverlayPage.None
+                        albumPage = null
+                        tab = MainTab.PHOTOS
+                    },
+                    onOpenGooglePhotos = {
+                        val launch = context.packageManager.getLaunchIntentForPackage(PHOTOS_PACKAGE)
+                            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val opened = if (launch != null) {
+                            runCatching { context.startActivity(launch) }.isSuccess
+                        } else {
+                            // Google Photos is not installed: open its Play Store page instead.
+                            val market = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("market://details?id=$PHOTOS_PACKAGE")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            val web = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/apps/details?id=$PHOTOS_PACKAGE")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { context.startActivity(market) }.isSuccess ||
+                                runCatching { context.startActivity(web) }.isSuccess
+                        }
+                        if (!opened) toast("Could not open Google Photos")
+                    },
+                    onOpenPermissions = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    },
+                    onOpenUrl = { url ->
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        runCatching { context.startActivity(intent) }
+                            .onFailure { toast("No browser found") }
+                    }
+                )
+
+                OverlayPage.MoreAlbums -> MoreAlbumsScreen(
+                    state = state,
+                    imageLoader = imageLoader,
+                    coverBitmaps = albumCoverBitmaps,
+                    onBack = { overlay = OverlayPage.None },
+                    onOpenAlbum = { album, origin ->
+                        state.clearSelection()
+                        state.closeSearch()
+                        state.filter = MediaFilter.ALL
+                        overlay = OverlayPage.None
+                        albumPage = AlbumPageState(album.key, origin, album.cover?.id)
+                    }
+                )
+
+                OverlayPage.Cleanup -> CleanupScreen(
+                    state = state,
+                    imageLoader = imageLoader,
+                    onBack = { overlay = OverlayPage.None },
+                    onDelete = { items, origin ->
+                        pendingDeleteOrigin = origin
+                        pendingDeleteConfirm = items
+                    }
+                )
+
+                OverlayPage.Trash -> TrashScreen(
+                    state = state,
+                    imageLoader = imageLoader,
+                    tileBounds = tileBounds,
+                    onBack = {
+                        state.clearSelection()
+                        overlay = OverlayPage.None
+                    },
+                    onRestore = { items -> restoreItems(items) },
+                    onDeletePermanently = { items -> permanentDelete(items) },
+                    onOpenViewer = { list, index, origin -> openTrashViewer(list, index, origin) }
+                )
+
+                OverlayPage.None -> Unit
+            }
         }
 
         // Album page (shared element expand/shrink).
@@ -1279,14 +1381,32 @@ private fun AppContent(
                 )
         }
 
-        // Picker mode: pick photos to add to an empty album.
-        val pickingFor = pickerAlbum
-        if (pickingFor != null) {
-            PhotosScreen(
+        // Picker mode: pick photos to add to an empty album. Slides in from the right and
+        // slides back off when cancelled or confirmed.
+        AnimatedContent(
+            targetState = pickerAlbum,
+            transitionSpec = {
+                if (animations) {
+                    if (targetState != null) {
+                        (slideInHorizontally(tween(260)) { it } + fadeIn(tween(140))) togetherWith
+                            fadeOut(tween(100))
+                    } else {
+                        fadeIn(tween(100)) togetherWith
+                            (slideOutHorizontally(tween(220)) { it } + fadeOut(tween(140)))
+                    }
+                } else {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                }
+            },
+            label = "picker-page",
+            modifier = Modifier.fillMaxSize()
+        ) { picking ->
+            if (picking != null) {
+                PhotosScreen(
                     state = state,
                     imageLoader = imageLoader,
                     baseItems = state.items.filter { it.id !in hiddenIds },
-                    title = pickingFor,
+                    title = picking,
                     viewerOpen = false,
                     tileBounds = tileBounds,
                     pickerMode = true,
@@ -1297,97 +1417,14 @@ private fun AppContent(
                     },
                     onConfirmPick = {
                         val chosen = state.items.filter { it.id in state.selectedIds }
-                        val albumName = pickingFor
                         pickerAlbum = null
-                        albumPage = AlbumPageState(BUCKET_PREFIX + albumName, null)
-                        moveToAlbum(chosen, albumName, forcePictures = true)
+                        albumPage = AlbumPageState(BUCKET_PREFIX + picking, null)
+                        moveToAlbum(chosen, picking, forcePictures = true)
                     },
                     onOpenViewer = { _, _, _ -> },
                     onOpenSettings = {}
                 )
-        }
-
-        // Overlay pages
-        when (overlay) {
-            OverlayPage.Settings -> SettingsScreen(
-                state = state,
-                onBack = {
-                    overlay = OverlayPage.None
-                    albumPage = null
-                    tab = MainTab.PHOTOS
-                },
-                onOpenGooglePhotos = {
-                    val launch = context.packageManager.getLaunchIntentForPackage(PHOTOS_PACKAGE)
-                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    val opened = if (launch != null) {
-                        runCatching { context.startActivity(launch) }.isSuccess
-                    } else {
-                        // Google Photos is not installed: open its Play Store page instead.
-                        val market = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("market://details?id=$PHOTOS_PACKAGE")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        val web = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://play.google.com/store/apps/details?id=$PHOTOS_PACKAGE")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(market) }.isSuccess ||
-                            runCatching { context.startActivity(web) }.isSuccess
-                    }
-                    if (!opened) toast("Could not open Google Photos")
-                },
-                onOpenPermissions = {
-                    val intent = Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", context.packageName, null)
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { context.startActivity(intent) }
-                },
-                onOpenUrl = { url ->
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    runCatching { context.startActivity(intent) }
-                        .onFailure { toast("No browser found") }
-                }
-            )
-
-            OverlayPage.MoreAlbums -> MoreAlbumsScreen(
-                state = state,
-                imageLoader = imageLoader,
-                coverBitmaps = albumCoverBitmaps,
-                onBack = { overlay = OverlayPage.None },
-                onOpenAlbum = { album, origin ->
-                    state.clearSelection()
-                    state.closeSearch()
-                    state.filter = MediaFilter.ALL
-                    overlay = OverlayPage.None
-                    albumPage = AlbumPageState(album.key, origin, album.cover?.id)
-                }
-            )
-
-            OverlayPage.Cleanup -> CleanupScreen(
-                state = state,
-                imageLoader = imageLoader,
-                onBack = { overlay = OverlayPage.None },
-                onDelete = { items ->
-                    pendingDeleteOrigin = null
-                    pendingDeleteConfirm = items
-                }
-            )
-
-            OverlayPage.Trash -> TrashScreen(
-                state = state,
-                imageLoader = imageLoader,
-                tileBounds = tileBounds,
-                onBack = {
-                    state.clearSelection()
-                    overlay = OverlayPage.None
-                },
-                onRestore = { items -> restoreItems(items) },
-                onDeletePermanently = { items -> permanentDelete(items) },
-                onOpenViewer = { list, index, origin -> openTrashViewer(list, index, origin) }
-            )
-
-            OverlayPage.None -> Unit
+            }
         }
 
         // Viewer sits on top of everything. Phase decides visibility so the exit animation can finish.
@@ -1476,6 +1513,7 @@ private fun AppContent(
         if (newAlbumOpen) {
             NewAlbumDialog(
                 state = state,
+                anchor = rightNavBounds,
                 onDismiss = { newAlbumOpen = false },
                 onCreated = { name ->
                     newAlbumOpen = false
@@ -1489,11 +1527,12 @@ private fun AppContent(
                 title = "Move to album",
                 albums = albumNamesForChooser,
                 confirmLabel = "Move",
-                onChoose = { album ->
+                anchor = moveDialogAnchor,
+                onChoose = { album -> moveToAlbum(selectedItems, album) },
+                onDismiss = {
                     moveDialogOpen = false
-                    moveToAlbum(selectedItems, album)
-                },
-                onDismiss = { moveDialogOpen = false }
+                    moveDialogAnchor = null
+                }
             )
         }
 
@@ -1522,7 +1561,7 @@ private fun SelectionBar(
     enabled: Boolean,
     onShare: () -> Unit,
     onDelete: (ComposeRect) -> Unit,
-    onMove: () -> Unit
+    onMove: (ComposeRect) -> Unit
 ) {
     val shape = RoundedCornerShape(50)
     val fg = Color.White.copy(alpha = if (enabled) 1f else 0.35f)
@@ -1550,7 +1589,7 @@ private fun SelectionBar(
                 .size(width = 1.dp, height = 24.dp)
                 .background(Color.White.copy(alpha = 0.08f))
         )
-        SelectionAction(Icons.folderArrow, "Move to album", enabled, fg, Modifier.weight(1f)) { onMove() }
+        SelectionAction(Icons.folderArrow, "Move to album", enabled, fg, Modifier.weight(1f)) { rect -> onMove(rect) }
     }
 }
 

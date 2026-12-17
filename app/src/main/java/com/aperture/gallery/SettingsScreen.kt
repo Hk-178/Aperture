@@ -1,6 +1,14 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +61,13 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private enum class SettingsMenu { SORT, EDIT }
 
+private data class SettingsRoute(
+    val aboutOpen: Boolean,
+    val aboutSub: AboutSubPage?
+) {
+    val depth: Int get() = if (aboutSub != null) 2 else if (aboutOpen) 1 else 0
+}
+
 private enum class AboutSubPage(val title: String) {
     AGREEMENT("Aperture User Agreement"),
     PRIVACY("Aperture Privacy Notice"),
@@ -79,17 +94,42 @@ fun SettingsScreen(
         if (aboutSub != null) aboutSub = null else aboutOpen = false
     }
 
-    when {
-        aboutSub != null -> AboutSubScreen(page = aboutSub!!, onBack = { aboutSub = null })
-        aboutOpen -> AboutScreen(onBack = { aboutOpen = false }, onOpenSub = { aboutSub = it })
-        else -> SettingsMain(
-            state = state,
-            onBack = onBack,
-            onOpenGooglePhotos = onOpenGooglePhotos,
-            onOpenPermissions = onOpenPermissions,
-            onOpenAbout = { aboutOpen = true },
-            onOpenUrl = onOpenUrl
-        )
+    val animations = LocalAnimationsEnabled.current
+    val route = SettingsRoute(aboutOpen, aboutSub)
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = {
+            if (!animations) {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            } else if (targetState.depth > initialState.depth) {
+                (slideInHorizontally(tween(260)) { it } + fadeIn(tween(140))) togetherWith
+                    (slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(120)))
+            } else {
+                (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(140))) togetherWith
+                    (slideOutHorizontally(tween(240)) { it } + fadeOut(tween(140)))
+            }
+        },
+        label = "settings-page",
+        modifier = Modifier.fillMaxSize()
+    ) { current ->
+        when {
+            current.aboutSub != null -> AboutSubScreen(
+                page = current.aboutSub,
+                onBack = { aboutSub = null }
+            )
+            current.aboutOpen -> AboutScreen(
+                onBack = { aboutOpen = false },
+                onOpenSub = { aboutSub = it }
+            )
+            else -> SettingsMain(
+                state = state,
+                onBack = onBack,
+                onOpenGooglePhotos = onOpenGooglePhotos,
+                onOpenPermissions = onOpenPermissions,
+                onOpenAbout = { aboutOpen = true },
+                onOpenUrl = onOpenUrl
+            )
+        }
     }
 }
 
@@ -194,7 +234,7 @@ private fun SettingsMain(
 
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    text = "Aperture 1.0",
+                    text = "Aperture 1.0.1",
                     color = pal.text.copy(alpha = 0.35f),
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -226,43 +266,40 @@ private fun SettingsMain(
                 end = 16.dp
             )
 
-        when (openMenu) {
-            SettingsMenu.SORT -> GlassMenu(
-                backdrop = backdrop,
-                entries = listOf(
-                    MenuEntry(
-                        label = "Newest at bottom",
-                        checked = state.sortAtBottom,
-                        onClick = { state.updateSortAtBottom(true) }
-                    ),
-                    MenuEntry(
-                        label = "Newest at top",
-                        checked = !state.sortAtBottom,
-                        onClick = { state.updateSortAtBottom(false) }
-                    )
+        GlassMenu(
+            backdrop = backdrop,
+            entries = listOf(
+                MenuEntry(
+                    label = "Newest at bottom",
+                    checked = state.sortAtBottom,
+                    onClick = { state.updateSortAtBottom(true) }
                 ),
-                onDismiss = { openMenu = null },
-                modifier = menuModifier(sortRect),
-                origin = TransformOrigin(1f, 0f)
-            )
-
-            SettingsMenu.EDIT -> GlassMenu(
-                backdrop = backdrop,
-                entries = EditSaving.entries.map { option ->
-                    MenuEntry(
-                        label = option.label,
-                        checked = state.editSaving == option,
-                        onClick = { state.updateEditSaving(option) }
-                    )
-                },
-                onDismiss = { openMenu = null },
-                modifier = menuModifier(editRect),
-                width = 220.dp,
-                origin = TransformOrigin(1f, 0f)
-            )
-
-            null -> Unit
-        }
+                MenuEntry(
+                    label = "Newest at top",
+                    checked = !state.sortAtBottom,
+                    onClick = { state.updateSortAtBottom(false) }
+                )
+            ),
+            onDismiss = { openMenu = null },
+            visible = openMenu == SettingsMenu.SORT,
+            modifier = menuModifier(sortRect),
+            origin = TransformOrigin(1f, 0f)
+        )
+        GlassMenu(
+            backdrop = backdrop,
+            entries = EditSaving.entries.map { option ->
+                MenuEntry(
+                    label = option.label,
+                    checked = state.editSaving == option,
+                    onClick = { state.updateEditSaving(option) }
+                )
+            },
+            onDismiss = { openMenu = null },
+            visible = openMenu == SettingsMenu.EDIT,
+            modifier = menuModifier(editRect),
+            width = 220.dp,
+            origin = TransformOrigin(1f, 0f)
+        )
     }
 }
 
@@ -278,7 +315,7 @@ private fun AboutScreen(
     val version = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.0"
+        }.getOrNull() ?: "1.0.1"
     }
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
