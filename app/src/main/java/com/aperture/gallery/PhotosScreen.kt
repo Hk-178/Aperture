@@ -396,18 +396,26 @@ fun PhotosScreen(
                                                 }
                                                 currentPos = change.position
                                                 if (!dragSelecting && latestSelecting && (currentPos - start).getDistance() > touchSlop) {
-                                                    dragSelecting = true
-                                                    baseSelection = state.selectedIds
-                                                    val root = gridRoot + currentPos
-                                                    val firstHit = latestTileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
-                                                    if (firstHit != null) {
-                                                        val wasSelected = firstHit in baseSelection
-                                                        // Long-press just selected this single item: keep add mode for drag.
-                                                        addMode = if (wasSelected && baseSelection.size == 1) true else !wasSelected
-                                                        anchorIndex = indexById[firstHit]
+                                                    val dx = abs(currentPos.x - start.x)
+                                                    val dy = abs(currentPos.y - start.y)
+                                                    if (dx > dy) {
+                                                        dragSelecting = true
+                                                        baseSelection = state.selectedIds
+                                                        val root = gridRoot + currentPos
+                                                        val firstHit = latestTileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
+                                                        if (firstHit != null) {
+                                                            val wasSelected = firstHit in baseSelection
+                                                            // Long-press just selected this single item: keep add mode for drag.
+                                                            addMode = if (wasSelected && baseSelection.size == 1) true else !wasSelected
+                                                            anchorIndex = indexById[firstHit]
+                                                        }
+                                                        change.consume()
+                                                        applySelection(currentPos)
+                                                    } else {
+                                                        // Vertical movement = normal scroll, not selection drag.
+                                                        pressed = false
+                                                        break
                                                     }
-                                                    change.consume()
-                                                    applySelection(currentPos)
                                                 } else if (dragSelecting) {
                                                     change.consume()
                                                     applySelection(currentPos)

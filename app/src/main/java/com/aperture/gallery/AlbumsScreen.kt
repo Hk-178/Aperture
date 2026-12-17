@@ -1542,8 +1542,13 @@ fun TrashScreen(
                                     if (!change.pressed) break
                                     if (event.changes.size > 1) break
                                     val pos = change.position
-                                    if (!drag && (pos - start).getDistance() > viewConfiguration.touchSlop) drag = true
+                                    if (!drag && (pos - start).getDistance() > viewConfiguration.touchSlop) {
+                                        val dx = kotlin.math.abs(pos.x - start.x)
+                                        val dy = kotlin.math.abs(pos.y - start.y)
+                                        if (dx > dy) drag = true else break
+                                    }
                                     if (drag) {
+                                        change.consume()
                                         val root = trashGridRoot + pos
                                         val hit = tileBounds.entries.firstOrNull { (_, r) -> r.contains(root) }?.key
                                         if (hit != null && hit != lastId) {
