@@ -220,24 +220,6 @@ fun AlbumsScreen(
             onOpenQuickType = onOpenQuickType
         )
 
-        GlassScrollPill(
-            backdrop = backdrop,
-            progress = {
-                val max = contentScroll.maxValue
-                if (max <= 0) 0f else contentScroll.value.toFloat() / max
-            },
-            viewportFraction = {
-                val viewport = contentViewportHeight.coerceAtLeast(1).toFloat()
-                val max = contentScroll.maxValue.coerceAtLeast(0).toFloat()
-                (viewport / (viewport + max).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
-            },
-            scrollable = contentScroll.maxValue > 0,
-            active = contentScroll.isScrollInProgress,
-            trackTop = topPad + 8.dp,
-            trackBottom = bottomPad + 4.dp,
-            endPadding = 4.dp
-        )
-
         ProgressiveBlurHeader(
             backdrop = backdrop,
             height = statusTop + 104.dp,
@@ -1282,23 +1264,6 @@ fun MoreAlbumsScreen(
                 onReorder = { keys -> state.saveMoreOrder(keys) }
             )
         }
-        GlassScrollPill(
-            backdrop = backdrop,
-            progress = {
-                val max = scrollState.maxValue
-                if (max <= 0) 0f else scrollState.value.toFloat() / max
-            },
-            viewportFraction = {
-                val viewport = viewportHeight.coerceAtLeast(1).toFloat()
-                val max = scrollState.maxValue.coerceAtLeast(0).toFloat()
-                (viewport / (viewport + max).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
-            },
-            scrollable = scrollState.maxValue > 0,
-            active = scrollState.isScrollInProgress,
-            trackTop = statusTop + 88.dp,
-            trackBottom = navBottom + 24.dp,
-            endPadding = 4.dp
-        )
         ProgressiveBlurHeader(
             backdrop = backdrop,
             height = statusTop + 88.dp,

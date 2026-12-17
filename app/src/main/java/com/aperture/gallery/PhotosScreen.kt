@@ -655,12 +655,27 @@ fun PhotosScreen(
                         .pointerInput(flatRows) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                val rows = rowsState.value
+                                if (rows.isEmpty()) return@awaitEachGesture
+                                val trackPx = size.height.toFloat().coerceAtLeast(1f)
+                                val thumbPx = (40.dp.toPx()).coerceIn(24f, trackPx)
+                                val travel = (trackPx - thumbPx).coerceAtLeast(1f)
+                                val total = rows.size.coerceAtLeast(1)
+                                // For small scroll ranges, snap to discrete units.
+                                val steps = (total - 1).coerceAtLeast(1)
+                                val progressNow = gridScrollProgress(gridState)
+                                val thumbTop = progressNow * travel
+                                val touchY = down.position.y
+                                // Only start when touching the pill itself.
+                                if (touchY < thumbTop || touchY > thumbTop + thumbPx) return@awaitEachGesture
 
-                                fun update(y: Float) {
-                                    val rows = rowsState.value
-                                    if (rows.isEmpty()) return
-                                    val fraction = (y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                    val index = (fraction * (rows.size - 1)).roundToInt().coerceIn(0, rows.lastIndex)
+                                val grabOffset = touchY - thumbTop
+
+                                fun updateFromThumbTop(newThumbTop: Float) {
+                                    val clamped = newThumbTop.coerceIn(0f, travel)
+                                    val raw = (clamped / travel).coerceIn(0f, 1f)
+                                    val snapped = (raw * steps).roundToInt().toFloat() / steps.toFloat()
+                                    val index = (snapped * (rows.size - 1)).roundToInt().coerceIn(0, rows.lastIndex)
                                     gridState.requestScrollToItem(index)
                                     val date = when (val row = rows[index]) {
                                         is GridRow.Header -> row.date
@@ -670,9 +685,9 @@ fun PhotosScreen(
                                     bubbleText = monthYearLabel(date)
                                 }
 
-                                update(down.position.y)
+                                bubbleSticky = true
                                 drag(down.id) { change ->
-                                    update(change.position.y)
+                                    updateFromThumbTop(change.position.y - grabOffset)
                                     change.consume()
                                 }
                                 bubbleSticky = false

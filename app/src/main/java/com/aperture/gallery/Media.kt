@@ -254,6 +254,112 @@ private fun xmpLooksLikeMotion(xmp: String): Boolean = MOTION_XMP_PATTERN.contai
 private fun xmpLooksLikePanorama(xmp: String): Boolean = PANORAMA_XMP_PATTERN.containsMatchIn(xmp)
 private fun xmpLooksLikeHdr(xmp: String): Boolean = HDR_XMP_PATTERN.containsMatchIn(xmp)
 
+private val MOTION_PHOTO_PROBE_BYTES = 256 * 1024
+
+/**
+ * Fallback for motion photos whose XMP is not indexed by MediaStore (e.g. OPPO files where
+ * the XMP starts after 64 KB). Scans the leading bytes for the GCamera motion-photo marker.
+ */
+private fun probeMotionPhotoXmp(context: Context, uri: Uri): Boolean {
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val buf = ByteArray(MOTION_PHOTO_PROBE_BYTES)
+            var read = 0
+            while (read < buf.size) {
+                val n = input.read(buf, read, buf.size - read)
+                if (n <= 0) break
+                read += n
+            }
+            if (read <= 0) return@use false
+            val text = String(buf, 0, read, Charsets.ISO_8859_1)
+            xmpLooksLikeMotion(text)
+        } ?: false
+    }.getOrDefault(false)
+}
+
+data class MotionPhotoInfo(
+    val videoOffset: Long,
+    val videoLength: Long,
+)
+
+private val MOTION_ITEM_LENGTH_RES = listOf(
+    Regex("""Item:Semantic\s*=\s*["']MotionPhoto["'][^>]*?Item:Length\s*=\s*["'](\d+)["']""", RegexOption.IGNORE_CASE),
+    Regex("""Item:Length\s*=\s*["'](\d+)["'][^>]*?Item:Semantic\s*=\s*["']MotionPhoto["']""", RegexOption.IGNORE_CASE),
+)
+private val OP_CAMERA_VIDEO_LENGTH_RE =
+    Regex("""OpCamera:(?:VideoLength|MotionPhotoVideoLength)\s*=\s*["'](\d+)["']""", RegexOption.IGNORE_CASE)
+
+private fun parseLongAttr(text: String, patterns: List<Regex>): Long? =
+    patterns.firstNotNullOfOrNull { re -> re.find(text)?.groupValues?.getOrNull(1)?.toLongOrNull() }
+
+private fun parseOpCameraVideoLength(text: String): Long? =
+    OP_CAMERA_VIDEO_LENGTH_RE.find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()
+
+private fun hasFtypAt(context: Context, uri: Uri, offset: Long): Boolean {
+    return runCatching {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { stream ->
+                val channel = stream.channel
+                channel.position(offset)
+                val buf = java.nio.ByteBuffer.allocate(8)
+                var total = 0
+                while (total < 8) {
+                    val n = channel.read(buf)
+                    if (n <= 0) break
+                    total += n
+                }
+                if (total < 8) return@use false
+                val bytes = buf.array()
+                // [4..7] == 'ftyp'
+                bytes[4] == 'f'.code.toByte() &&
+                    bytes[5] == 't'.code.toByte() &&
+                    bytes[6] == 'y'.code.toByte() &&
+                    bytes[7] == 'p'.code.toByte()
+            }
+        } ?: false
+    }.getOrDefault(false)
+}
+
+/**
+ * Resolves the embedded motion-video segment for a motion photo (including OPPO files).
+ * Returns null when no valid embedded video is found.
+ */
+fun resolveMotionPhotoInfo(context: Context, item: MediaItem): MotionPhotoInfo? {
+    if (item.isVideo) return null
+    return runCatching {
+        context.contentResolver.openAssetFileDescriptor(item.uri, "r")?.use { afd ->
+            val fileSize = afd.length.takeIf { it > 0L }
+                ?: context.contentResolver.openFileDescriptor(item.uri, "r")?.use { pfd ->
+                    java.io.FileInputStream(pfd.fileDescriptor).channel.size()
+                } ?: return@use null
+            // Read head for XMP metadata (OPPO XMP can start after 64KB; scan 1MB).
+            val head = context.contentResolver.openInputStream(item.uri)?.use { input ->
+                val buf = ByteArray(1024 * 1024)
+                var read = 0
+                while (read < buf.size) {
+                    val n = input.read(buf, read, buf.size - read)
+                    if (n <= 0) break
+                    read += n
+                }
+                String(buf, 0, read, Charsets.ISO_8859_1)
+            } ?: return@use null
+
+            val itemLength = parseLongAttr(head, MOTION_ITEM_LENGTH_RES) ?: return@use null
+            if (itemLength <= 0L || itemLength >= fileSize) return@use null
+            val videoOffset = fileSize - itemLength
+            if (videoOffset <= 0L || videoOffset >= fileSize) return@use null
+            if (!hasFtypAt(context, item.uri, videoOffset)) return@use null
+
+            val oppoLength = parseOpCameraVideoLength(head)
+            val videoLength = when {
+                oppoLength != null && oppoLength > 0L && oppoLength <= itemLength -> oppoLength
+                else -> itemLength
+            }
+            MotionPhotoInfo(videoOffset = videoOffset, videoLength = videoLength)
+        }
+    }.getOrNull()
+}
+
 private fun looksLikeScreenshot(lowerText: String): Boolean {
     val n = lowerText.replace('_', ' ').replace('-', ' ').replace('.', ' ')
     return "screenshot" in n || "screen shot" in n ||
@@ -773,9 +879,16 @@ private fun readMediaCursor(
                 ?: bucketFromPath.ifBlank { "Other" }
             val isFav = id in localFavourites || (favIdx >= 0 && c.getInt(favIdx) == 1)
             val xmp = cursorXmp(c, xmpIdx)
-            val xmpMotion = xmp.isNotEmpty() && xmpLooksLikeMotion(xmp)
+            var xmpMotion = xmp.isNotEmpty() && xmpLooksLikeMotion(xmp)
             val xmpPanorama = xmp.isNotEmpty() && xmpLooksLikePanorama(xmp)
             val xmpHdr = xmp.isNotEmpty() && xmpLooksLikeHdr(xmp)
+            if (!xmpMotion && !isVideo) {
+                val looksJpeg = mime.contains("jpeg", true) || mime.contains("jpg", true) ||
+                    name.endsWith(".jpg", true) || name.endsWith(".jpeg", true)
+                if (looksJpeg) {
+                    xmpMotion = probeMotionPhotoXmp(context, ContentUris.withAppendedId(MediaStore.Files.getContentUri(volumeName), id))
+                }
+            }
             val specialFormat = if (specialIdx >= 0) runCatching { c.getInt(specialIdx) }.getOrDefault(0) else 0
             val hasGainMap = gainIdx >= 0 && runCatching { c.getInt(gainIdx) }.getOrDefault(0) != 0
             val colorTransfer = if (transferIdx >= 0) {

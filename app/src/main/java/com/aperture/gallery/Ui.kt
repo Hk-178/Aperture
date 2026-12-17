@@ -1521,8 +1521,8 @@ fun gridViewportFraction(state: LazyGridState): Float {
 }
 
 /**
- * Floating glass scrollbar pill for the right-edge scroll lane. [progress] and [viewportFraction]
- * are read in the layout phase so scrolling never recomposes the screen holding the pills.
+ * Floating glass scrollbar pill for the right-edge scroll lane. [progress] is read in the
+ * layout phase so scrolling never recomposes the screen. Thumb uses a fixed small size.
  */
 @Composable
 fun BoxScope.GlassScrollPill(
@@ -1536,7 +1536,7 @@ fun BoxScope.GlassScrollPill(
     trackBottom: Dp = 0.dp,
     thumbWidth: Dp = 8.dp,
     endPadding: Dp = 4.dp,
-    minThumbHeight: Dp = 56.dp,
+    minThumbHeight: Dp = 40.dp,
     idleAlpha: Float = 0.5f
 ) {
     val animations = LocalAnimationsEnabled.current
@@ -1550,7 +1550,7 @@ fun BoxScope.GlassScrollPill(
         },
         label = "glass-scroll-pill"
     )
-    val minThumbPx = with(LocalDensity.current) { minThumbHeight.toPx() }
+    val thumbHeightPx = with(LocalDensity.current) { minThumbHeight.toPx() }
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
@@ -1568,12 +1568,12 @@ fun BoxScope.GlassScrollPill(
                     if (trackPx <= 0f || widthPx <= 0) {
                         layout(widthPx.coerceAtLeast(0), 0) {}
                     } else {
-                        val fraction = viewportFraction().coerceIn(0.05f, 1f)
-                        val thumbPx = (trackPx * fraction)
-                            .coerceAtLeast(minThumbPx.coerceAtMost(trackPx))
-                            .coerceAtMost(trackPx)
+                        // Fixed small thumb for uniformity; viewportFraction kept for API compat.
+                        val _ = viewportFraction()
+                        val thumbPx = thumbHeightPx.coerceAtMost(trackPx).coerceAtLeast(24f)
                         val travel = (trackPx - thumbPx).coerceAtLeast(0f)
-                        val offsetY = (progress().coerceIn(0f, 1f) * travel).roundToInt()
+                        val p = progress().coerceIn(0f, 1f)
+                        val offsetY = (p * travel).roundToInt()
                         val placeable = measurable.measure(
                             Constraints.fixed(widthPx, thumbPx.roundToInt().coerceAtLeast(1))
                         )

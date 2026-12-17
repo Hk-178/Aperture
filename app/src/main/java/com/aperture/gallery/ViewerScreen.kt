@@ -145,14 +145,25 @@ private class VideoHandle(initialMuted: Boolean, initialAspect: Float = 16f / 9f
     var surfaceTexture: SurfaceTexture? = null
     private var pendingPlay = false
 
-    fun prepare(context: Context, item: MediaItem, autoPlay: Boolean) {
+    fun prepare(context: Context, item: MediaItem, autoPlay: Boolean, motion: MotionPhotoInfo? = null) {
         val st = surfaceTexture ?: return
         if (player != null) return
         runCatching {
             val mp = MediaPlayer()
             player = mp
             mp.setSurface(Surface(st))
-            mp.setDataSource(context, item.uri)
+            if (motion != null) {
+                context.contentResolver.openFileDescriptor(item.uri, "r")?.use { pfd ->
+                    val fis = java.io.FileInputStream(pfd.fileDescriptor)
+                    try {
+                        mp.setDataSource(fis.fd, motion.videoOffset, motion.videoLength)
+                    } finally {
+                        runCatching { fis.close() }
+                    }
+                } ?: throw IllegalStateException("No file descriptor for motion photo")
+            } else {
+                mp.setDataSource(context, item.uri)
+            }
             mp.isLooping = true
             mp.setOnPreparedListener { p ->
                 if (player !== p) return@setOnPreparedListener
@@ -320,6 +331,17 @@ fun ViewerScreen(
     var deleteOrigin by remember { mutableStateOf<Offset?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val videoHandles = remember { mutableStateMapOf<Long, VideoHandle>() }
+    val motionInfos = remember { mutableStateMapOf<Long, MotionPhotoInfo?>() }
+
+    LaunchedEffect(items, pagerState.settledPage) {
+        val center = pagerState.settledPage
+        val candidates = ((center - 1)..(center + 1)).mapNotNull { items.getOrNull(it) }
+            .filter { !it.isVideo && it.isMotionPhoto && it.id !in motionInfos }
+        for (candidate in candidates) {
+            val info = withContext(Dispatchers.IO) { resolveMotionPhotoInfo(context, candidate) }
+            motionInfos[candidate.id] = info
+        }
+    }
     val currentVideoHandle = if (currentItem.isVideo) videoHandles[currentItem.id] else null
     val originForState = rememberUpdatedState(originFor)
     val beforeCloseState = rememberUpdatedState(onBeforeClose)
@@ -677,7 +699,8 @@ fun ViewerScreen(
                                 val item = items.getOrNull(page) ?: return@HorizontalPager
                                 val isCurrent = page == pagerState.currentPage
                                 key(item.id) {
-                                    if (item.isVideo) {
+                                    val motionInfo = if (!item.isVideo && item.isMotionPhoto) motionInfos[item.id] else null
+                                    if (item.isVideo || motionInfo != null) {
                                         VideoPage(
                                             item = item,
                                             imageLoader = imageLoader,
@@ -705,7 +728,8 @@ fun ViewerScreen(
                                             },
                                             onContentReady = {
                                                 if (isCurrent) pagerReady = true
-                                            }
+                                            },
+                                            motionInfo = motionInfo
                                         )
                                     } else {
                                         ZoomableImagePage(
@@ -2194,7 +2218,8 @@ private fun VideoPage(
     onToggleUi: () -> Unit,
     onDismissInfo: () -> Unit,
     onSwipeUp: () -> Unit,
-    onContentReady: () -> Unit
+    onContentReady: () -> Unit,
+    motionInfo: MotionPhotoInfo? = null
 ) {
     val context = LocalContext.current
     val onContentReadyState = rememberUpdatedState(onContentReady)
@@ -2210,6 +2235,7 @@ private fun VideoPage(
     val onToggleUiState = rememberUpdatedState(onToggleUi)
     val onDismissInfoState = rememberUpdatedState(onDismissInfo)
     val onSwipeUpState = rememberUpdatedState(onSwipeUp)
+    val motionInfoState = rememberUpdatedState(motionInfo)
 
     DisposableEffect(item.id) {
         handles[item.id] = handle
@@ -2221,10 +2247,10 @@ private fun VideoPage(
         }
     }
 
-    LaunchedEffect(isCurrent, preload) {
+    LaunchedEffect(isCurrent, preload, motionInfo) {
         if (preload) {
             if (handle.surfaceTexture != null) {
-                handle.prepare(context, item, isCurrent && autoplayState.value)
+                handle.prepare(context, item, isCurrent && autoplayState.value, motionInfo)
             }
         } else {
             handle.release()
@@ -2362,7 +2388,8 @@ private fun VideoPage(
                                         handle.prepare(
                                             ctx,
                                             item,
-                                            isCurrentState.value && autoplayState.value
+                                            isCurrentState.value && autoplayState.value,
+                                            motionInfoState.value
                                         )
                                     }
                                 }
