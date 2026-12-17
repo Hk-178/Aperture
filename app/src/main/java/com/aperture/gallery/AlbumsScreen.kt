@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -107,6 +108,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.ceil
@@ -719,6 +721,7 @@ fun ReorderableAlbumGrid(
     var grabOffset by remember { mutableStateOf(Offset.Zero) }
     var dragSize by remember { mutableStateOf(IntSize.Zero) }
     var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    var dragLift by remember { mutableFloatStateOf(1f) }
     val rects = remember { mutableStateMapOf<String, Rect>() }
     val density = LocalDensity.current
     val animations = LocalAnimationsEnabled.current
@@ -729,22 +732,29 @@ fun ReorderableAlbumGrid(
         val target = rects[k]
         if (target == null) {
             dragKey = null
+            dragLift = 1f
             onReorder(order)
             return
         }
         val start = dragRoot
         val end = target.topLeft + grabOffset
+        val startLift = dragLift
         scope.launch {
             if (animations) {
+                // Hold in air briefly, then settle smoothly (no snap).
+                delay(140)
                 val anim = Animatable(0f)
-                anim.animateTo(1f, appSpringSpec(true)) {
+                anim.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 320f)) {
+                    val f = anim.value
                     dragRoot = Offset(
-                        start.x + (end.x - start.x) * anim.value,
-                        start.y + (end.y - start.y) * anim.value
+                        start.x + (end.x - start.x) * f,
+                        start.y + (end.y - start.y) * f
                     )
+                    dragLift = startLift + (1f - startLift) * f
                 }
             }
             dragRoot = end
+            dragLift = 1f
             dragKey = null
             onReorder(order)
         }
@@ -794,6 +804,7 @@ fun ReorderableAlbumGrid(
                                                             )
                                                             grabOffset = local
                                                             dragRoot = rect.topLeft + local
+                                                            dragLift = 1.05f
                                                         }
                                                     },
                                                     onDrag = { change, amount ->
@@ -856,8 +867,8 @@ fun ReorderableAlbumGrid(
                                 }
                             )
                             .graphicsLayer {
-                                scaleX = 1.05f
-                                scaleY = 1.05f
+                                scaleX = dragLift
+                                scaleY = dragLift
                                 transformOrigin = TransformOrigin.Center
                             }
                             .shadow(18.dp, RoundedCornerShape(20.dp))
