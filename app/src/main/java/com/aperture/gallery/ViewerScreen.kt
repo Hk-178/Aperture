@@ -2301,8 +2301,13 @@ private fun VideoPage(
     }
 
     LaunchedEffect(isCurrent, transition.phase) {
-        if (isCurrent && transition.phase == ViewerPhase.Closing) {
-            handle.pause(resetAutoStart = false)
+        if (!isCurrent) return@LaunchedEffect
+        when (transition.phase) {
+            ViewerPhase.Dragging, ViewerPhase.Closing -> handle.pause(resetAutoStart = false)
+            ViewerPhase.Open -> {
+                if (handle.prepared && autoplayState.value && !handle.playing) handle.play()
+            }
+            else -> Unit
         }
     }
 
