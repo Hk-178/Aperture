@@ -87,6 +87,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -711,11 +712,14 @@ fun ReorderableAlbumGrid(
     onReorder: (List<String>) -> Unit
 ) {
     val keys = remember(albums) { albums.map { it.key } }
-    var order by remember(keys) { mutableStateOf(keys) }
+    var order by remember { mutableStateOf(keys) }
     val ordered = remember(order, albums) {
         order.mapNotNull { k -> albums.firstOrNull { it.key == k } }
     }
     var dragKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(keys) {
+        if (dragKey == null) order = keys
+    }
     var dragRoot by remember { mutableStateOf(Offset.Zero) }
     var grabOffset by remember { mutableStateOf(Offset.Zero) }
     var dragSize by remember { mutableStateOf(IntSize.Zero) }
@@ -766,121 +770,140 @@ fun ReorderableAlbumGrid(
         }
     }
 
-    LookaheadScope {
-        val lookaheadScope = this
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .onGloballyPositioned { gridOrigin = it.positionInRoot() }
-                .pointerInput(keys) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { local ->
-                            val root = gridOrigin + local
-                            val slot = slotIndexAt(root) ?: return@detectDragGesturesAfterLongPress
-                            val keyAtSlot = order.getOrNull(slot) ?: return@detectDragGesturesAfterLongPress
-                            val rect = slotRects[slot] ?: return@detectDragGesturesAfterLongPress
-                            dragStartOrder = order
-                            dragKey = keyAtSlot
-                            dragSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt())
-                            grabOffset = root - rect.topLeft
-                            dragRoot = root
-                            dragLift = 1.05f
-                        },
-                        onDrag = { change, amount ->
-                            val k = dragKey ?: return@detectDragGesturesAfterLongPress
-                            change.consume()
-                            dragRoot += amount
-                            val targetSlot = slotIndexAt(dragRoot) ?: return@detectDragGesturesAfterLongPress
-                            val from = order.indexOf(k)
-                            if (from < 0 || targetSlot == from) return@detectDragGesturesAfterLongPress
-                            if (targetSlot !in order.indices) return@detectDragGesturesAfterLongPress
-                            order = order.toMutableList().apply {
-                                removeAt(from)
-                                add(targetSlot, k)
-                            }
-                        },
-                        onDragEnd = { finishDrag(cancelled = false) },
-                        onDragCancel = { finishDrag(cancelled = true) }
-                    )
-                }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ordered.chunked(3).forEachIndexed { rowIndex, row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        row.forEachIndexed { colIndex, album ->
-                            val slotIndex = rowIndex * 3 + colIndex
-                            val dragging = dragKey == album.key
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onGloballyPositioned { slotRects[slotIndex] = it.boundsInRoot() }
-                            ) {
-                                key(album.key) {
-                                    AlbumCard(
-                                        album = album,
-                                        imageLoader = imageLoader,
-                                        coverBitmaps = coverBitmaps,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .then(
-                                                if (animations) {
-                                                    Modifier.animateBounds(lookaheadScope)
-                                                } else Modifier
-                                            )
-                                            .zIndex(if (dragging) 3f else 0f)
-                                            .graphicsLayer {
-                                                alpha = if (dragging) 0f else 1f
-                                            },
-                                        onCoverBounds = { rect -> onCoverBounds(album.key, rect) },
-                                        onClick = { if (dragKey == null) onOpen(album) }
-                                    )
-                                }
-                            }
+    val spacing = 12.dp
+    val rowSpacing = 16.dp
+    val spacingPx = with(density) { spacing.roundToPx() }
+    val rowSpacingPx = with(density) { rowSpacing.roundToPx() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { gridOrigin = it.positionInRoot() }
+            .pointerInput(keys) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { local ->
+                        val root = gridOrigin + local
+                        val slot = slotIndexAt(root) ?: return@detectDragGesturesAfterLongPress
+                        val keyAtSlot = order.getOrNull(slot) ?: return@detectDragGesturesAfterLongPress
+                        val rect = slotRects[slot] ?: return@detectDragGesturesAfterLongPress
+                        dragStartOrder = order
+                        dragKey = keyAtSlot
+                        dragSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt())
+                        grabOffset = root - rect.topLeft
+                        dragRoot = root
+                        dragLift = 1.05f
+                    },
+                    onDrag = { change, amount ->
+                        val k = dragKey ?: return@detectDragGesturesAfterLongPress
+                        change.consume()
+                        dragRoot += amount
+                        val targetSlot = slotIndexAt(dragRoot) ?: return@detectDragGesturesAfterLongPress
+                        val from = order.indexOf(k)
+                        if (from < 0 || targetSlot == from) return@detectDragGesturesAfterLongPress
+                        if (targetSlot !in order.indices) return@detectDragGesturesAfterLongPress
+                        order = order.toMutableList().apply {
+                            removeAt(from)
+                            add(targetSlot, k)
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    },
+                    onDragEnd = { finishDrag(cancelled = false) },
+                    onDragCancel = { finishDrag(cancelled = true) }
+                )
+            }
+    ) {
+        // Render each album once (stable key) and place it at its current slot.
+        LookaheadScope {
+            val lookaheadScope = this
+            Layout(
+                content = {
+                    albums.forEach { album ->
+                        key(album.key) {
+                            val dragging = dragKey == album.key
+                            AlbumCard(
+                                album = album,
+                                imageLoader = imageLoader,
+                                coverBitmaps = coverBitmaps,
+                                modifier = Modifier
+                                    .then(if (animations) Modifier.animateBounds(lookaheadScope) else Modifier)
+                                    .zIndex(if (dragging) 3f else 0f)
+                                    .graphicsLayer { alpha = if (dragging) 0f else 1f },
+                                onCoverBounds = { rect -> onCoverBounds(album.key, rect) },
+                                onClick = { if (dragKey == null) onOpen(album) }
+                            )
+                        }
                     }
+                }
+            ) { measurables, constraints ->
+            val columns = 3
+            val itemWidth = ((constraints.maxWidth - spacingPx * (columns - 1)) / columns).coerceAtLeast(0)
+            val placeables = measurables.map { it.measure(constraints.copy(minWidth = itemWidth, maxWidth = itemWidth)) }
+            val rowHeights = mutableMapOf<Int, Int>()
+            placeables.forEachIndexed { i, p ->
+                val key = albums[i].key
+                val slot = order.indexOf(key).takeIf { it >= 0 } ?: i
+                val row = slot / columns
+                rowHeights[row] = maxOf(rowHeights[row] ?: 0, p.height)
+            }
+            val rows = ((order.size + columns - 1) / columns).coerceAtLeast(0)
+            val rowTops = IntArray(rows + 1)
+            for (r in 0 until rows) {
+                rowTops[r + 1] = rowTops[r] + (rowHeights[r] ?: 0) + if (r < rows - 1) rowSpacingPx else 0
+            }
+            val totalHeight = if (rows == 0) 0 else (rowTops[rows - 1] + (rowHeights[rows - 1] ?: 0))
+
+            layout(constraints.maxWidth, totalHeight) {
+                placeables.forEachIndexed { i, p ->
+                    val key = albums[i].key
+                    val slot = order.indexOf(key).takeIf { it >= 0 } ?: i
+                    val row = slot / columns
+                    val col = slot % columns
+                    val x = col * (itemWidth + spacingPx)
+                    val y = rowTops.getOrNull(row) ?: 0
+                    // Update fixed slot rect for drag target picking.
+                    val left = gridOrigin.x + x
+                    val top = gridOrigin.y + y
+                    slotRects[slot] = Rect(left, top, left + itemWidth, top + p.height)
+                    p.place(x, y)
                 }
             }
+        }
+        }
 
-            val activeKey = dragKey
-            if (activeKey != null) {
-                val album = albums.firstOrNull { it.key == activeKey }
-                if (album != null && dragSize != IntSize.Zero) {
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (dragRoot.x - gridOrigin.x - grabOffset.x).roundToInt(),
-                                    (dragRoot.y - gridOrigin.y - grabOffset.y).roundToInt()
+        val activeKey = dragKey
+        if (activeKey != null) {
+            val album = albums.firstOrNull { it.key == activeKey }
+            if (album != null && dragSize != IntSize.Zero) {
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (dragRoot.x - gridOrigin.x - grabOffset.x).roundToInt(),
+                                (dragRoot.y - gridOrigin.y - grabOffset.y).roundToInt()
+                            )
+                        }
+                        .zIndex(6f)
+                        .then(
+                            with(density) {
+                                Modifier.size(
+                                    dragSize.width.toDp(),
+                                    dragSize.height.toDp()
                                 )
                             }
-                            .zIndex(6f)
-                            .then(
-                                with(density) {
-                                    Modifier.size(
-                                        dragSize.width.toDp(),
-                                        dragSize.height.toDp()
-                                    )
-                                }
-                            )
-                            .graphicsLayer {
-                                scaleX = dragLift
-                                scaleY = dragLift
-                                transformOrigin = TransformOrigin.Center
-                            }
-                            .shadow(18.dp, RoundedCornerShape(20.dp))
-                    ) {
-                        AlbumCard(
-                            album = album,
-                            imageLoader = imageLoader,
-                            coverBitmaps = coverBitmaps,
-                            modifier = Modifier.fillMaxSize(),
-                            onClick = {}
                         )
-                    }
+                        .graphicsLayer {
+                            scaleX = dragLift
+                            scaleY = dragLift
+                            transformOrigin = TransformOrigin.Center
+                        }
+                        .shadow(18.dp, RoundedCornerShape(20.dp))
+                ) {
+                    AlbumCard(
+                        album = album,
+                        imageLoader = imageLoader,
+                        coverBitmaps = coverBitmaps,
+                        modifier = Modifier.fillMaxSize(),
+                        onClick = {}
+                    )
                 }
             }
         }
