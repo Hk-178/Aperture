@@ -741,10 +741,10 @@ fun ReorderableAlbumGrid(
         val startLift = dragLift
         scope.launch {
             if (animations) {
-                // Hold in air briefly, then settle smoothly (no snap).
-                delay(140)
+                // Hold in air briefly after release, then settle smoothly (no snap).
+                delay(220)
                 val anim = Animatable(0f)
-                anim.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 320f)) {
+                anim.animateTo(1f, spring(dampingRatio = 1f, stiffness = 260f)) {
                     val f = anim.value
                     dragRoot = Offset(
                         start.x + (end.x - start.x) * f,

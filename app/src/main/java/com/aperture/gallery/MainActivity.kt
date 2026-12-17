@@ -152,8 +152,10 @@ class MainActivity : ComponentActivity() {
     private var resumeTick by mutableStateOf(0)
     private var appUnlocked by mutableStateOf(true)
     private var showingSystemAuth = false
+    private var pendingUnlockPrompt = false
     private val appLockLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         showingSystemAuth = false
+        pendingUnlockPrompt = false
         if (result.resultCode == Activity.RESULT_OK) {
             appUnlocked = true
         }
@@ -168,7 +170,9 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
 
         galleryState = GalleryState(applicationContext, appScope)
-        appUnlocked = !galleryState.appLockEnabled || !canUseAppLock(this)
+        val locked = galleryState.appLockEnabled && canUseAppLock(this)
+        appUnlocked = !locked
+        pendingUnlockPrompt = locked
 
         imageLoader = ImageLoader.Builder(applicationContext)
             .components {
@@ -221,7 +225,8 @@ class MainActivity : ComponentActivity() {
         if (::galleryState.isInitialized && hasMediaPermission(this)) {
             galleryState.refresh()
         }
-        if (::galleryState.isInitialized && galleryState.appLockEnabled && !appUnlocked && !showingSystemAuth) {
+        if (::galleryState.isInitialized && galleryState.appLockEnabled && !appUnlocked && !showingSystemAuth && pendingUnlockPrompt) {
+            pendingUnlockPrompt = false
             requestAppUnlock()
         }
     }
@@ -230,6 +235,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (::galleryState.isInitialized && galleryState.appLockEnabled && !showingSystemAuth && !isChangingConfigurations) {
             appUnlocked = false
+            pendingUnlockPrompt = true
         }
     }
 
@@ -269,7 +275,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppLockScreen(onUnlock: () -> Unit) {
     val pal = LocalPalette.current
-    LaunchedEffect(Unit) { onUnlock() }
     Box(
         modifier = Modifier
             .fillMaxSize()

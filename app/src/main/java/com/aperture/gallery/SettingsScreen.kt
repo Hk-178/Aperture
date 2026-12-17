@@ -253,7 +253,7 @@ private fun SettingsMain(
 
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "Aperture 1.0.3",
+                    text = "Aperture 1.0.4",
                     color = pal.text.copy(alpha = 0.35f),
                     fontSize = 12.sp,
                     modifier = Modifier
