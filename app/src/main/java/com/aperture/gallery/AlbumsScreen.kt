@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -110,6 +112,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.ceil
@@ -333,12 +336,15 @@ private fun AlbumsContent(
         }
     }
     var adjustBounds by remember { mutableStateOf(Rect.Zero) }
+    var isDraggingAlbum by remember { mutableStateOf(false) }
+    var containerRoot by remember { mutableStateOf(Rect.Zero) }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { onViewportHeight(it.height) }
+            .onGloballyPositioned { containerRoot = it.boundsInRoot() }
             .layerBackdrop(backdrop)
-            .verticalScroll(contentScroll)
+            .verticalScroll(contentScroll, enabled = !isDraggingAlbum)
             .padding(top = topPad, bottom = bottomPad)
             .graphicsLayer { alpha = contentFade.value }
     ) {
@@ -375,6 +381,9 @@ private fun AlbumsContent(
             coverBitmaps = coverBitmaps,
             modifier = Modifier.padding(horizontal = 16.dp),
             onCoverBounds = { key, rect -> coverBounds[key] = rect },
+            scrollState = contentScroll,
+            viewportRect = { containerRoot },
+            onDraggingChanged = { isDraggingAlbum = it },
             onOpen = { album -> onOpenAlbum(album, coverBounds[album.key]) },
             onReorder = { order -> state.savePinnedOrder(order) }
         )
@@ -708,6 +717,9 @@ fun ReorderableAlbumGrid(
     modifier: Modifier = Modifier,
     coverBitmaps: Map<Long, ImageBitmap> = emptyMap(),
     onCoverBounds: (String, Rect) -> Unit = { _, _ -> },
+    scrollState: ScrollState? = null,
+    viewportRect: () -> Rect = { Rect.Zero },
+    onDraggingChanged: (Boolean) -> Unit = {},
     onOpen: (Album) -> Unit,
     onReorder: (List<String>) -> Unit
 ) {
@@ -744,6 +756,7 @@ fun ReorderableAlbumGrid(
             dragKey = null
             dragLift = 1f
             dragSize = IntSize.Zero
+            onDraggingChanged(false)
             if (!cancelled) onReorder(finalOrder)
             return
         }
@@ -766,6 +779,7 @@ fun ReorderableAlbumGrid(
             dragLift = 1f
             dragKey = null
             dragSize = IntSize.Zero
+            onDraggingChanged(false)
             if (!cancelled) onReorder(finalOrder)
         }
     }
@@ -774,6 +788,39 @@ fun ReorderableAlbumGrid(
     val rowSpacing = 16.dp
     val spacingPx = with(density) { spacing.roundToPx() }
     val rowSpacingPx = with(density) { rowSpacing.roundToPx() }
+
+    LaunchedEffect(dragKey) {
+        val k = dragKey ?: return@LaunchedEffect
+        val scroll = scrollState ?: return@LaunchedEffect
+        val threshold = with(density) { 72.dp.toPx() }
+        val maxStep = with(density) { 18.dp.toPx() }.toFloat()
+        while (dragKey == k) {
+            val vr = viewportRect()
+            if (vr.width > 0f && vr.height > 0f) {
+                val y = dragRoot.y
+                val delta = when {
+                    y < vr.top + threshold -> -(((vr.top + threshold - y) / threshold).coerceIn(0f, 1f) * maxStep)
+                    y > vr.bottom - threshold -> (((y - (vr.bottom - threshold)) / threshold).coerceIn(0f, 1f) * maxStep)
+                    else -> 0f
+                }
+                if (delta != 0f) {
+                    val consumed = scroll.scrollBy(delta)
+                    if (consumed != 0f) {
+                        dragRoot = Offset(dragRoot.x, dragRoot.y + consumed)
+                        val targetSlot = slotIndexAt(dragRoot)
+                        val from = order.indexOf(k)
+                        if (targetSlot != null && from >= 0 && targetSlot != from && targetSlot in order.indices) {
+                            order = order.toMutableList().apply {
+                                removeAt(from)
+                                add(targetSlot, k)
+                            }
+                        }
+                    }
+                }
+            }
+            delay(16)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -792,6 +839,7 @@ fun ReorderableAlbumGrid(
                         grabOffset = root - rect.topLeft
                         dragRoot = root
                         dragLift = 1.05f
+                        onDraggingChanged(true)
                     },
                     onDrag = { change, amount ->
                         val k = dragKey ?: return@detectDragGesturesAfterLongPress
@@ -1257,6 +1305,8 @@ fun MoreAlbumsScreen(
     val navBottom = navBottomPadding()
     val scrollState = rememberScrollState()
     var viewportHeight by remember { mutableStateOf(0) }
+    var isDraggingAlbum by remember { mutableStateOf(false) }
+    var containerRoot by remember { mutableStateOf(Rect.Zero) }
     val blurVisible by remember { derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) } }
     val coverBounds = remember { mutableMapOf<String, Rect>() }
     val albums = remember(
@@ -1284,8 +1334,9 @@ fun MoreAlbumsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { viewportHeight = it.height }
+                .onGloballyPositioned { containerRoot = it.boundsInRoot() }
                 .layerBackdrop(backdrop)
-                .verticalScroll(scrollState)
+                .verticalScroll(scrollState, enabled = !isDraggingAlbum)
                 .padding(top = statusTop + 84.dp, bottom = navBottom + 28.dp)
         ) {
             ReorderableAlbumGrid(
@@ -1294,6 +1345,9 @@ fun MoreAlbumsScreen(
                 coverBitmaps = coverBitmaps,
                 modifier = Modifier.padding(horizontal = 16.dp),
                 onCoverBounds = { key, rect -> coverBounds[key] = rect },
+                scrollState = scrollState,
+                viewportRect = { containerRoot },
+                onDraggingChanged = { isDraggingAlbum = it },
                 onOpen = { album -> onOpenAlbum(album, coverBounds[album.key]) },
                 onReorder = { keys -> state.saveMoreOrder(keys) }
             )
