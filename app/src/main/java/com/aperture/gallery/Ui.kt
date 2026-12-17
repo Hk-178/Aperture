@@ -231,20 +231,24 @@ fun Modifier.glass(
     lensHeight: Dp = 8.dp,
     lensAmount: Dp = 18.dp,
     enabled: Boolean = true
-): Modifier = if (enabled) {
-    drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            vibrancy()
-            blur(blurRadius.toPx())
-            lens(lensHeight.toPx(), lensAmount.toPx())
-        },
-        onDrawSurface = { drawRect(tint) }
-    )
-} else {
-    // Flat tint fallback while a transition is animating (no backdrop blur work).
-    Modifier.background(tint, shape)
+): Modifier {
+    val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val supportsLens = Build.VERSION.SDK_INT >= 33
+    return if (enabled && supportsBlur) {
+        drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                vibrancy()
+                blur(blurRadius.toPx())
+                if (supportsLens) lens(lensHeight.toPx(), lensAmount.toPx())
+            },
+            onDrawSurface = { drawRect(tint) }
+        )
+    } else {
+        // Flat tint fallback on old Android / while a transition is animating.
+        Modifier.background(tint, shape)
+    }
 }
 
 /**
@@ -321,7 +325,7 @@ fun ProgressiveBlurHeader(
                     .fillMaxSize()
                     .progressiveBlurAgsL(backdrop, maxRadius)
             )
-        } else {
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // 16 small blur steps, each fading out toward its lower edge.
             for (i in 0 until 16) {
                 val f = (i + 1) / 16f
@@ -337,6 +341,7 @@ fun ProgressiveBlurHeader(
                 )
             }
         }
+        // On API < 31 there is no supported blur; the gradient tint below still provides contrast.
         // Black tint with the same smooth eased falloff as the blur mask. Kept light enough
         // that the blur itself is visible instead of reading as a solid slab.
         Box(

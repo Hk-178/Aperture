@@ -4,6 +4,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
+import android.os.Build
 import android.util.Log
 import android.view.Surface
 import android.view.TextureView
@@ -593,7 +594,7 @@ fun ViewerScreen(
 
     CompositionLocalProvider(
         LocalPalette provides DarkPalette,
-        LocalGlassEnabled provides true
+        LocalGlassEnabled provides (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
     ) {
         Box(
             modifier = Modifier

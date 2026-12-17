@@ -1093,7 +1093,8 @@ private fun AppContent(
                 viewerTransition.clipProgress.value >= 0.999f
         }
     }
-    CompositionLocalProvider(LocalGlassEnabled provides !backgroundCovered) {
+    val supportsGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    CompositionLocalProvider(LocalGlassEnabled provides (!backgroundCovered && supportsGlass)) {
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
