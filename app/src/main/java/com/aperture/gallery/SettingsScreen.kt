@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -67,9 +70,14 @@ private enum class SettingsMenu { SORT, EDIT }
 
 private data class SettingsRoute(
     val aboutOpen: Boolean,
-    val aboutSub: AboutSubPage?
+    val aboutSub: AboutSubPage?,
+    val privateLockSetup: Boolean = false
 ) {
-    val depth: Int get() = if (aboutSub != null) 2 else if (aboutOpen) 1 else 0
+    val depth: Int get() = when {
+        aboutSub != null -> 2
+        aboutOpen || privateLockSetup -> 1
+        else -> 0
+    }
 }
 
 private enum class AboutSubPage(val title: String) {
@@ -88,18 +96,24 @@ fun SettingsScreen(
 ) {
     var aboutOpen by remember { mutableStateOf(false) }
     var aboutSub by remember { mutableStateOf<AboutSubPage?>(null) }
+    var privateLockSetupOpen by remember { mutableStateOf(false) }
     ScreenTracker.current = when {
         aboutSub != null -> "Settings About sub-page"
         aboutOpen -> "Settings About"
+        privateLockSetupOpen -> "Private lock setup"
         else -> "Settings"
     }
 
-    BackHandler(enabled = aboutSub != null || aboutOpen) {
-        if (aboutSub != null) aboutSub = null else aboutOpen = false
+    BackHandler(enabled = aboutSub != null || aboutOpen || privateLockSetupOpen) {
+        when {
+            aboutSub != null -> aboutSub = null
+            aboutOpen -> aboutOpen = false
+            privateLockSetupOpen -> privateLockSetupOpen = false
+        }
     }
 
     val animations = LocalAnimationsEnabled.current
-    val route = SettingsRoute(aboutOpen, aboutSub)
+    val route = SettingsRoute(aboutOpen, aboutSub, privateLockSetupOpen)
     AnimatedContent(
         targetState = route,
         transitionSpec = {
@@ -132,12 +146,17 @@ fun SettingsScreen(
                 onBack = { aboutOpen = false },
                 onOpenSub = { aboutSub = it }
             )
+            current.privateLockSetup -> PrivateLockSetupScreen(
+                state = state,
+                onBack = { privateLockSetupOpen = false }
+            )
             else -> SettingsMain(
                 state = state,
                 onBack = onBack,
                 onOpenGooglePhotos = onOpenGooglePhotos,
                 onOpenPermissions = onOpenPermissions,
                 onOpenAbout = { aboutOpen = true },
+                onOpenPrivateLockSetup = { privateLockSetupOpen = true },
                 onOpenUrl = onOpenUrl
             )
         }
@@ -151,6 +170,7 @@ private fun SettingsMain(
     onOpenGooglePhotos: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenPrivateLockSetup: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     val pal = LocalPalette.current
@@ -166,7 +186,6 @@ private fun SettingsMain(
     var checkingUpdates by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var showPrivateLockDialog by remember { mutableStateOf(false) }
-    var showSetPinDialog by remember { mutableStateOf(false) }
 
     fun checkUpdates() {
         if (checkingUpdates) return
@@ -271,7 +290,7 @@ private fun SettingsMain(
                         CardDivider()
                         SettingsNavRow(
                             title = "Change PIN/password",
-                            onClick = { showSetPinDialog = true }
+                            onClick = onOpenPrivateLockSetup
                         )
                         CardDivider()
                         ToggleRow(
@@ -407,23 +426,13 @@ private fun SettingsMain(
                                 when (mode) {
                                     "none" -> { state.setPrivateLockNone(); showPrivateLockDialog = false }
                                     "device" -> { state.setPrivateLockDevice(); showPrivateLockDialog = false }
-                                    "pin" -> { showPrivateLockDialog = false; showSetPinDialog = true }
+                                    "pin" -> { showPrivateLockDialog = false; onOpenPrivateLockSetup() }
                                 }
                             }.padding(horizontal = 12.dp, vertical = 14.dp)
                         )
                     }
                 }
             }
-        }
-
-        if (showSetPinDialog) {
-            SetPrivatePinDialog(
-                onDismiss = { showSetPinDialog = false },
-                onSave = { pin ->
-                    state.setPrivateLockPin(pin)
-                    showSetPinDialog = false
-                }
-            )
         }
 
         val ur = updateResult
@@ -440,72 +449,262 @@ private fun SettingsMain(
     }
 }
 
+
 @Composable
-private fun SetPrivatePinDialog(
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+private fun PrivateLockSetupScreen(
+    state: GalleryState,
+    onBack: () -> Unit
 ) {
     val pal = LocalPalette.current
+    val statusTop = statusTopPadding()
+    val navBottom = navBottomPadding()
+    var mode by remember { mutableStateOf(if (state.privateLockMode == "pin" && !state.hasPrivatePin()) "pin" else "pin") }
+    var pinLength by remember { mutableStateOf(4) }
     var pin by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var step by remember { mutableStateOf(1) } // 1 enter, 2 confirm
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
+    fun resetEntry() {
+        pin = ""; confirmPin = ""; password = ""; confirmPassword = ""; error = null; step = 1
+    }
+
+    LaunchedEffect(mode) {
+        if (mode == "password") {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    BackHandler { onBack() }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF171718)).padding(20.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = statusTop + 12.dp, bottom = navBottom + 20.dp)
+                .padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Set PIN/password", color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text("Use a PIN or password to unlock your private folder.", color = pal.muted, fontSize = 14.sp)
-            Spacer(Modifier.height(14.dp))
-            androidx.compose.foundation.text.BasicTextField(
-                value = pin,
-                onValueChange = { pin = it; error = null },
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        if (pin.isEmpty()) Text("PIN/password", color = pal.muted, fontSize = 15.sp)
-                        inner()
-                    }
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("‹", color = pal.text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                 }
-            )
-            Spacer(Modifier.height(10.dp))
-            androidx.compose.foundation.text.BasicTextField(
-                value = confirm,
-                onValueChange = { confirm = it; error = null },
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        if (confirm.isEmpty()) Text("Confirm PIN/password", color = pal.muted, fontSize = 15.sp)
-                        inner()
-                    }
-                }
-            )
-            if (error != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Text("Private lock", color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(40.dp))
             }
-            Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text("Cancel", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 10.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Save", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
-                        when {
-                            pin.length < 4 -> error = "Use at least 4 characters"
-                            pin != confirm -> error = "PIN/passwords do not match"
-                            else -> onSave(pin)
+
+            Spacer(Modifier.height(22.dp))
+
+            // Top filter
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(4.dp)
+            ) {
+                listOf("pin" to "PIN", "password" to "Password").forEach { (key, label) ->
+                    val selected = mode == key
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable { mode = key; resetEntry() }
+                            .padding(horizontal = 22.dp, vertical = 10.dp)
+                    ) {
+                        Text(label, color = if (selected) pal.text else pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(28.dp))
+
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = {
+                    if (targetState == "password") {
+                        (slideInHorizontally(tween(220)) { it / 2 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(120)))
+                    } else {
+                        (slideInHorizontally(tween(220)) { -it / 2 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(180)) { it / 2 } + fadeOut(tween(120)))
+                    }
+                },
+                label = "lock-mode",
+                modifier = Modifier.fillMaxWidth()
+            ) { selectedMode ->
+                if (selectedMode == "pin") {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            if (step == 1) "Enter ${pinLength}-digit PIN" else "Confirm PIN",
+                            color = pal.muted, fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val activePin = if (step == 1) pin else confirmPin
+                            repeat(pinLength) { i ->
+                                val filled = i < activePin.length
+                                Text(
+                                    text = if (filled) "•" else "°",
+                                    color = if (filled) pal.text else pal.muted.copy(alpha = 0.5f),
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
-                    }.padding(horizontal = 14.dp, vertical = 10.dp))
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).padding(4.dp)
+                        ) {
+                            listOf(4, 6).forEach { len ->
+                                val selected = pinLength == len
+                                Box(
+                                    modifier = Modifier.clip(RoundedCornerShape(50))
+                                        .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                                        .clickable { pinLength = len; resetEntry() }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                ) {
+                                    Text("$len digits", color = if (selected) pal.text else pal.muted, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+
+                        val keys = listOf(
+                            listOf("1","2","3"),
+                            listOf("4","5","6"),
+                            listOf("7","8","9"),
+                            listOf("","0","del")
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            keys.forEach { row ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    row.forEach { key ->
+                                        if (key.isEmpty()) {
+                                            Spacer(Modifier.size(78.dp))
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(78.dp)
+                                                    .clip(RoundedCornerShape(28.dp))
+                                                    .background(Color.White.copy(alpha = 0.08f))
+                                                    .clickable {
+                                                        error = null
+                                                        if (key == "del") {
+                                                            if (step == 1) pin = pin.dropLast(1) else confirmPin = confirmPin.dropLast(1)
+                                                        } else {
+                                                            if (step == 1) {
+                                                                if (pin.length < pinLength) pin += key
+                                                                if (pin.length == pinLength) step = 2
+                                                            } else {
+                                                                if (confirmPin.length < pinLength) confirmPin += key
+                                                                if (confirmPin.length == pinLength) {
+                                                                    if (confirmPin == pin) {
+                                                                        state.setPrivateLockPin(pin)
+                                                                        onBack()
+                                                                    } else {
+                                                                        error = "PINs do not match"
+                                                                        confirmPin = ""
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (key == "del") "⌫" else key,
+                                                    color = pal.text,
+                                                    fontSize = if (key == "del") 20.sp else 24.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text("Set a password for your private folder.", color = pal.muted, fontSize = 14.sp)
+                        Spacer(Modifier.height(18.dp))
+                        GlassyPasswordField(value = password, placeholder = "Password", onValueChange = { password = it; error = null }, modifier = Modifier.focusRequester(focusRequester))
+                        Spacer(Modifier.height(12.dp))
+                        GlassyPasswordField(value = confirmPassword, placeholder = "Confirm password", onValueChange = { confirmPassword = it; error = null })
+                        Spacer(Modifier.height(20.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Blue)
+                                .clickable {
+                                    when {
+                                        password.length < 4 -> error = "Use at least 4 characters"
+                                        password != confirmPassword -> error = "Passwords do not match"
+                                        else -> { state.setPrivateLockPin(password); onBack() }
+                                    }
+                                }
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Save password", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            if (error != null) {
+                Spacer(Modifier.height(14.dp))
+                Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 13.sp)
             }
         }
     }
 }
 
+@Composable
+private fun GlassyPasswordField(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit
+) {
+    val pal = LocalPalette.current
+    androidx.compose.foundation.text.BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        modifier = modifier,
+        textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            ) {
+                if (value.isEmpty()) Text(placeholder, color = pal.muted, fontSize = 15.sp)
+                inner()
+            }
+        }
+    )
+}
 @Composable
 private fun UpdateResultDialog(
     result: UpdateCheckResult,
