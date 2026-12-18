@@ -1598,7 +1598,7 @@ private fun Filmstrip(
                 val thumbShape = RoundedCornerShape(7.dp)
                 val request = remember(item.id, item.uri) {
                     ImageRequest.Builder(context)
-                        .data(item.uri)
+                        .data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri)
                         .size(96)
                         .build()
                 }
@@ -1886,8 +1886,9 @@ private fun ZoomableImagePage(
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
     val infoOpenState = rememberUpdatedState(infoOpen)
     val imageRequest = remember(item.id, item.uri) {
+        val data: Any = if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri
         ImageRequest.Builder(context)
-            .data(item.uri)
+            .data(data)
             .placeholderMemoryCacheKey(mediaMemoryKey(item))
             .build()
     }
@@ -2532,7 +2533,7 @@ private fun VideoPage(
             ) {
                 val posterRequest = remember(item.id, item.uri) {
                     ImageRequest.Builder(context)
-                        .data(item.uri)
+                        .data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri)
                         .size(THUMB_PX)
                         .memoryCacheKey(mediaMemoryKey(item))
                         .build()

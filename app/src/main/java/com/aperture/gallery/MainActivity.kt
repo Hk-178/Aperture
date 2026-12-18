@@ -1057,7 +1057,7 @@ private fun AppContent(
                 missing.map { item ->
                     async {
                         val request = ImageRequest.Builder(context)
-                            .data(item.uri)
+                            .data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri)
                             .size(THUMB_PX)
                             .memoryCacheKey(mediaMemoryKey(item))
                             .build()

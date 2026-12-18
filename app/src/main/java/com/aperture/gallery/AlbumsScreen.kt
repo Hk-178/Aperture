@@ -1774,7 +1774,7 @@ fun MediaGridTile(
 ) {
     val context = LocalContext.current
     val request = remember(item.id, item.uri) {
-        ImageRequest.Builder(context).data(item.uri).size(THUMB_PX).build()
+        ImageRequest.Builder(context).data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri).size(THUMB_PX).build()
     }
     val gesture = if (onLongClick != null) {
         Modifier.longPressTap(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
