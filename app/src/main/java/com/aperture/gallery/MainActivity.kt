@@ -662,6 +662,17 @@ private fun AppContent(
 
     fun deleteFromGrid(targets: List<MediaItem>) {
         if (targets.isEmpty()) return
+        val vaultTargets = targets.filter { it.vaultEntry != null }
+        if (vaultTargets.isNotEmpty()) {
+            val ids = vaultTargets.map { it.id }.toSet()
+            state.removeItemsLocally(ids)
+            state.clearSelection()
+            scope.launch {
+                withContext(Dispatchers.IO) { deleteFromPrivateVault(context, vaultTargets) }
+                state.refresh()
+            }
+            return
+        }
         val gridVisible = overlay == OverlayPage.None &&
             pickerAlbum == null &&
             viewerIds == null &&
@@ -1122,14 +1133,14 @@ private fun AppContent(
             .distinct()
             .sortedBy { it.lowercase(Locale.ROOT) }
     }
-    val viewerItems = remember(viewerIds, state.items, viewerTrashItems) {
+    val viewerItems = remember(viewerIds, state.items, viewerTrashItems, state.vaultItems) {
         val ids = viewerIds ?: return@remember emptyList()
-        val byId = (viewerTrashItems ?: state.items).associateBy { it.id }
+        val byId = (viewerTrashItems ?: (state.items + state.vaultItems)).associateBy { it.id }
         ids.mapNotNull { byId[it] }
     }
-    val selectedItems = remember(state.items, state.selectedIds) {
+    val selectedItems = remember(state.items, state.vaultItems, state.selectedIds) {
         val ids = state.selectedIds
-        state.items.filter { it.id in ids }
+        (state.items + state.vaultItems).filter { it.id in ids }
     }
 
     fun openViewer(list: List<MediaItem>, index: Int, origin: ComposeRect?) {
@@ -1388,18 +1399,37 @@ private fun AppContent(
             exit = if (animations) slideOutVertically(spring<IntOffset>(0.82f, 300f)) { it } + fadeOut(tween(120)) else fadeOut(snap()),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            SelectionBar(
-                enabled = selectedItems.isNotEmpty(),
-                onShare = { shareItems(selectedItems) },
-                onDelete = { rect ->
-                    pendingDeleteOrigin = rect.center
-                    pendingDeleteConfirm = selectedItems
-                },
-                onMove = { rect ->
-                    moveDialogAnchor = rect
-                    moveDialogOpen = true
-                }
-            )
+            val inPrivateAlbum = albumPage?.key == ALBUM_PRIVATE
+            if (inPrivateAlbum) {
+                PrivateSelectionBar(
+                    enabled = selectedItems.isNotEmpty(),
+                    onRestore = {
+                        val toRestore = selectedItems.filter { it.vaultEntry != null }
+                        scope.launch {
+                            withContext(Dispatchers.IO) { restoreFromPrivateVault(context, toRestore) }
+                            state.clearSelection()
+                            state.refresh()
+                        }
+                    },
+                    onDelete = { rect ->
+                        pendingDeleteOrigin = rect.center
+                        pendingDeleteConfirm = selectedItems
+                    }
+                )
+            } else {
+                SelectionBar(
+                    enabled = selectedItems.isNotEmpty(),
+                    onShare = { shareItems(selectedItems) },
+                    onDelete = { rect ->
+                        pendingDeleteOrigin = rect.center
+                        pendingDeleteConfirm = selectedItems
+                    },
+                    onMove = { rect ->
+                        moveDialogAnchor = rect
+                        moveDialogOpen = true
+                    }
+                )
+            }
         }
 
         // Overlay pages slide in from the right and slide back off on back.
@@ -1703,8 +1733,14 @@ private fun AppContent(
 
         if (pendingDeleteConfirm.isNotEmpty()) {
             val targets = pendingDeleteConfirm
+            val isPrivateDelete = targets.any { it.vaultEntry != null }
             ConfirmDeleteDialog(
-                title = if (targets.size == 1) "Delete this item?" else "Delete ${targets.size} items?",
+                title = when {
+                    isPrivateDelete && targets.size == 1 -> "Delete this private item permanently?"
+                    isPrivateDelete -> "Delete ${targets.size} private items permanently?"
+                    targets.size == 1 -> "Delete this item?"
+                    else -> "Delete ${targets.size} items?"
+                },
                 origin = pendingDeleteOrigin,
                 onConfirm = {
                     pendingDeleteConfirm = emptyList()
@@ -1718,6 +1754,36 @@ private fun AppContent(
             )
         }
     }
+    }
+}
+
+@Composable
+private fun PrivateSelectionBar(
+    enabled: Boolean,
+    onRestore: () -> Unit,
+    onDelete: (ComposeRect) -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    val fg = Color.White.copy(alpha = if (enabled) 1f else 0.35f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(bottom = 12.dp)
+            .padding(horizontal = 16.dp)
+            .widthIn(max = 260.dp)
+            .height(56.dp)
+            .background(Color(0xE60C0C0E), shape)
+            .clip(shape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SelectionAction(Icons.restore, "Restore", enabled, fg, Modifier.weight(1f)) { onRestore() }
+        Box(
+            modifier = Modifier
+                .size(width = 1.dp, height = 24.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+        SelectionAction(Icons.delete, "Delete permanently", enabled, fg, Modifier.weight(1f)) { rect -> onDelete(rect) }
     }
 }
 

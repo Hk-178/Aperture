@@ -327,6 +327,7 @@ fun ViewerScreen(
     }
     val currentItem = items.getOrNull(pagerState.currentPage) ?: items.first()
     val trashMode = onRestore != null && onDeletePermanently != null
+    val privateMode = currentItem.vaultEntry != null
 
     var uiVisible by remember { mutableStateOf(true) }
     var isZoomed by remember { mutableStateOf(false) }
@@ -1002,7 +1003,7 @@ fun ViewerScreen(
                         onMenu = { menuOpen = true },
                         onMenuBounds = { menuAnchor = it },
                         showMenu = !trashMode,
-                        onCapture = if (currentItem.isVideo && !trashMode) {
+                        onCapture = if (currentItem.isVideo && !trashMode && !privateMode) {
                             { onCaptureFrame(currentItem, (currentVideoHandle?.positionMs ?: 0).toLong()) }
                         } else null,
                         modifier = Modifier.align(Alignment.TopCenter)
@@ -1028,7 +1029,9 @@ fun ViewerScreen(
                                         OverlayChip(text = "ProXDR", onClick = null)
                                     }
                                     Spacer(Modifier.weight(1f))
-                                    OverlayChip(text = "Google Lens", onClick = { onLens(currentItem) })
+                                    if (!privateMode) {
+                                        OverlayChip(text = "Google Lens", onClick = { onLens(currentItem) })
+                                    }
                                 }
                             }
                             if (!currentItem.isVideo) {
@@ -1056,12 +1059,21 @@ fun ViewerScreen(
                             onFavourite = { state.toggleFavourite(currentItem) },
                             onDelete = { deleteOpen = true },
                             onDeleteBounds = { deleteOrigin = it.center },
-                            onRestore = if (trashMode) {
-                                {
-                                    requestClose()
-                                    onRestore?.invoke(currentItem)
+                            onRestore = when {
+                                trashMode -> {
+                                    {
+                                        requestClose()
+                                        onRestore?.invoke(currentItem)
+                                    }
                                 }
-                            } else null,
+                                privateMode -> {
+                                    {
+                                        requestClose()
+                                        onRestoreFromPrivate?.invoke(currentItem)
+                                    }
+                                }
+                                else -> null
+                            },
                             onInfo = {
                                 infoOpen = !infoOpen
                                 if (infoOpen) uiVisible = true
@@ -1089,15 +1101,14 @@ fun ViewerScreen(
                 }
             )
             val entries = buildList {
-                if (!currentItem.isVideo) {
+                if (isPrivateItem) {
+                    add(privateEntry)
+                } else if (!currentItem.isVideo) {
                     add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
                     add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
                     add(MenuEntry(label = "Rename") { renameOpen = true })
                     add(MenuEntry(label = "Convert to PDF") { onConvertPdf(currentItem) })
-                    add(MenuEntry(label = "Set as wallpaper") {
-                        if (currentItem.isVideo) onSetWallpaper(currentItem, 0)
-                        else wallpaperOpen = true
-                    })
+                    add(MenuEntry(label = "Set as wallpaper") { wallpaperOpen = true })
                     add(MenuEntry(label = "Set as contact avatar") { onSetContactAvatar(currentItem) })
                     add(privateEntry)
                     if (currentItem.isCompatibleCandidate) {
@@ -1263,21 +1274,31 @@ fun ViewerScreen(
             if (deleteOpen) {
                 ConfirmDeleteDialog(
                     title = when {
-                        trashMode && currentItem.isVideo -> "Delete this video permanently?"
-                        trashMode -> "Delete this photo permanently?"
+                        (trashMode || privateMode) && currentItem.isVideo -> "Delete this video permanently?"
+                        (trashMode || privateMode) -> "Delete this photo permanently?"
                         currentItem.isVideo -> "Delete this video?"
                         else -> "Delete this photo?"
                     },
-                    message = if (trashMode) "This can't be undone." else "It will be moved to Recently deleted.",
+                    message = if (trashMode || privateMode) "This can't be undone." else "It will be moved to Recently deleted.",
                     origin = deleteOrigin,
                     onConfirm = {
                         deleteOpen = false
-                        if (trashMode) {
-                            requestClose()
-                            onDeletePermanently?.invoke(currentItem)
-                        } else {
-                            requestClose()
-                            onTrash(listOf(currentItem))
+                        when {
+                            trashMode -> {
+                                requestClose()
+                                onDeletePermanently?.invoke(currentItem)
+                            }
+                            privateMode -> {
+                                requestClose()
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { deleteFromPrivateVault(context, listOf(currentItem)) }
+                                    state.refresh()
+                                }
+                            }
+                            else -> {
+                                requestClose()
+                                onTrash(listOf(currentItem))
+                            }
                         }
                     },
                     onDismiss = { deleteOpen = false }

@@ -23,6 +23,7 @@ object Icons {
     @DrawableRes val copy = R.drawable.ic_copy
     @DrawableRes val create = R.drawable.ic_create
     @DrawableRes val delete = R.drawable.ic_delete
+    @DrawableRes val restore = R.drawable.ic_restore
     @DrawableRes val dragHandle = R.drawable.ic_drag_handle
     @DrawableRes val edit = R.drawable.ic_edit
     @DrawableRes val eraser = R.drawable.ic_eraser
