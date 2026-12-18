@@ -320,7 +320,7 @@ fun PrivateLockAuthScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

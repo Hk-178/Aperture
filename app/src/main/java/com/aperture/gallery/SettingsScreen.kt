@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,22 +70,14 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private enum class SettingsMenu { SORT, EDIT }
 
-private enum class SettingsPage(val title: String) {
-    VIEW("View"),
-    SECURITY("Security"),
-    PRIVATE("Private folder"),
-    UPDATES("Updates"),
-    ABOUT("About")
-}
-
 private data class SettingsRoute(
-    val page: SettingsPage? = null,
-    val aboutSub: AboutSubPage? = null,
+    val aboutOpen: Boolean,
+    val aboutSub: AboutSubPage?,
     val privateLockSetup: Boolean = false
 ) {
     val depth: Int get() = when {
-        aboutSub != null || privateLockSetup -> 2
-        page != null -> 1
+        aboutSub != null -> 2
+        aboutOpen || privateLockSetup -> 1
         else -> 0
     }
 }
@@ -103,26 +96,26 @@ fun SettingsScreen(
     onOpenPermissions: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
-    var page by remember { mutableStateOf<SettingsPage?>(null) }
+    var aboutOpen by remember { mutableStateOf(false) }
     var aboutSub by remember { mutableStateOf<AboutSubPage?>(null) }
     var privateLockSetupOpen by remember { mutableStateOf(false) }
     ScreenTracker.current = when {
         aboutSub != null -> "Settings About sub-page"
+        aboutOpen -> "Settings About"
         privateLockSetupOpen -> "Private lock setup"
-        page != null -> "Settings ${page?.title}"
         else -> "Settings"
     }
 
-    BackHandler(enabled = aboutSub != null || privateLockSetupOpen || page != null) {
+    BackHandler(enabled = aboutSub != null || aboutOpen || privateLockSetupOpen) {
         when {
             aboutSub != null -> aboutSub = null
+            aboutOpen -> aboutOpen = false
             privateLockSetupOpen -> privateLockSetupOpen = false
-            page != null -> page = null
         }
     }
 
     val animations = LocalAnimationsEnabled.current
-    val route = SettingsRoute(page, aboutSub, privateLockSetupOpen)
+    val route = SettingsRoute(aboutOpen, aboutSub, privateLockSetupOpen)
     AnimatedContent(
         targetState = route,
         transitionSpec = {
@@ -151,91 +144,215 @@ fun SettingsScreen(
                 page = current.aboutSub,
                 onBack = { aboutSub = null }
             )
+            current.aboutOpen -> AboutScreen(
+                onBack = { aboutOpen = false },
+                onOpenSub = { aboutSub = it }
+            )
             current.privateLockSetup -> PrivateLockSetupScreen(
                 state = state,
                 onBack = { privateLockSetupOpen = false }
             )
-            current.page == SettingsPage.ABOUT -> AboutScreen(
-                onBack = { page = null },
-                onOpenSub = { aboutSub = it }
-            )
-            current.page == SettingsPage.VIEW -> SettingsViewPage(
-                state = state,
-                onBack = { page = null },
-                onOpenGooglePhotos = onOpenGooglePhotos,
-                onOpenPermissions = onOpenPermissions
-            )
-            current.page == SettingsPage.SECURITY -> SettingsSecurityPage(
-                state = state,
-                onBack = { page = null }
-            )
-            current.page == SettingsPage.PRIVATE -> SettingsPrivatePage(
-                state = state,
-                onBack = { page = null },
-                onOpenPrivateLockSetup = { privateLockSetupOpen = true }
-            )
-            current.page == SettingsPage.UPDATES -> SettingsUpdatesPage(
-                state = state,
-                onBack = { page = null },
-                onOpenUrl = onOpenUrl
-            )
             else -> SettingsMain(
+                state = state,
                 onBack = onBack,
-                onOpenPage = { page = it }
+                onOpenGooglePhotos = onOpenGooglePhotos,
+                onOpenPermissions = onOpenPermissions,
+                onOpenAbout = { aboutOpen = true },
+                onOpenPrivateLockSetup = { privateLockSetupOpen = true },
+                onOpenUrl = onOpenUrl
             )
         }
     }
 }
 
-
 @Composable
 private fun SettingsMain(
+    state: GalleryState,
     onBack: () -> Unit,
-    onOpenPage: (SettingsPage) -> Unit
+    onOpenGooglePhotos: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenPrivateLockSetup: () -> Unit,
+    onOpenUrl: (String) -> Unit
 ) {
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
+    val density = LocalDensity.current
+    var openMenu by remember { mutableStateOf<SettingsMenu?>(null) }
+    var sortRect by remember { mutableStateOf(Rect.Zero) }
+    var editRect by remember { mutableStateOf(Rect.Zero) }
     val scrollState = rememberScrollState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checkingUpdates by remember { mutableStateOf(false) }
+    var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+
+    fun checkUpdates() {
+        if (checkingUpdates) return
+        checkingUpdates = true
+        scope.launch {
+            val result = checkForUpdates(context)
+            state.markUpdateChecked()
+            checkingUpdates = false
+            updateResult = result
+        }
+    }
+
+    BackHandler(enabled = openMenu != null) { openMenu = null }
+    BackHandler(enabled = openMenu == null) { onBack() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(pal.bg)
             drawContent()
         }
-        val blurVisible by remember { derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) } }
+        val blurVisible by remember {
+            derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
+        }
 
-        Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(top = statusTop + 76.dp, bottom = navBottom + 28.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = statusTop + 78.dp, bottom = navBottom + 20.dp)
             ) {
+                SectionLabel("Backup")
                 SettingsCard {
-                    SettingsNavRow("View", onClick = { onOpenPage(SettingsPage.VIEW) })
-                    CardDivider()
-                    SettingsNavRow("Security", onClick = { onOpenPage(SettingsPage.SECURITY) })
-                    CardDivider()
-                    SettingsNavRow("Private folder", onClick = { onOpenPage(SettingsPage.PRIVATE) })
-                    CardDivider()
-                    SettingsNavRow("Updates", onClick = { onOpenPage(SettingsPage.UPDATES) })
-                    CardDivider()
-                    SettingsNavRow("About", onClick = { onOpenPage(SettingsPage.ABOUT) })
+                    SettingsNavRow(
+                        title = "Back up to Google Photos",
+                        icon = Icons.googlePhotos,
+                        untintedIcon = true,
+                        onClick = onOpenGooglePhotos
+                    )
                 }
 
-                Spacer(Modifier.height(22.dp))
-                val about = "Version " + currentVersionName(context)
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("Browsing")
+                SettingsCard {
+                    SettingsNavRow(
+                        title = "Sort",
+                        value = if (state.sortAtBottom) "Newest at bottom" else "Newest at top",
+                        trailingIcon = Icons.chevronUpDown,
+                        modifier = Modifier.onGloballyPositioned { sortRect = it.boundsInRoot() },
+                        onClick = { openMenu = SettingsMenu.SORT }
+                    )
+                    CardDivider()
+                    ToggleRow(
+                        title = "Autoplay videos without sound",
+                        checked = state.autoplayMuted,
+                        onCheckedChange = { state.updateAutoplayMuted(it) }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("More")
+                SettingsCard {
+                    SettingsNavRow(
+                        title = "Edited-file saving behaviour",
+                        value = state.editSaving.label,
+                        trailingIcon = Icons.chevronUpDown,
+                        modifier = Modifier.onGloballyPositioned { editRect = it.boundsInRoot() },
+                        onClick = { openMenu = SettingsMenu.EDIT }
+                    )
+                    CardDivider()
+                    SettingsNavRow(
+                        title = "Permissions",
+                        onClick = onOpenPermissions
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("Security")
+                SettingsCard {
+                    ToggleRow(
+                        title = "App lock",
+                        subtitle = "Use your device screen lock to unlock Aperture",
+                        checked = state.appLockEnabled,
+                        onCheckedChange = { state.updateAppLockEnabled(it) }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("Private folder")
+                SettingsCard {
+                    SettingsNavRow(
+                        title = "Private folder lock",
+                        value = when (state.privateLockMode) { "device" -> "Device lock"; "pin" -> "PIN/password"; else -> "None" },
+                        trailingIcon = Icons.chevronUpDown,
+                        onClick = onOpenPrivateLockSetup
+                    )
+                    if (state.privateLockMode == "pin") {
+                        CardDivider()
+                        SettingsNavRow(
+                            title = "Change PIN/password",
+                            onClick = onOpenPrivateLockSetup
+                        )
+                        CardDivider()
+                        ToggleRow(
+                            title = "Biometric unlock",
+                            subtitle = "Use fingerprint/biometric to unlock Private folder",
+                            checked = state.privateLockBioEnabled,
+                            onCheckedChange = { state.updatePrivateLockBioEnabled(it) }
+                        )
+                    }
+                    CardDivider()
+                    Text(
+                        text = "Private items are moved into app-private vault storage (hidden from other gallery apps). They are not separately encrypted, and uninstalling/clearing app data can remove them.",
+                        color = pal.muted,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("Updates")
+                SettingsCard {
+                    SettingsNavRow(
+                        title = if (checkingUpdates) "Checking for updates..." else "Check for updates",
+                        onClick = { checkUpdates() }
+                    )
+                    CardDivider()
+                    ToggleRow(
+                        title = "Check automatically",
+                        subtitle = "Checks once a day when you open Aperture",
+                        checked = state.autoUpdateCheckEnabled,
+                        onCheckedChange = { state.updateAutoUpdateCheckEnabled(it) }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SettingsCard {
+                    SettingsNavRow(
+                        title = "About Aperture",
+                        onClick = onOpenAbout
+                    )
+                    CardDivider()
+                    SettingsNavRow(
+                        title = "Help and feedback",
+                        onClick = { onOpenUrl("https://github.com/Hk-178/Aperture/issues") }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    text = about,
-                    color = pal.muted.copy(alpha = 0.75f),
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                    textAlign = TextAlign.Center
+                    text = "Aperture 1.0.5",
+                    color = pal.text.copy(alpha = 0.35f),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 4.dp)
                 )
             }
+
         }
+
 
         ProgressiveBlurHeader(
             backdrop = backdrop,
@@ -250,108 +367,6 @@ private fun SettingsMain(
             statusTop = statusTop,
             onBack = onBack
         )
-    }
-}
-
-@Composable
-private fun SettingsSectionScaffold(
-    title: String,
-    onBack: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val pal = LocalPalette.current
-    val statusTop = statusTopPadding()
-    val navBottom = navBottomPadding()
-    val scrollState = rememberScrollState()
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
-        val blurVisible by remember { derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) } }
-        Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(top = statusTop + 76.dp, bottom = navBottom + 28.dp),
-                content = content
-            )
-        }
-        ProgressiveBlurHeader(
-            backdrop = backdrop,
-            height = statusTop + 96.dp,
-            visible = blurVisible,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
-        PageHeader(
-            backdrop = backdrop,
-            title = title,
-            statusTop = statusTop,
-            onBack = onBack
-        )
-    }
-}
-
-@Composable
-private fun SettingsViewPage(
-    state: GalleryState,
-    onBack: () -> Unit,
-    onOpenGooglePhotos: () -> Unit,
-    onOpenPermissions: () -> Unit
-) {
-    val pal = LocalPalette.current
-    val density = LocalDensity.current
-    var openMenu by remember { mutableStateOf<SettingsMenu?>(null) }
-    var sortRect by remember { mutableStateOf(Rect.Zero) }
-    var editRect by remember { mutableStateOf(Rect.Zero) }
-    BackHandler(enabled = openMenu != null) { openMenu = null }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        SettingsSectionScaffold(title = "View", onBack = onBack) {
-            SettingsCard {
-                SettingsNavRow("Photo source", onClick = onOpenPermissions)
-                CardDivider()
-                SettingsNavRow(
-                    title = "Google Photos",
-                    icon = Icons.googlePhotos,
-                    untintedIcon = true,
-                    onClick = onOpenGooglePhotos
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-            SettingsCard {
-                SettingsNavRow(
-                    title = "Sort",
-                    value = if (state.sortAtBottom) "Newest at bottom" else "Newest at top",
-                    trailingIcon = Icons.chevronUpDown,
-                    modifier = Modifier.onGloballyPositioned { sortRect = it.boundsInRoot() },
-                    onClick = { openMenu = SettingsMenu.SORT }
-                )
-                CardDivider()
-                ToggleRow(
-                    title = "Autoplay videos without sound",
-                    checked = state.autoplayMuted,
-                    onCheckedChange = { state.updateAutoplayMuted(it) }
-                )
-                CardDivider()
-                SettingsNavRow(
-                    title = "Edited-file saving behaviour",
-                    value = state.editSaving.label,
-                    trailingIcon = Icons.chevronUpDown,
-                    modifier = Modifier.onGloballyPositioned { editRect = it.boundsInRoot() },
-                    onClick = { openMenu = SettingsMenu.EDIT }
-                )
-            }
-        }
-
-        if (openMenu != null) {
-            Box(
-                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f))
-                    .clickable(indication = null, interactionSource = null) { openMenu = null }
-            )
-        }
 
         fun menuModifier(rect: Rect): Modifier = Modifier
             .align(Alignment.TopEnd)
@@ -361,17 +376,17 @@ private fun SettingsViewPage(
             )
 
         GlassMenu(
-            backdrop = rememberLayerBackdrop { drawRect(pal.bg); drawContent() },
+            backdrop = backdrop,
             entries = listOf(
                 MenuEntry(
                     label = "Newest at bottom",
                     checked = state.sortAtBottom,
-                    onClick = { state.updateSortAtBottom(true); openMenu = null }
+                    onClick = { state.updateSortAtBottom(true) }
                 ),
                 MenuEntry(
                     label = "Newest at top",
                     checked = !state.sortAtBottom,
-                    onClick = { state.updateSortAtBottom(false); openMenu = null }
+                    onClick = { state.updateSortAtBottom(false) }
                 )
             ),
             onDismiss = { openMenu = null },
@@ -380,127 +395,20 @@ private fun SettingsViewPage(
             origin = TransformOrigin(1f, 0f)
         )
         GlassMenu(
-            backdrop = rememberLayerBackdrop { drawRect(pal.bg); drawContent() },
+            backdrop = backdrop,
             entries = EditSaving.entries.map { option ->
                 MenuEntry(
                     label = option.label,
                     checked = state.editSaving == option,
-                    onClick = { state.updateEditSaving(option); openMenu = null }
+                    onClick = { state.updateEditSaving(option) }
                 )
             },
             onDismiss = { openMenu = null },
             visible = openMenu == SettingsMenu.EDIT,
             modifier = menuModifier(editRect),
+            width = 220.dp,
             origin = TransformOrigin(1f, 0f)
         )
-    }
-}
-
-@Composable
-private fun SettingsSecurityPage(state: GalleryState, onBack: () -> Unit) {
-    SettingsSectionScaffold(title = "Security", onBack = onBack) {
-        SettingsCard {
-            ToggleRow(
-                title = "App lock",
-                subtitle = "Use your device screen lock to unlock Aperture",
-                checked = state.appLockEnabled,
-                onCheckedChange = { state.updateAppLockEnabled(it) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsPrivatePage(
-    state: GalleryState,
-    onBack: () -> Unit,
-    onOpenPrivateLockSetup: () -> Unit
-) {
-    val pal = LocalPalette.current
-    SettingsSectionScaffold(title = "Private folder", onBack = onBack) {
-        SettingsCard {
-            SettingsNavRow(
-                title = "Private folder lock",
-                value = when (state.privateLockMode) { "device" -> "Device lock"; "pin" -> "PIN/password"; else -> "None" },
-                trailingIcon = Icons.chevronUpDown,
-                onClick = onOpenPrivateLockSetup
-            )
-            if (state.privateLockMode == "pin") {
-                CardDivider()
-                SettingsNavRow(
-                    title = "Change PIN/password",
-                    onClick = onOpenPrivateLockSetup
-                )
-                CardDivider()
-                ToggleRow(
-                    title = "Biometric unlock",
-                    subtitle = "Use fingerprint/biometric to unlock Private folder",
-                    checked = state.privateLockBioEnabled,
-                    onCheckedChange = { state.updatePrivateLockBioEnabled(it) }
-                )
-            }
-            CardDivider()
-            Text(
-                text = "Private items are moved into app-private vault storage (hidden from other gallery apps). They are not separately encrypted, and uninstalling/clearing app data can remove them.",
-                color = pal.muted,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsUpdatesPage(
-    state: GalleryState,
-    onBack: () -> Unit,
-    onOpenUrl: (String) -> Unit
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
-    var checkingUpdates by remember { mutableStateOf(false) }
-    var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
-    val pal = LocalPalette.current
-
-    fun checkUpdates() {
-        if (checkingUpdates) return
-        checkingUpdates = true
-        scope.launch {
-            val result = checkForUpdates(context)
-            state.markUpdateChecked()
-            checkingUpdates = false
-            updateResult = result
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        SettingsSectionScaffold(title = "Updates", onBack = onBack) {
-            SettingsCard {
-                ToggleRow(
-                    title = "Automatic update checks",
-                    subtitle = "Check GitHub releases once a day when Aperture opens (off by default)",
-                    checked = state.autoUpdateCheckEnabled,
-                    onCheckedChange = { state.updateAutoUpdateCheckEnabled(it) }
-                )
-                CardDivider()
-                SettingsNavRow(
-                    title = "Check for updates",
-                    value = if (checkingUpdates) "Checking..." else "Current: ${currentVersionName(context)}",
-                    onClick = { checkUpdates() }
-                )
-            }
-            if (state.lastUpdateCheckAt > 0L) {
-                Spacer(Modifier.height(10.dp))
-                val whenText = android.text.format.DateFormat.format("MMM d, yyyy HH:mm", java.util.Date(state.lastUpdateCheckAt)).toString()
-                Text(
-                    text = "Last checked: $whenText",
-                    color = pal.muted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-            }
-        }
 
         val ur = updateResult
         if (ur != null) {
@@ -515,6 +423,8 @@ private fun SettingsUpdatesPage(
         }
     }
 }
+
+
 @Composable
 private fun PrivateLockSetupScreen(
     state: GalleryState,
@@ -565,7 +475,7 @@ private fun PrivateLockSetupScreen(
 
     BackHandler { onBack() }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
