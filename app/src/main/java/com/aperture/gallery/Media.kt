@@ -66,6 +66,10 @@ private const val KEY_ERASE_EXIF = "erase_exif_on_share"
 private const val KEY_APP_LOCK = "app_lock_enabled"
 private const val KEY_AUTO_UPDATE_CHECK = "auto_update_check"
 private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
+private const val KEY_PRIVATE_LOCK_MODE = "private_lock_mode" // none|device|pin
+private const val KEY_PRIVATE_LOCK_HASH = "private_lock_hash"
+private const val KEY_PRIVATE_LOCK_SALT = "private_lock_salt"
+private const val KEY_PRIVATE_LOCK_BIO = "private_lock_bio"
 private const val KEY_COMPAT_SHARE = "compat_share"
 private const val KEY_EDIT_SAVING = "edit_saving"
 private const val KEY_EMPTY_ALBUMS = "empty_albums"
@@ -217,6 +221,12 @@ fun MediaItem.mediaStoreRequestUri(): Uri {
         MediaStore.Images.Media.getContentUri(volume)
     }
     return ContentUris.withAppendedId(collection, id)
+}
+
+private fun hashPrivatePin(pin: String, salt: String): String {
+    val md = java.security.MessageDigest.getInstance("SHA-256")
+    val bytes = md.digest("$salt:$pin".toByteArray(Charsets.UTF_8))
+    return bytes.joinToString("") { "%02x".format(it) }
 }
 
 private val HDR_NAME_PATTERN = Regex(
@@ -439,6 +449,12 @@ class GalleryState(
         private set
     var lastUpdateCheckAt by mutableStateOf(prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L))
         private set
+    var privateLockMode by mutableStateOf(prefs.getString(KEY_PRIVATE_LOCK_MODE, "none") ?: "none")
+        private set
+    var privateLockBioEnabled by mutableStateOf(prefs.getBoolean(KEY_PRIVATE_LOCK_BIO, false))
+        private set
+    private var privateLockHash: String = prefs.getString(KEY_PRIVATE_LOCK_HASH, "") ?: ""
+    private var privateLockSalt: String = prefs.getString(KEY_PRIVATE_LOCK_SALT, "") ?: ""
     var compatShare by mutableStateOf(prefs.getBoolean(KEY_COMPAT_SHARE, false))
         private set
     var editSaving by mutableStateOf(
@@ -605,6 +621,48 @@ class GalleryState(
         val now = System.currentTimeMillis()
         lastUpdateCheckAt = now
         prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, now).apply()
+    }
+
+    fun hasPrivatePin(): Boolean = privateLockHash.isNotBlank() && privateLockSalt.isNotBlank()
+
+    fun setPrivateLockNone() {
+        privateLockMode = "none"
+        privateLockHash = ""
+        privateLockSalt = ""
+        privateLockBioEnabled = false
+        prefs.edit()
+            .putString(KEY_PRIVATE_LOCK_MODE, "none")
+            .putString(KEY_PRIVATE_LOCK_HASH, "")
+            .putString(KEY_PRIVATE_LOCK_SALT, "")
+            .putBoolean(KEY_PRIVATE_LOCK_BIO, false)
+            .apply()
+    }
+
+    fun setPrivateLockDevice() {
+        privateLockMode = "device"
+        prefs.edit().putString(KEY_PRIVATE_LOCK_MODE, "device").apply()
+    }
+
+    fun setPrivateLockPin(pin: String) {
+        val salt = java.util.UUID.randomUUID().toString() + System.currentTimeMillis().toString()
+        privateLockSalt = salt
+        privateLockHash = hashPrivatePin(pin, salt)
+        privateLockMode = "pin"
+        prefs.edit()
+            .putString(KEY_PRIVATE_LOCK_MODE, "pin")
+            .putString(KEY_PRIVATE_LOCK_SALT, privateLockSalt)
+            .putString(KEY_PRIVATE_LOCK_HASH, privateLockHash)
+            .apply()
+    }
+
+    fun verifyPrivatePin(pin: String): Boolean {
+        if (!hasPrivatePin()) return false
+        return hashPrivatePin(pin, privateLockSalt) == privateLockHash
+    }
+
+    fun updatePrivateLockBioEnabled(value: Boolean) {
+        privateLockBioEnabled = value
+        prefs.edit().putBoolean(KEY_PRIVATE_LOCK_BIO, value).apply()
     }
 
     fun updateCompatShare(value: Boolean) {

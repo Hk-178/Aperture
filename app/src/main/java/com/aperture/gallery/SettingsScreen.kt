@@ -165,6 +165,8 @@ private fun SettingsMain(
     val scope = rememberCoroutineScope()
     var checkingUpdates by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var showPrivateLockDialog by remember { mutableStateOf(false) }
+    var showSetPinDialog by remember { mutableStateOf(false) }
 
     fun checkUpdates() {
         if (checkingUpdates) return
@@ -253,6 +255,39 @@ private fun SettingsMain(
                         subtitle = "Use your device screen lock to unlock Aperture",
                         checked = state.appLockEnabled,
                         onCheckedChange = { state.updateAppLockEnabled(it) }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("Private folder")
+                SettingsCard {
+                    SettingsNavRow(
+                        title = "Private folder lock",
+                        value = when (state.privateLockMode) { "device" -> "Device lock"; "pin" -> "PIN/password"; else -> "None" },
+                        trailingIcon = Icons.chevronUpDown,
+                        onClick = { showPrivateLockDialog = true }
+                    )
+                    if (state.privateLockMode == "pin") {
+                        CardDivider()
+                        SettingsNavRow(
+                            title = "Change PIN/password",
+                            onClick = { showSetPinDialog = true }
+                        )
+                        CardDivider()
+                        ToggleRow(
+                            title = "Biometric unlock",
+                            subtitle = "Use fingerprint/biometric to unlock Private folder",
+                            checked = state.privateLockBioEnabled,
+                            onCheckedChange = { state.updatePrivateLockBioEnabled(it) }
+                        )
+                    }
+                    CardDivider()
+                    Text(
+                        text = "Private items are hidden from Aperture views. They are not moved into separate encrypted storage.",
+                        color = pal.muted,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     )
                 }
 
@@ -355,6 +390,42 @@ private fun SettingsMain(
             origin = TransformOrigin(1f, 0f)
         )
 
+        if (showPrivateLockDialog) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { showPrivateLockDialog = false }) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF171718)).padding(20.dp)
+                ) {
+                    Text("Private folder lock", color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(12.dp))
+                    listOf("none" to "None", "device" to "Device screen lock", "pin" to "PIN/password").forEach { (mode, label) ->
+                        val selected = state.privateLockMode == mode
+                        Text(
+                            text = if (selected) "✓  $label" else "    $label",
+                            color = if (selected) Blue else pal.text,
+                            fontSize = 15.sp,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                                when (mode) {
+                                    "none" -> { state.setPrivateLockNone(); showPrivateLockDialog = false }
+                                    "device" -> { state.setPrivateLockDevice(); showPrivateLockDialog = false }
+                                    "pin" -> { showPrivateLockDialog = false; showSetPinDialog = true }
+                                }
+                            }.padding(horizontal = 12.dp, vertical = 14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showSetPinDialog) {
+            SetPrivatePinDialog(
+                onDismiss = { showSetPinDialog = false },
+                onSave = { pin ->
+                    state.setPrivateLockPin(pin)
+                    showSetPinDialog = false
+                }
+            )
+        }
+
         val ur = updateResult
         if (ur != null) {
             UpdateResultDialog(
@@ -365,6 +436,72 @@ private fun SettingsMain(
                     onOpenUrl(url)
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun SetPrivatePinDialog(
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    val pal = LocalPalette.current
+    var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF171718)).padding(20.dp)
+        ) {
+            Text("Set PIN/password", color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Use a PIN or password to unlock your private folder.", color = pal.muted, fontSize = 14.sp)
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.foundation.text.BasicTextField(
+                value = pin,
+                onValueChange = { pin = it; error = null },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        if (pin.isEmpty()) Text("PIN/password", color = pal.muted, fontSize = 15.sp)
+                        inner()
+                    }
+                }
+            )
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.foundation.text.BasicTextField(
+                value = confirm,
+                onValueChange = { confirm = it; error = null },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        if (confirm.isEmpty()) Text("Confirm PIN/password", color = pal.muted, fontSize = 15.sp)
+                        inner()
+                    }
+                }
+            )
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text("Cancel", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 10.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Save", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                        when {
+                            pin.length < 4 -> error = "Use at least 4 characters"
+                            pin != confirm -> error = "PIN/passwords do not match"
+                            else -> onSave(pin)
+                        }
+                    }.padding(horizontal = 14.dp, vertical = 10.dp))
+            }
         }
     }
 }
