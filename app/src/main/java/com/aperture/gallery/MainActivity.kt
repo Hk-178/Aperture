@@ -381,6 +381,17 @@ private fun AppContent(
         AppLockScreen(onUnlock = onRequestUnlock)
         return
     }
+
+    LaunchedEffect(state.autoUpdateCheckEnabled) {
+        if (!state.autoUpdateCheckEnabled) return@LaunchedEffect
+        val dayMs = 24L * 60L * 60L * 1000L
+        if (System.currentTimeMillis() - state.lastUpdateCheckAt < dayMs) return@LaunchedEffect
+        val result = checkForUpdates(context)
+        state.markUpdateChecked()
+        if (result is UpdateCheckResult.UpdateAvailable) {
+            Toast.makeText(context, "Aperture ${result.info.latestVersion} is available", Toast.LENGTH_LONG).show()
+        }
+    }
     val needsSetup = hasPermission && !hasAllFiles && needsAllFilesSetup
     var permissionsSkipped by rememberSaveable { mutableStateOf(false) }
 

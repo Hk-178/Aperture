@@ -64,6 +64,8 @@ private const val KEY_FAVOURITES = "local_favourites"
 private const val KEY_EDITED = "local_edited"
 private const val KEY_ERASE_EXIF = "erase_exif_on_share"
 private const val KEY_APP_LOCK = "app_lock_enabled"
+private const val KEY_AUTO_UPDATE_CHECK = "auto_update_check"
+private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
 private const val KEY_COMPAT_SHARE = "compat_share"
 private const val KEY_EDIT_SAVING = "edit_saving"
 private const val KEY_EMPTY_ALBUMS = "empty_albums"
@@ -433,6 +435,10 @@ class GalleryState(
         private set
     var appLockEnabled by mutableStateOf(prefs.getBoolean(KEY_APP_LOCK, false))
         private set
+    var autoUpdateCheckEnabled by mutableStateOf(prefs.getBoolean(KEY_AUTO_UPDATE_CHECK, false))
+        private set
+    var lastUpdateCheckAt by mutableStateOf(prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L))
+        private set
     var compatShare by mutableStateOf(prefs.getBoolean(KEY_COMPAT_SHARE, false))
         private set
     var editSaving by mutableStateOf(
@@ -588,6 +594,17 @@ class GalleryState(
     fun updateAppLockEnabled(value: Boolean) {
         appLockEnabled = value
         prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
+    }
+
+    fun updateAutoUpdateCheckEnabled(value: Boolean) {
+        autoUpdateCheckEnabled = value
+        prefs.edit().putBoolean(KEY_AUTO_UPDATE_CHECK, value).apply()
+    }
+
+    fun markUpdateChecked() {
+        val now = System.currentTimeMillis()
+        lastUpdateCheckAt = now
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, now).apply()
     }
 
     fun updateCompatShare(value: Boolean) {

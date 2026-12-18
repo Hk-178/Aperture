@@ -53,7 +53,7 @@ Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
 - **Videos:** play with optional muted autoplay, change speed from 0.25x to 2x, drag to seek, capture a frame, and save as wallpaper. Adjacent videos preload in the viewer so swiping between clips hands off smoothly.
 - **Info panel:** shows date, file name, camera/location details, resolution, size, type, path and album. Swipe down on the photo or the sheet to close it.
 - **Delete and recover:** animated delete, Recently deleted with restore or permanent delete, bulk actions and selective restore. On Android 11+, deletion and restore go directly through media storage with All files access, otherwise Android's confirmation dialog is used.
-- **Settings:** Back up to Google Photos, sort order, muted autoplay, edited-file saving behaviour, permissions, App lock, About, and Help & feedback.
+- **Settings:** Back up to Google Photos, sort order, muted autoplay, edited-file saving behaviour, permissions, App lock, update checks, About, and Help & feedback.
 - **App lock:** optional lock that uses your device screen lock (PIN/pattern/password/biometric) before opening Aperture.
 - **Create:** large black-and-white Photo Editor, Video Editor and Collage Maker cards with monochrome white icons and short descriptions; each opens a Coming soon page for now.
 - **Glass on older Android:** liquid glass blur and lens effects work where Android supports them (blur on Android 12+, lens refraction on Android 13+). On Android 11, glass surfaces fall back to dark translucent or solid surfaces; the rest of the app works normally.
@@ -65,13 +65,14 @@ Aperture does not sign in to Google or upload files itself. The **Back up to Goo
 
 ## Privacy and permissions
 
-Aperture works directly with the photos and videos on your device. It has no account system, analytics, ads, or network permission for uploading your files. Links and external apps (such as Google Lens, Google Photos or the issues page) open outside Aperture and follow their own privacy policies.
+Aperture works directly with the photos and videos on your device. It has no account system, analytics, ads, and no network access for uploading your files. Internet access is used only for optional update checks (manual or once-a-day automatic check, if enabled) against GitHub releases. Links and external apps (such as Google Lens, Google Photos or the issues page) open outside Aperture and follow their own privacy policies.
 
 Permissions used:
 
 - **Photos and videos** — read your media library.
 - **All files access** — edit, move and delete media directly without repeated system prompts (Android 11+ main APK).
 - **Set wallpaper** — apply a photo or video as wallpaper.
+- **Internet** — optional update checks against GitHub releases (no analytics, no uploads).
 
 ## Yet to implement
 

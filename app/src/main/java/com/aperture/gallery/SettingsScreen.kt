@@ -12,7 +12,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -37,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,6 +161,21 @@ private fun SettingsMain(
     var sortRect by remember { mutableStateOf(Rect.Zero) }
     var editRect by remember { mutableStateOf(Rect.Zero) }
     val scrollState = rememberScrollState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checkingUpdates by remember { mutableStateOf(false) }
+    var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+
+    fun checkUpdates() {
+        if (checkingUpdates) return
+        checkingUpdates = true
+        scope.launch {
+            val result = checkForUpdates(context)
+            state.markUpdateChecked()
+            checkingUpdates = false
+            updateResult = result
+        }
+    }
 
     BackHandler(enabled = openMenu != null) { openMenu = null }
     BackHandler(enabled = openMenu == null) { onBack() }
@@ -235,6 +253,22 @@ private fun SettingsMain(
                         subtitle = "Use your device screen lock to unlock Aperture",
                         checked = state.appLockEnabled,
                         onCheckedChange = { state.updateAppLockEnabled(it) }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("Updates")
+                SettingsCard {
+                    SettingsNavRow(
+                        title = if (checkingUpdates) "Checking for updates..." else "Check for updates",
+                        onClick = { checkUpdates() }
+                    )
+                    CardDivider()
+                    ToggleRow(
+                        title = "Check automatically",
+                        subtitle = "Checks once a day when you open Aperture",
+                        checked = state.autoUpdateCheckEnabled,
+                        onCheckedChange = { state.updateAutoUpdateCheckEnabled(it) }
                     )
                 }
 
@@ -320,6 +354,90 @@ private fun SettingsMain(
             width = 220.dp,
             origin = TransformOrigin(1f, 0f)
         )
+
+        val ur = updateResult
+        if (ur != null) {
+            UpdateResultDialog(
+                result = ur,
+                onDismiss = { updateResult = null },
+                onOpenUrl = { url ->
+                    updateResult = null
+                    onOpenUrl(url)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateResultDialog(
+    result: UpdateCheckResult,
+    onDismiss: () -> Unit,
+    onOpenUrl: (String) -> Unit
+) {
+    val pal = LocalPalette.current
+    val title: String
+    val body: String
+    val actionLabel: String?
+    val actionUrl: String?
+    when (result) {
+        is UpdateCheckResult.UpdateAvailable -> {
+            title = "Update available"
+            body = "Aperture ${result.info.latestVersion} is available. You're using ${currentVersionName(androidx.compose.ui.platform.LocalContext.current)}."
+            actionLabel = "Open release"
+            actionUrl = result.info.releaseUrl
+        }
+        is UpdateCheckResult.UpToDate -> {
+            title = "You're up to date"
+            body = "Aperture ${result.currentVersion} is the latest version."
+            actionLabel = null
+            actionUrl = null
+        }
+        is UpdateCheckResult.Failed -> {
+            title = "Couldn't check for updates"
+            body = result.message
+            actionLabel = null
+            actionUrl = null
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF171718))
+                .padding(20.dp)
+        ) {
+            Text(title, color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text(body, color = pal.muted, fontSize = 14.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(18.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text(
+                    text = "Close",
+                    color = pal.muted,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+                if (actionLabel != null && actionUrl != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = actionLabel,
+                        color = Blue,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onOpenUrl(actionUrl) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
