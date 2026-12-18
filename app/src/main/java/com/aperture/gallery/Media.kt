@@ -136,7 +136,8 @@ data class MediaItem(
     val xmpMotion: Boolean = false,
     val xmpPanorama: Boolean = false,
     val xmpHdr: Boolean = false,
-    val isLivePhoto: Boolean = false
+    val isLivePhoto: Boolean = false,
+    val vaultEntry: VaultEntry? = null
 ) {
     private val lowerName: String = name.lowercase(Locale.ROOT)
     private val lowerBucket: String = bucket.lowercase(Locale.ROOT)
@@ -476,6 +477,8 @@ class GalleryState(
         private set
     var trashed by mutableStateOf<List<MediaItem>>(emptyList())
         private set
+    var vaultItems by mutableStateOf<List<MediaItem>>(emptyList())
+        private set
 
     var searchResults by mutableStateOf<List<MediaItem>?>(null)
         private set
@@ -544,10 +547,12 @@ class GalleryState(
             val loaded = withContext(Dispatchers.IO) {
                 val list = runCatching { queryMedia(context, localFavourites) }.getOrDefault(emptyList())
                 val trash = runCatching { queryTrashed(context) }.getOrDefault(emptyList())
-                list to trash
+                val vault = runCatching { queryPrivateVault(context) }.getOrDefault(emptyList())
+                Triple(list, trash, vault)
             }
             items = loaded.first
             trashed = loaded.second
+            vaultItems = loaded.third
             loadedOnce = true
             loading = false
             refreshTick++
@@ -1286,9 +1291,10 @@ fun resolveAlbumItems(
     allItems: List<MediaItem>,
     key: String,
     hiddenIds: Set<Long>,
-    showPrivate: Boolean
+    showPrivate: Boolean,
+    vaultItems: List<MediaItem> = emptyList()
 ): List<MediaItem> {
-    if (key == ALBUM_PRIVATE) return allItems.filter { it.id in hiddenIds }
+    if (key == ALBUM_PRIVATE) return vaultItems
     if (key.startsWith(EMPTY_PREFIX)) return emptyList()
     val base = if (showPrivate) allItems else allItems.filter { it.id !in hiddenIds }
     quickTypeForKey(key)?.let { type ->

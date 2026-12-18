@@ -1640,6 +1640,20 @@ private fun AppContent(
                 onDeletePermanently = if (viewerTrashItems != null) {
                     { item -> permanentDelete(item) }
                 } else null,
+                onMoveToPrivate = { item ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { moveToPrivateVault(context, listOf(item)) }
+                        state.refresh()
+                        toast("Moved to Private")
+                    }
+                },
+                onRestoreFromPrivate = { item ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { restoreFromPrivateVault(context, listOf(item)) }
+                        state.refresh()
+                        toast("Removed from Private")
+                    }
+                },
                 onOpenAlbum = { bucket ->
                     viewerIds = null
                     viewerOrigin = null
@@ -1849,7 +1863,7 @@ private fun AlbumPageHost(
     BackHandler(enabled = true) { close() }
 
     val items = remember(state.items, state.hiddenIds, state.showPrivateAlbum, page.key) {
-        resolveAlbumItems(state.items, page.key, state.hiddenIds, state.showPrivateAlbum)
+        resolveAlbumItems(state.items, page.key, state.hiddenIds, state.showPrivateAlbum, state.vaultItems)
     }
     val title = albumTitle(page.key)
     val isEmptyAlbum = page.key.startsWith(BUCKET_PREFIX) &&

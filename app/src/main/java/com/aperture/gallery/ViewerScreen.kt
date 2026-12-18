@@ -298,7 +298,9 @@ fun ViewerScreen(
     onTrash: (List<MediaItem>) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onRestore: ((MediaItem) -> Unit)? = null,
-    onDeletePermanently: ((MediaItem) -> Unit)? = null
+    onDeletePermanently: ((MediaItem) -> Unit)? = null,
+    onMoveToPrivate: ((MediaItem) -> Unit)? = null,
+    onRestoreFromPrivate: ((MediaItem) -> Unit)? = null
 ) {
     if (items.isEmpty()) {
         LaunchedEffect(Unit) { onClose() }
@@ -1073,14 +1075,15 @@ fun ViewerScreen(
                 }
             }
 
-            val hidden = currentItem.id in state.hiddenIds
+            val isPrivateItem = currentItem.vaultEntry != null || currentItem.id in state.hiddenIds
             val privateEntry = MenuEntry(
-                label = if (hidden) "Remove from private" else "Set as private",
+                label = if (isPrivateItem) "Remove from private" else "Set as private",
                 onClick = {
-                    if (hidden) {
-                        state.unhide(currentItem.id)
+                    if (isPrivateItem) {
+                        onRestoreFromPrivate?.invoke(currentItem) ?: state.unhide(currentItem.id)
+                        requestClose()
                     } else {
-                        state.hide(currentItem.id)
+                        onMoveToPrivate?.invoke(currentItem) ?: state.hide(currentItem.id)
                         requestClose()
                     }
                 }
