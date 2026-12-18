@@ -185,7 +185,6 @@ private fun SettingsMain(
     val scope = rememberCoroutineScope()
     var checkingUpdates by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
-    var showPrivateLockDialog by remember { mutableStateOf(false) }
 
     fun checkUpdates() {
         if (checkingUpdates) return
@@ -284,7 +283,7 @@ private fun SettingsMain(
                         title = "Private folder lock",
                         value = when (state.privateLockMode) { "device" -> "Device lock"; "pin" -> "PIN/password"; else -> "None" },
                         trailingIcon = Icons.chevronUpDown,
-                        onClick = { showPrivateLockDialog = true }
+                        onClick = onOpenPrivateLockSetup
                     )
                     if (state.privateLockMode == "pin") {
                         CardDivider()
@@ -409,32 +408,6 @@ private fun SettingsMain(
             origin = TransformOrigin(1f, 0f)
         )
 
-        if (showPrivateLockDialog) {
-            androidx.compose.ui.window.Dialog(onDismissRequest = { showPrivateLockDialog = false }) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF171718)).padding(20.dp)
-                ) {
-                    Text("Private folder lock", color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    listOf("none" to "None", "device" to "Device screen lock", "pin" to "PIN/password").forEach { (mode, label) ->
-                        val selected = state.privateLockMode == mode
-                        Text(
-                            text = if (selected) "✓  $label" else "    $label",
-                            color = if (selected) Blue else pal.text,
-                            fontSize = 15.sp,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                                when (mode) {
-                                    "none" -> { state.setPrivateLockNone(); showPrivateLockDialog = false }
-                                    "device" -> { state.setPrivateLockDevice(); showPrivateLockDialog = false }
-                                    "pin" -> { showPrivateLockDialog = false; onOpenPrivateLockSetup() }
-                                }
-                            }.padding(horizontal = 12.dp, vertical = 14.dp)
-                        )
-                    }
-                }
-            }
-        }
-
         val ur = updateResult
         if (ur != null) {
             UpdateResultDialog(
@@ -529,6 +502,16 @@ private fun PrivateLockSetupScreen(
                         Text(label, color = if (selected) pal.text else pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                 }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).clickable { state.setPrivateLockDevice(); onBack() }.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) { Text("Use device lock", color = pal.muted, fontSize = 12.sp) }
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).clickable { state.setPrivateLockNone(); onBack() }.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) { Text("No lock", color = pal.muted, fontSize = 12.sp) }
             }
 
             Spacer(Modifier.height(28.dp))
