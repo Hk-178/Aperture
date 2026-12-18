@@ -549,24 +549,16 @@ private fun PrivateLockSetupScreen(
                 modifier = Modifier.fillMaxWidth()
             ) { selectedMode ->
                 if (selectedMode == "pin") {
+                    var errorKey by remember { mutableIntStateOf(0) }
+                    val scope = rememberCoroutineScope()
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             if (step == 1) "Enter ${pinLength}-digit PIN" else "Confirm PIN",
                             color = pal.muted, fontSize = 14.sp
                         )
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val activePin = if (step == 1) pin else confirmPin
-                            repeat(pinLength) { i ->
-                                val filled = i < activePin.length
-                                Text(
-                                    text = if (filled) "•" else "°",
-                                    color = if (filled) pal.text else pal.muted.copy(alpha = 0.5f),
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
+                        val activePin = if (step == 1) pin else confirmPin
+                        PinIndicators(count = pinLength, filledCount = activePin.length, errorKey = errorKey)
                         Spacer(Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).padding(4.dp)
@@ -585,60 +577,42 @@ private fun PrivateLockSetupScreen(
                         }
                         Spacer(Modifier.height(24.dp))
 
-                        val keys = listOf(
-                            listOf("1","2","3"),
-                            listOf("4","5","6"),
-                            listOf("7","8","9"),
-                            listOf("","0","del")
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            keys.forEach { row ->
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                    row.forEach { key ->
-                                        if (key.isEmpty()) {
-                                            Spacer(Modifier.size(78.dp))
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(78.dp)
-                                                    .clip(RoundedCornerShape(28.dp))
-                                                    .background(Color.White.copy(alpha = 0.08f))
-                                                    .clickable {
-                                                        error = null
-                                                        if (key == "del") {
-                                                            if (step == 1) pin = pin.dropLast(1) else confirmPin = confirmPin.dropLast(1)
-                                                        } else {
-                                                            if (step == 1) {
-                                                                if (pin.length < pinLength) pin += key
-                                                                if (pin.length == pinLength) step = 2
-                                                            } else {
-                                                                if (confirmPin.length < pinLength) confirmPin += key
-                                                                if (confirmPin.length == pinLength) {
-                                                                    if (confirmPin == pin) {
-                                                                        state.setPrivateLockPin(pin, "pin", pinLength)
-                                                                        onBack()
-                                                                    } else {
-                                                                        error = "PINs do not match"
-                                                                        confirmPin = ""
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = if (key == "del") "⌫" else key,
-                                                    color = pal.text,
-                                                    fontSize = if (key == "del") 20.sp else 24.sp,
-                                                    fontWeight = FontWeight.Medium
-                                                )
+                        PinKeypad(
+                            enabled = true,
+                            showBiometric = false,
+                            onDigit = { key ->
+                                error = null
+                                if (step == 1) {
+                                    if (pin.length < pinLength) {
+                                        pin += key
+                                        if (pin.length == pinLength) step = 2
+                                    }
+                                } else {
+                                    if (confirmPin.length < pinLength) {
+                                        val next = confirmPin + key
+                                        confirmPin = next
+                                        if (next.length == pinLength) {
+                                            if (next == pin) {
+                                                state.setPrivateLockPin(pin, "pin", pinLength)
+                                                onBack()
+                                            } else {
+                                                error = "PINs do not match"
+                                                errorKey++
+                                                scope.launch {
+                                                    kotlinx.coroutines.delay(900)
+                                                    confirmPin = ""
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        }
+                            },
+                            onDelete = {
+                                error = null
+                                if (step == 1) pin = pin.dropLast(1) else confirmPin = confirmPin.dropLast(1)
+                            },
+                            onBiometric = {}
+                        )
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
