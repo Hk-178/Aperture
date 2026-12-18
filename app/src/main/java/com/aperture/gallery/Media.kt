@@ -67,6 +67,8 @@ private const val KEY_APP_LOCK = "app_lock_enabled"
 private const val KEY_AUTO_UPDATE_CHECK = "auto_update_check"
 private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
 private const val KEY_PRIVATE_LOCK_MODE = "private_lock_mode" // none|device|pin
+private const val KEY_PRIVATE_LOCK_KIND = "private_lock_kind" // pin|password
+private const val KEY_PRIVATE_PIN_LENGTH = "private_pin_length" // 4|6
 private const val KEY_PRIVATE_LOCK_HASH = "private_lock_hash"
 private const val KEY_PRIVATE_LOCK_SALT = "private_lock_salt"
 private const val KEY_PRIVATE_LOCK_BIO = "private_lock_bio"
@@ -452,6 +454,10 @@ class GalleryState(
         private set
     var privateLockMode by mutableStateOf(prefs.getString(KEY_PRIVATE_LOCK_MODE, "none") ?: "none")
         private set
+    var privateLockKind by mutableStateOf(prefs.getString(KEY_PRIVATE_LOCK_KIND, "pin") ?: "pin")
+        private set
+    var privatePinLength by mutableIntStateOf(prefs.getInt(KEY_PRIVATE_PIN_LENGTH, 4).let { if (it == 6) 6 else 4 })
+        private set
     var privateLockBioEnabled by mutableStateOf(prefs.getBoolean(KEY_PRIVATE_LOCK_BIO, false))
         private set
     private var privateLockHash: String = prefs.getString(KEY_PRIVATE_LOCK_HASH, "") ?: ""
@@ -648,13 +654,17 @@ class GalleryState(
         prefs.edit().putString(KEY_PRIVATE_LOCK_MODE, "device").apply()
     }
 
-    fun setPrivateLockPin(pin: String) {
+    fun setPrivateLockPin(pin: String, kind: String = "pin", pinLength: Int = 4) {
         val salt = java.util.UUID.randomUUID().toString() + System.currentTimeMillis().toString()
         privateLockSalt = salt
         privateLockHash = hashPrivatePin(pin, salt)
         privateLockMode = "pin"
+        privateLockKind = if (kind == "password") "password" else "pin"
+        this.privatePinLength = if (pinLength == 6) 6 else 4
         prefs.edit()
             .putString(KEY_PRIVATE_LOCK_MODE, "pin")
+            .putString(KEY_PRIVATE_LOCK_KIND, privateLockKind)
+            .putInt(KEY_PRIVATE_PIN_LENGTH, this.privatePinLength)
             .putString(KEY_PRIVATE_LOCK_SALT, privateLockSalt)
             .putString(KEY_PRIVATE_LOCK_HASH, privateLockHash)
             .apply()

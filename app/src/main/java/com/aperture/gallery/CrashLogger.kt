@@ -43,3 +43,14 @@ class ApertureApplication : Application() {
         }
     }
 }
+
+
+object CrashLogger {
+    fun log(context: android.content.Context, tag: String, t: Throwable) {
+        runCatching {
+            android.util.Log.e("ApertureCrash", "$tag: ${t.message}", t)
+            val file = java.io.File(context.filesDir, "crash.log")
+            file.appendText("${java.time.Instant.now()} $tag: ${t.stackTraceToString()}\n\n")
+        }
+    }
+}

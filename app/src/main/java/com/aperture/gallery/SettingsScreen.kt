@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -428,11 +429,28 @@ private fun PrivateLockSetupScreen(
     state: GalleryState,
     onBack: () -> Unit
 ) {
+    val needsVerify = state.privateLockMode == "pin" && state.hasPrivatePin()
+    var verified by remember { mutableStateOf(!needsVerify) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? MainActivity
+
+    if (!verified) {
+        PrivateLockAuthScreen(
+            title = "Verify lock",
+            subtitle = "Enter current lock to continue",
+            state = state,
+            onDismiss = onBack,
+            onUnlocked = { verified = true },
+            onBiometric = { onSuccess, onFail -> activity?.tryBiometricUnlock(onSuccess, onFail) ?: onFail() }
+        )
+        return
+    }
+
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
-    var mode by remember { mutableStateOf(if (state.privateLockMode == "pin" && !state.hasPrivatePin()) "pin" else "pin") }
-    var pinLength by remember { mutableStateOf(4) }
+    var mode by remember { mutableStateOf(if (state.privateLockKind == "password") "password" else "pin") }
+    var pinLength by remember { mutableIntStateOf(state.privatePinLength) }
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var step by remember { mutableStateOf(1) } // 1 enter, 2 confirm
@@ -597,7 +615,7 @@ private fun PrivateLockSetupScreen(
                                                                 if (confirmPin.length < pinLength) confirmPin += key
                                                                 if (confirmPin.length == pinLength) {
                                                                     if (confirmPin == pin) {
-                                                                        state.setPrivateLockPin(pin)
+                                                                        state.setPrivateLockPin(pin, "pin", pinLength)
                                                                         onBack()
                                                                     } else {
                                                                         error = "PINs do not match"
@@ -639,7 +657,7 @@ private fun PrivateLockSetupScreen(
                                     when {
                                         password.length < 4 -> error = "Use at least 4 characters"
                                         password != confirmPassword -> error = "Passwords do not match"
-                                        else -> { state.setPrivateLockPin(password); onBack() }
+                                        else -> { state.setPrivateLockPin(password, "password", 4); onBack() }
                                     }
                                 }
                                 .padding(vertical = 14.dp),

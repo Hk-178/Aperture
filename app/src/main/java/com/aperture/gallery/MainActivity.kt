@@ -228,7 +228,7 @@ class MainActivity : ComponentActivity() {
                 onAuthenticatePrivate = { action -> authenticateForPrivate(galleryState, action) }
             )
             if (privatePinPromptVisible) {
-                PrivatePinUnlockDialog(
+                PrivateLockAuthScreen(
                     state = galleryState,
                     onDismiss = {
                         privatePinPromptVisible = false
@@ -239,7 +239,8 @@ class MainActivity : ComponentActivity() {
                         val action = pendingPrivateUnlockAction
                         pendingPrivateUnlockAction = null
                         action?.invoke()
-                    }
+                    },
+                    onBiometric = { onSuccess, onFail -> tryBiometricUnlock(onSuccess, onFail) }
                 )
             }
         }
@@ -292,10 +293,10 @@ class MainActivity : ComponentActivity() {
     }
 
     fun tryBiometricUnlock(onSuccess: () -> Unit, onFail: () -> Unit) {
-        val bm = getSystemService(BiometricManager::class.java)
-        val can = bm?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
-        if (!can) { onFail(); return }
         try {
+            val bm = getSystemService(BiometricManager::class.java)
+            val can = bm?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+            if (!can) { onFail(); return }
             val executor = mainExecutor
             val callback = object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { onSuccess() }
@@ -309,7 +310,8 @@ class MainActivity : ComponentActivity() {
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                 .build()
             prompt.authenticate(CancellationSignal(), executor, callback)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            CrashLogger.log(this, "biometric_unlock_failed", t)
             onFail()
         }
     }
@@ -2409,73 +2411,3 @@ private fun saveItemAsPdf(context: Context, item: MediaItem): Boolean {
     }
 }
 
-
-@Composable
-private fun PrivatePinUnlockDialog(
-    state: GalleryState,
-    onDismiss: () -> Unit,
-    onUnlocked: () -> Unit
-) {
-    val pal = LocalPalette.current
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-    val activity = context as? MainActivity
-
-    LaunchedEffect(Unit) {
-        if (state.privateLockBioEnabled) {
-            activity?.tryBiometricUnlock(
-                onSuccess = onUnlocked,
-                onFail = { }
-            )
-        }
-    }
-
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF171718))
-                .padding(20.dp)
-        ) {
-            Text("Private folder", color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text("Enter your PIN or password to unlock.", color = pal.muted, fontSize = 14.sp)
-            Spacer(Modifier.height(14.dp))
-            androidx.compose.foundation.text.BasicTextField(
-                value = pin,
-                onValueChange = { pin = it; error = null },
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            )
-            if (error != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 12.sp)
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text("Cancel", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 10.dp))
-                Spacer(Modifier.width(8.dp))
-                if (state.privateLockBioEnabled) {
-                    Text("Biometric", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
-                            activity?.tryBiometricUnlock(onSuccess = onUnlocked, onFail = { error = "Biometric failed" })
-                        }.padding(horizontal = 14.dp, vertical = 10.dp))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text("Unlock", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
-                        if (state.verifyPrivatePin(pin)) onUnlocked() else error = "Wrong PIN/password"
-                    }.padding(horizontal = 14.dp, vertical = 10.dp))
-            }
-        }
-    }
-}
