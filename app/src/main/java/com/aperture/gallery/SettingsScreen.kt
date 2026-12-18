@@ -663,7 +663,8 @@ private fun PrivateLockSetupScreen(
 private fun GlassyPasswordField(
     value: String,
     placeholder: String,
-    onValueChange: (String) -> Unit
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val pal = LocalPalette.current
     androidx.compose.foundation.text.BasicTextField(
