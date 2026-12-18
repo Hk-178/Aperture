@@ -825,7 +825,7 @@ fun ViewerScreen(
             if (liveThumb != null && containerSize.width > 0 && containerSize.height > 0) {
                 val overlayRequest = remember(currentItem.id, currentItem.uri) {
                     ImageRequest.Builder(context)
-                        .data(currentItem.uri)
+                        .data(if (currentItem.uri.scheme == "file") java.io.File(currentItem.uri.path ?: "") else currentItem.uri)
                         .size(THUMB_PX)
                         .memoryCacheKey(mediaMemoryKey(currentItem))
                         .build()
