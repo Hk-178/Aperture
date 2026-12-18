@@ -302,7 +302,7 @@ private fun SettingsMain(
                     }
                     CardDivider()
                     Text(
-                        text = "Private items are hidden from Aperture views. They are not moved into separate encrypted storage.",
+                        text = "Private items are moved into app-private vault storage (hidden from other gallery apps). They are not separately encrypted, and uninstalling/clearing app data can remove them.",
                         color = pal.muted,
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp,
