@@ -7,8 +7,8 @@ This file contains Aperture's release history, implementation details, build ins
 - **Version/date:** 1.0.6 / 2026-12-18
 - **Important:** Builds from 1.0.4+ use the rotated release signing key. If you still have an old-key (pre-1.0.4) build installed, uninstall it before installing this APK.
 - **APK (Android 11+):** `dist/aperture.apk` (release asset `aperture.apk`)
-  - **Size:** 1,537,974 bytes (~1.47 MiB)
-  - **SHA-256:** `a18b20388a5a11d3b5c2af62910062c03000dde07a4d1de58b1b656157446820`
+  - **Size:** 1,538,026 bytes (~1.47 MiB)
+  - **SHA-256:** `1d825d593858e9aa46309cf8729ad5f41fdd29ac823620cf5d4ebd7c194c157b`
   - **Package:** `com.aperture.gallery`, minSdk 30, targetSdk 37
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
 - **What's new:** Private folder (storage-level app-private vault) with lock options (device lock or PIN/password, 4/6-digit PIN, optional biometric unlock), private selection restore/delete, and fixes for private viewing/restore. Manual "Check for updates" plus optional automatic update checks (off by default, once/day). Selection bar now includes Move to private. PDF export now uses image-sized pages (no A4 downscale) to preserve quality.
