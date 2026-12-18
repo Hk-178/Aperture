@@ -468,16 +468,12 @@ private fun AlbumsContent(
                         modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
                     )
                     SettingsCardShell(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        var first = true
-                        if (state.showPrivateAlbum) {
-                            CardRow(
-                                icon = Icons.lock,
-                                label = "Private",
-                                onClick = onOpenPrivate
-                            )
-                            first = false
-                        }
-                        if (!first) InsetDivider()
+                        CardRow(
+                            icon = Icons.lock,
+                            label = "Private",
+                            onClick = onOpenPrivate
+                        )
+                        InsetDivider()
                         CardRow(
                             icon = Icons.broom,
                             label = "Cleanup suggestions",

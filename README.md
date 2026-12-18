@@ -47,7 +47,7 @@ Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
 ## Features
 
 - **Photos:** dark 4-column grid, newest at the bottom, sticky date headers, video duration badges, pinch to change between 2–6 columns, fast-scroll date bubble, search by name, album, year or month, filters, and long-press multi-selection for share, delete or move.
-- **Albums:** pinned albums with drag-to-reorder and an Adjust menu, an animated Custom layout sheet that slides down on close, album covers, new and empty albums with an item picker, More albums, Cleanup suggestions for large files, and Recently deleted. Menus and dialogs pop out of their buttons and shrink back on dismiss; overlay and album sub-pages slide in from the right and slide back off, and a floating glass scroll pill marks your position in the right-edge scroll lane.
+- **Albums:** pinned albums with drag-to-reorder and an Adjust menu, an animated Custom layout sheet that slides down on close, album covers, new and empty albums with an item picker, More albums, Private folder (locked with device screen lock), Cleanup suggestions for large files, and Recently deleted. Menus and dialogs pop out of their buttons and shrink back on dismiss; overlay and album sub-pages slide in from the right and slide back off, and a floating glass scroll pill marks your position in the right-edge scroll lane.
 - **Media types:** dedicated pages for Live & motion photos, GIFs, Panoramas, Screen recordings, and HDR photos & videos. Classification uses Android's media metadata where available (motion/GIF/special-format flags, gain maps, HDR color transfer, XMP) with filename and folder fallbacks for older or unindexed files.
 - **Fullscreen viewer:** edge-to-edge photo and video viewing with a seamless grid-to-viewer transition, tap to show or hide controls, swipe down to close, swipe left/right to change items, swipe up for info, pinch or double-tap to zoom, and a scrollable thumbnail filmstrip. Tap a thumbnail to open that item; adjacent photos animate, while videos and distant items open immediately. Toolbar actions are share, favourite, info and delete.
 - **Videos:** play with optional muted autoplay, change speed from 0.25x to 2x, drag to seek, capture a frame, and save as wallpaper. Adjacent videos preload in the viewer so swiping between clips hands off smoothly.
@@ -81,7 +81,7 @@ Aperture is still growing. These features are not available yet:
 - **Photo editor** — crop, rotate, straighten, filters, brightness/colour adjustments and markup.
 - **Video editor** — trim, crop, filters, speed changes and audio controls.
 - **Collage maker** — layouts, frames, spacing and templates.
-- **Private folder** — a real hidden vault with its own lock, not just an app-level album filter.
+- **Storage-level private vault** — move private items into app-private encrypted/storage space (fully hidden from other apps/file managers), not just hidden from Aperture views.
 - **Shred metadata on share** — remove EXIF, GPS, camera details and other hidden data from shared photos and videos.
 - **Compatibility sharing** — convert HEIC/AVIF/HDR photos to JPEG for apps that cannot open them.
 - **Motion photo export** — turn a short video into a motion photo.

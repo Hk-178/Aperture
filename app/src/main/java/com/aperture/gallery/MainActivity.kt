@@ -160,6 +160,12 @@ class MainActivity : ComponentActivity() {
             appUnlocked = true
         }
     }
+    private var pendingPrivateUnlockAction: (() -> Unit)? = null
+    private val privateUnlockLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val action = pendingPrivateUnlockAction
+        pendingPrivateUnlockAction = null
+        if (result.resultCode == Activity.RESULT_OK) action?.invoke()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -214,7 +220,8 @@ class MainActivity : ComponentActivity() {
                 permissionTick = resumeTick,
                 onPermissionTick = { resumeTick++ },
                 appUnlocked = appUnlocked,
-                onRequestUnlock = { requestAppUnlock() }
+                onRequestUnlock = { requestAppUnlock() },
+                onAuthenticatePrivate = { action -> authenticateForPrivate(action) }
             )
         }
     }
@@ -262,6 +269,26 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {
             showingSystemAuth = false
             appUnlocked = true
+        }
+    }
+
+    private fun authenticateForPrivate(onUnlocked: () -> Unit) {
+        val km = getSystemService(KeyguardManager::class.java)
+        if (km == null || !km.isDeviceSecure) {
+            onUnlocked()
+            return
+        }
+        val intent = km.createConfirmDeviceCredentialIntent("Private folder", "Unlock to view private items")
+        if (intent == null) {
+            onUnlocked()
+            return
+        }
+        pendingPrivateUnlockAction = onUnlocked
+        try {
+            privateUnlockLauncher.launch(intent)
+        } catch (_: Throwable) {
+            pendingPrivateUnlockAction = null
+            onUnlocked()
         }
     }
 
@@ -315,7 +342,8 @@ private fun ApertureApp(
     permissionTick: Int,
     onPermissionTick: () -> Unit,
     appUnlocked: Boolean,
-    onRequestUnlock: () -> Unit
+    onRequestUnlock: () -> Unit,
+    onAuthenticatePrivate: (() -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val animations = remember(permissionTick) { systemAnimationsEnabled(context) }
@@ -337,7 +365,8 @@ private fun ApertureApp(
                 onPermissionTick = onPermissionTick,
                 animations = animations,
                 appUnlocked = appUnlocked,
-                onRequestUnlock = onRequestUnlock
+                onRequestUnlock = onRequestUnlock,
+                onAuthenticatePrivate = onAuthenticatePrivate
             )
         }
     }
@@ -367,7 +396,8 @@ private fun AppContent(
     onPermissionTick: () -> Unit,
     animations: Boolean,
     appUnlocked: Boolean,
-    onRequestUnlock: () -> Unit
+    onRequestUnlock: () -> Unit,
+    onAuthenticatePrivate: (() -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val palette = LocalPalette.current
@@ -1191,10 +1221,12 @@ private fun AppContent(
                             overlay = OverlayPage.Trash
                         },
                         onOpenPrivate = {
-                            state.clearSelection()
-                            state.closeSearch()
-                            state.filter = MediaFilter.ALL
-                            albumPage = AlbumPageState(ALBUM_PRIVATE, null)
+                            onAuthenticatePrivate {
+                                state.clearSelection()
+                                state.closeSearch()
+                                state.filter = MediaFilter.ALL
+                                albumPage = AlbumPageState(ALBUM_PRIVATE, null)
+                            }
                         },
                         onOpenQuickType = { type ->
                             state.clearSelection()
@@ -2262,20 +2294,17 @@ private fun saveBitmapToGallery(
 
 private fun saveItemAsPdf(context: Context, item: MediaItem): Boolean {
     val resolver = context.contentResolver
-    val bitmap = decodeSampledBitmap(resolver, item.uri, 2400) ?: return false
+    val bitmap = decodeSampledBitmap(resolver, item.uri, 4096) ?: return false
     val document = PdfDocument()
     return try {
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        // Use image-sized page to preserve quality (no A4 downscale/compression).
+        val maxDim = 4096
+        val scale = minOf(1f, maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat())
+        val pageW = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+        val pageH = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+        val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
         val page = document.startPage(pageInfo)
-        val margin = 24f
-        val availableW = 595f - margin * 2
-        val availableH = 842f - margin * 2
-        val scale = min(availableW / bitmap.width, availableH / bitmap.height)
-        val drawW = bitmap.width * scale
-        val drawH = bitmap.height * scale
-        val left = (595f - drawW) / 2f
-        val top = (842f - drawH) / 2f
-        page.canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), null)
+        page.canvas.drawBitmap(bitmap, null, RectF(0f, 0f, pageW.toFloat(), pageH.toFloat()), null)
         document.finishPage(page)
         val name = item.name.substringBeforeLast('.') + ".pdf"
         runCatching {
