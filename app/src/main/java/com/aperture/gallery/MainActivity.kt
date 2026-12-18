@@ -1427,6 +1427,17 @@ private fun AppContent(
                     onMove = { rect ->
                         moveDialogAnchor = rect
                         moveDialogOpen = true
+                    },
+                    onPrivate = {
+                        val toMove = selectedItems.filter { it.vaultEntry == null }
+                        if (toMove.isNotEmpty()) {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { moveToPrivateVault(context, toMove) }
+                                state.clearSelection()
+                                state.refresh()
+                                toast("Moved to Private")
+                            }
+                        }
                     }
                 )
             }
@@ -1792,7 +1803,8 @@ private fun SelectionBar(
     enabled: Boolean,
     onShare: () -> Unit,
     onDelete: (ComposeRect) -> Unit,
-    onMove: (ComposeRect) -> Unit
+    onMove: (ComposeRect) -> Unit,
+    onPrivate: () -> Unit
 ) {
     val shape = RoundedCornerShape(50)
     val fg = Color.White.copy(alpha = if (enabled) 1f else 0.35f)
@@ -1802,25 +1814,19 @@ private fun SelectionBar(
             .navigationBarsPadding()
             .padding(bottom = 12.dp)
             .padding(horizontal = 16.dp)
-            .widthIn(max = 340.dp)
+            .widthIn(max = 400.dp)
             .height(56.dp)
             .background(Color(0xE60C0C0E), shape)
             .clip(shape),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SelectionAction(Icons.share, "Share", enabled, fg, Modifier.weight(1f)) { onShare() }
-        Box(
-            modifier = Modifier
-                .size(width = 1.dp, height = 24.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
+        Box(Modifier.size(width = 1.dp, height = 24.dp).background(Color.White.copy(alpha = 0.08f)))
         SelectionAction(Icons.delete, "Delete", enabled, fg, Modifier.weight(1f)) { rect -> onDelete(rect) }
-        Box(
-            modifier = Modifier
-                .size(width = 1.dp, height = 24.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
+        Box(Modifier.size(width = 1.dp, height = 24.dp).background(Color.White.copy(alpha = 0.08f)))
         SelectionAction(Icons.folderArrow, "Move to album", enabled, fg, Modifier.weight(1f)) { rect -> onMove(rect) }
+        Box(Modifier.size(width = 1.dp, height = 24.dp).background(Color.White.copy(alpha = 0.08f)))
+        SelectionAction(Icons.lock, "Move to private", enabled, fg, Modifier.weight(1f)) { onPrivate() }
     }
 }
 

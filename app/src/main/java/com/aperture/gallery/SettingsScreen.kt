@@ -71,7 +71,6 @@ private enum class SettingsMenu { SORT, EDIT }
 
 private enum class SettingsPage(val title: String) {
     VIEW("View"),
-    PLAYBACK("Playback"),
     SECURITY("Security"),
     PRIVATE("Private folder"),
     UPDATES("Updates"),
@@ -166,10 +165,6 @@ fun SettingsScreen(
                 onOpenGooglePhotos = onOpenGooglePhotos,
                 onOpenPermissions = onOpenPermissions
             )
-            current.page == SettingsPage.PLAYBACK -> SettingsPlaybackPage(
-                state = state,
-                onBack = { page = null }
-            )
             current.page == SettingsPage.SECURITY -> SettingsSecurityPage(
                 state = state,
                 onBack = { page = null }
@@ -221,8 +216,6 @@ private fun SettingsMain(
                 SettingsCard {
                     SettingsNavRow("View", onClick = { onOpenPage(SettingsPage.VIEW) })
                     CardDivider()
-                    SettingsNavRow("Playback", onClick = { onOpenPage(SettingsPage.PLAYBACK) })
-                    CardDivider()
                     SettingsNavRow("Security", onClick = { onOpenPage(SettingsPage.SECURITY) })
                     CardDivider()
                     SettingsNavRow("Private folder", onClick = { onOpenPage(SettingsPage.PRIVATE) })
@@ -246,27 +239,17 @@ private fun SettingsMain(
 
         ProgressiveBlurHeader(
             backdrop = backdrop,
-            sourceHeight = 280.dp,
-            maxBlurRadius = 42.dp,
-            visible = blurVisible
+            height = statusTop + 96.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = statusTop + 8.dp)
-                .padding(horizontal = 16.dp)
-                .height(56.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlyphCircleButton(
-                icon = Icons.back,
-                description = "Back",
-                onClick = onBack
-            )
-            Spacer(Modifier.width(14.dp))
-            Text("Settings", color = pal.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        }
+        PageHeader(
+            backdrop = backdrop,
+            title = "Settings",
+            statusTop = statusTop,
+            onBack = onBack
+        )
     }
 }
 
@@ -295,15 +278,18 @@ private fun SettingsSectionScaffold(
                 content = content
             )
         }
-        ProgressiveBlurHeader(backdrop = backdrop, sourceHeight = 280.dp, maxBlurRadius = 42.dp, visible = blurVisible)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = statusTop + 8.dp).padding(horizontal = 16.dp).height(56.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlyphCircleButton(icon = Icons.back, description = "Back", onClick = onBack)
-            Spacer(Modifier.width(14.dp))
-            Text(title, color = pal.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        }
+        ProgressiveBlurHeader(
+            backdrop = backdrop,
+            height = statusTop + 96.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        PageHeader(
+            backdrop = backdrop,
+            title = title,
+            statusTop = statusTop,
+            onBack = onBack
+        )
     }
 }
 
@@ -315,6 +301,7 @@ private fun SettingsViewPage(
     onOpenPermissions: () -> Unit
 ) {
     val pal = LocalPalette.current
+    val density = LocalDensity.current
     var openMenu by remember { mutableStateOf<SettingsMenu?>(null) }
     var sortRect by remember { mutableStateOf(Rect.Zero) }
     var editRect by remember { mutableStateOf(Rect.Zero) }
@@ -327,33 +314,34 @@ private fun SettingsViewPage(
                 CardDivider()
                 SettingsNavRow(
                     title = "Google Photos",
-                    onClick = onOpenGooglePhotos,
-                    leading = {
-                        Image(
-                            painter = painterResource(Icons.googlePhotos),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    icon = Icons.googlePhotos,
+                    untintedIcon = true,
+                    onClick = onOpenGooglePhotos
                 )
             }
 
             Spacer(Modifier.height(16.dp))
             SettingsCard {
                 SettingsNavRow(
-                    title = "Sort photos by",
-                    value = state.sort.label,
+                    title = "Sort",
+                    value = if (state.sortAtBottom) "Newest at bottom" else "Newest at top",
                     trailingIcon = Icons.chevronUpDown,
-                    onClick = { openMenu = SettingsMenu.SORT },
-                    onBounds = { sortRect = it }
+                    modifier = Modifier.onGloballyPositioned { sortRect = it.boundsInRoot() },
+                    onClick = { openMenu = SettingsMenu.SORT }
+                )
+                CardDivider()
+                ToggleRow(
+                    title = "Autoplay videos without sound",
+                    checked = state.autoplayMuted,
+                    onCheckedChange = { state.updateAutoplayMuted(it) }
                 )
                 CardDivider()
                 SettingsNavRow(
-                    title = "Edit after save action",
-                    value = state.editSave.label,
+                    title = "Edited-file saving behaviour",
+                    value = state.editSaving.label,
                     trailingIcon = Icons.chevronUpDown,
-                    onClick = { openMenu = SettingsMenu.EDIT },
-                    onBounds = { editRect = it }
+                    modifier = Modifier.onGloballyPositioned { editRect = it.boundsInRoot() },
+                    onClick = { openMenu = SettingsMenu.EDIT }
                 )
             }
         }
@@ -364,39 +352,47 @@ private fun SettingsViewPage(
                     .clickable(indication = null, interactionSource = null) { openMenu = null }
             )
         }
-        when (openMenu) {
-            SettingsMenu.SORT -> SelectionMenu(
-                title = "Sort photos by",
-                options = SortOption.entries.map { it to it.label },
-                selected = state.sort,
-                anchor = sortRect,
-                onSelect = { state.updateSort(it); openMenu = null },
-                onDismiss = { openMenu = null }
-            )
-            SettingsMenu.EDIT -> SelectionMenu(
-                title = "Edit after save action",
-                options = EditSaveOption.entries.map { it to it.label },
-                selected = state.editSave,
-                anchor = editRect,
-                onSelect = { state.updateEditSave(it); openMenu = null },
-                onDismiss = { openMenu = null }
-            )
-            null -> {}
-        }
-    }
-}
 
-@Composable
-private fun SettingsPlaybackPage(state: GalleryState, onBack: () -> Unit) {
-    SettingsSectionScaffold(title = "Playback", onBack = onBack) {
-        SettingsCard {
-            ToggleRow(
-                title = "Animations",
-                subtitle = "Motion and visual effects in the app",
-                checked = state.animationsEnabled,
-                onCheckedChange = { state.updateAnimationsEnabled(it) }
+        fun menuModifier(rect: Rect): Modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(
+                top = with(density) { rect.bottom.toDp() } + 6.dp,
+                end = 16.dp
             )
-        }
+
+        GlassMenu(
+            backdrop = rememberLayerBackdrop { drawRect(pal.bg); drawContent() },
+            entries = listOf(
+                MenuEntry(
+                    label = "Newest at bottom",
+                    checked = state.sortAtBottom,
+                    onClick = { state.updateSortAtBottom(true); openMenu = null }
+                ),
+                MenuEntry(
+                    label = "Newest at top",
+                    checked = !state.sortAtBottom,
+                    onClick = { state.updateSortAtBottom(false); openMenu = null }
+                )
+            ),
+            onDismiss = { openMenu = null },
+            visible = openMenu == SettingsMenu.SORT,
+            modifier = menuModifier(sortRect),
+            origin = TransformOrigin(1f, 0f)
+        )
+        GlassMenu(
+            backdrop = rememberLayerBackdrop { drawRect(pal.bg); drawContent() },
+            entries = EditSaving.entries.map { option ->
+                MenuEntry(
+                    label = option.label,
+                    checked = state.editSaving == option,
+                    onClick = { state.updateEditSaving(option); openMenu = null }
+                )
+            },
+            onDismiss = { openMenu = null },
+            visible = openMenu == SettingsMenu.EDIT,
+            modifier = menuModifier(editRect),
+            origin = TransformOrigin(1f, 0f)
+        )
     }
 }
 
@@ -484,8 +480,8 @@ private fun SettingsUpdatesPage(
                 ToggleRow(
                     title = "Automatic update checks",
                     subtitle = "Check GitHub releases once a day when Aperture opens (off by default)",
-                    checked = state.autoUpdateChecksEnabled,
-                    onCheckedChange = { state.updateAutoUpdateChecksEnabled(it) }
+                    checked = state.autoUpdateCheckEnabled,
+                    onCheckedChange = { state.updateAutoUpdateCheckEnabled(it) }
                 )
                 CardDivider()
                 SettingsNavRow(

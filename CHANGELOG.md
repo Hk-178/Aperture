@@ -7,16 +7,16 @@ This file contains Aperture's release history, implementation details, build ins
 - **Version/date:** 1.0.6 / 2026-12-18
 - **Important:** Builds from 1.0.4+ use the rotated release signing key. If you still have an old-key (pre-1.0.4) build installed, uninstall it before installing this APK.
 - **APK (Android 11+):** `dist/aperture.apk` (release asset `aperture.apk`)
-  - **Size:** 1,539,174 bytes (~1.47 MiB)
-  - **SHA-256:** `28dcd81ab4e175e5ccb92fafa106c65e77122124315de6e23db01016d1560c5b`
+  - **Size:** 1,540,730 bytes (~1.47 MiB)
+  - **SHA-256:** `858dabf1087c443bd18e2855bd7e333f6c15266c98a261d15cdab74db2ae7f36`
   - **Package:** `com.aperture.gallery`, minSdk 30, targetSdk 37
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
-- **What's new:** Private folder (storage-level app-private vault) with lock options (device lock or PIN/password, 4/6-digit PIN, optional biometric unlock), private selection restore/delete, and fixes for private viewing/restore. Manual "Check for updates" plus optional automatic update checks (off by default, once/day). PDF export now uses image-sized pages (no A4 downscale) to preserve quality.
+- **What's new:** Private folder (storage-level app-private vault) with lock options (device lock or PIN/password, 4/6-digit PIN, optional biometric unlock), private selection restore/delete, and fixes for private viewing/restore. Manual "Check for updates" plus optional automatic update checks (off by default, once/day). PDF export now uses image-sized pages (no A4 downscale) to preserve quality. Settings reorganized into section subpages; selection bar now includes Move to private.
 - **Signing certificate SHA-256:** `ED:EF:C8:20:1E:31:DB:A5:A6:ED:31:0B:E2:48:B0:B3:99:0D:6E:EB:55:18:1D:4C:8C:E0:5B:F9:13:90:E5:5C`
 
 ## Version history
 
-- **1.0.6 (2026-12-18)** - Private folder vault + lock (PIN/password/biometric), private restore/delete fixes, update checks, PDF export quality fix.
+- **1.0.6 (2026-12-18)** - Private folder vault + lock (PIN/password/biometric), private restore/delete fixes, update checks, PDF export quality fix, settings subpages, Move to private action.
 - **1.0.5 (2026-12-17)** - Video swipe-to-close, app lock, album reorder fixes, settings transition fix, Android 11+ only cleanup.
 - **1.0.4 (2026-12-17)** - Signing key rotation and release packaging updates.
 
