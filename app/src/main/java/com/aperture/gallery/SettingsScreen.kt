@@ -342,7 +342,7 @@ private fun SettingsMain(
 
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "Aperture 1.0.5",
+                    text = "Aperture ${currentVersionName(context)}",
                     color = pal.text.copy(alpha = 0.35f),
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -763,11 +763,7 @@ private fun AboutScreen(
     val context = LocalContext.current
     val statusTop = statusTopPadding()
     val navBottom = navBottomPadding()
-    val version = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.0.5"
-    }
+    val version = remember { currentVersionName(context) }
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = rememberLayerBackdrop {
