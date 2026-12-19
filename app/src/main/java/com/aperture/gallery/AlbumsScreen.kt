@@ -1075,9 +1075,12 @@ fun AlbumsCustomSheet(
         GlasmioBottomSheet(
             onDismissRequest = { closeThen() },
             title = "Custom",
-            fitContent = true
+            fitContent = true,
+            // Keep list swipes inside the list: the sheet only dismisses on
+            // the grabber or an explicit downward drag from its top edge.
+            prefersScrollingExpandsWhenScrolledToEdge = false
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 PillButton(
                     text = "Cancel",
                     background = Color(0xFF3A3A3C),
@@ -1109,12 +1112,13 @@ fun AlbumsCustomSheet(
                 text = "Sort albums by custom order or hide albums",
                 color = MutedText,
                 fontSize = 13.5.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
             )
             val cardShape = RoundedCornerShape(20.dp)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .height((working.size * 56 + 8).dp)
                     .clip(cardShape)
                     .background(Color(0xFF111113)),
