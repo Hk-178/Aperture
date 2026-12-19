@@ -1,5 +1,8 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
@@ -627,6 +630,9 @@ fun ViewerScreen(
                 drawRect(Color.Black)
                 drawContent()
             }
+            // The media area records into Glasmio's backdrop; chrome and
+            // menus draw outside it.
+            val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
 
             Box(
                 modifier = Modifier
@@ -636,6 +642,8 @@ fun ViewerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .glassBackdropSource(pageBackdrop)
+                        .trackBackdropPosition(pageBackdrop)
                         .onGloballyPositioned {
                             containerSize = it.size
                             if (it.size.height > 0) transitionState.screenHeight = it.size.height.toFloat()
@@ -1129,24 +1137,17 @@ fun ViewerScreen(
                     add(privateEntry)
                 }
             }
-            GlassMenu(
-                backdrop = backdrop,
+            GlasmioGlassMenu(
                 entries = entries,
                 onDismiss = { menuOpen = false },
                 visible = menuOpen,
                 anchor = menuAnchor,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = statusTop + 64.dp, end = 16.dp),
-                width = 200.dp,
-                rowHeight = 44.dp,
-                corner = 20.dp,
-                origin = TransformOrigin(1f, 0f)
+                backdrop = pageBackdrop,
+                width = 200.dp
             )
 
             val speeds = listOf(2f, 1.5f, 1f, 0.5f, 0.25f)
-            GlassMenu(
-                backdrop = backdrop,
+            GlasmioGlassMenu(
                 entries = speeds.map { value ->
                     MenuEntry(
                         label = speedLabel(value),
@@ -1158,13 +1159,8 @@ fun ViewerScreen(
                 onDismiss = { speedOpen = false },
                 visible = speedOpen && currentVideoHandle != null,
                 anchor = speedAnchor,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = navBottom + 182.dp),
-                width = 140.dp,
-                rowHeight = 40.dp,
-                corner = 20.dp,
-                origin = TransformOrigin(1f, 1f)
+                backdrop = pageBackdrop,
+                width = 140.dp
             )
 
             if (renameOpen) {
