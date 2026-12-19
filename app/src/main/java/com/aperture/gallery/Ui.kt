@@ -591,7 +591,8 @@ fun MainTopBar(
     onCloseSearch: () -> Unit = {},
     leadingBack: (() -> Unit)? = null,
     titleSize: TextUnit = 34.sp,
-    onMenuBounds: (Rect) -> Unit = {}
+    onMenuBounds: (Rect) -> Unit = {},
+    searchBackdrop: io.github.neoruaa.glasmio.glass.render.Backdrop? = null
 ) {
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
@@ -629,7 +630,8 @@ fun MainTopBar(
                     query = query,
                     onQueryChange = onQueryChange,
                     onClose = onCloseSearch,
-                    placeholder = "Search photos and albums"
+                    placeholder = "Search photos and albums",
+                    glasmioBackdrop = searchBackdrop
                 )
             } else {
                 Row(
@@ -684,8 +686,24 @@ private fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
-    placeholder: String
+    placeholder: String,
+    glasmioBackdrop: io.github.neoruaa.glasmio.glass.render.Backdrop? = null
 ) {
+    if (glasmioBackdrop != null) {
+        GlasmioSearchBar(
+            query = androidx.compose.ui.text.input.TextFieldValue(query),
+            onQueryChange = { onQueryChange(it.text) },
+            active = true,
+            onActiveChange = { if (!it) onClose() },
+            onClose = onClose,
+            placeholder = placeholder,
+            closeContentDescription = "Close search",
+            modifier = Modifier.fillMaxWidth(),
+            backdrop = glasmioBackdrop,
+            onSearch = { onClose() }
+        )
+        return
+    }
     // Styled from Glasmio tokens; keeps Aperture's proven field while the
     // Glasmio search bar crash is investigated.
     val colors = GlasmioTheme.colors

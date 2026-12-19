@@ -264,17 +264,16 @@ fun PhotosScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        val backdrop = rememberLayerBackdrop {
+            drawRect(pal.bg)
+            drawContent()
+        }
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop)
         ) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -589,6 +588,8 @@ fun PhotosScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
+        }
+
         val topMode = when {
             pickerMode -> PhotosTopMode.PICKER
             state.selecting -> PhotosTopMode.SELECTION
@@ -635,7 +636,8 @@ fun PhotosScreen(
                     onOpenSearch = { state.openSearch() },
                     onCloseSearch = { state.closeSearch() },
                     leadingBack = if (onBack != null && backLabel != null) onBack else null,
-                    onMenuBounds = { menuBounds = it }
+                    onMenuBounds = { menuBounds = it },
+                    searchBackdrop = pageBackdrop
                 )
             }
         }
@@ -750,8 +752,6 @@ fun PhotosScreen(
                 )
             }
         }
-        }
-
         GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(label = "Settings", onClick = onOpenSettings)
