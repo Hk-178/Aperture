@@ -116,8 +116,11 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
@@ -830,64 +833,23 @@ private fun NavPill(
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pal = LocalPalette.current
-    val glassEnabled = LocalGlassEnabled.current
-    BoxWithConstraints(
-        modifier = modifier
-            .glass(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(50),
-                tint = pal.glassTint,
-                blurRadius = 14.dp,
-                lensHeight = 10.dp,
-                lensAmount = 22.dp,
-                enabled = glassEnabled
-            )
-            .clip(RoundedCornerShape(50))
-    ) {
-        val progress by animateFloatAsState(
-            targetValue = selected.ordinal.toFloat(),
-            animationSpec = appSpring(),
-            label = "main-tab"
+    val compactProgress = remember { mutableStateOf(0f) }
+    val items = remember {
+        listOf(
+            GlasmioTabItem(MainTab.PHOTOS, MainTab.PHOTOS.label, SfSymbol.SquareStack),
+            GlasmioTabItem(MainTab.ALBUMS, MainTab.ALBUMS.label, SfSymbol.Layers),
+            GlasmioTabItem(MainTab.CREATE, MainTab.CREATE.label, SfSymbol.Sparkles)
         )
-        val tabWidth = maxWidth / 3
-        Box(
-            modifier = Modifier
-                .offset(x = tabWidth * progress)
-                .padding(4.dp)
-                .width(tabWidth - 8.dp)
-                .fillMaxHeight()
-                .glass(
-                    backdrop = backdrop,
-                    shape = RoundedCornerShape(50),
-                    tint = Color(0x3DFFFFFF),
-                    blurRadius = 8.dp,
-                    lensHeight = 6.dp,
-                    lensAmount = 14.dp,
-                    enabled = glassEnabled
-                )
+    }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        GlasmioNavigationBar(
+            items = items,
+            selectedKey = selected,
+            onSelected = onSelect,
+            onExpand = {},
+            compactProgress = compactProgress,
+            compactSize = 56.dp
         )
-        Row(modifier = Modifier.matchParentSize()) {
-            MainTab.entries.forEach { tab ->
-                val isSelected = tab == selected
-                val tint = Color.White.copy(alpha = if (isSelected) 1f else 0.62f)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(50))
-                        .pressTap(role = Role.Tab) { onSelect(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    AppIcon(
-                        id = tab.icon,
-                        modifier = Modifier.size(22.dp),
-                        tint = tint,
-                        contentDescription = tab.label
-                    )
-                }
-            }
-        }
     }
 }
 
