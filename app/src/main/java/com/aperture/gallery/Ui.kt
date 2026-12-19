@@ -1278,7 +1278,7 @@ fun BoxScope.GlassScrollPill(
                 GlassSurface(
                     modifier = Modifier.matchParentSize(),
                     backdrop = backdrop,
-                    shape = CircleShape,
+                    shape = shape,
                     style = GlassSurfaceStyle.Navigation
                 ) {}
             } else {

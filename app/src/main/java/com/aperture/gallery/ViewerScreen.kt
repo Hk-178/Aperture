@@ -2683,8 +2683,7 @@ private fun InfoContent(
                 showTopSeparator = false
             )
             GlasmioListRow(
-                title = loaded?.gps ?: "No location information",
-                systemName = "location"
+                title = loaded?.gps ?: "No location information"
             )
             GlasmioListRow(
                 title = loaded?.cameraTitle ?: "No camera information",
