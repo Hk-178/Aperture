@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "com.aperture.gallery"
-        minSdk = 30
+        minSdk = 31
         targetSdk = 37
         versionCode = 7
         versionName = "1.0.6"
@@ -66,6 +66,11 @@ android {
         shaders = false
     }
 
+    androidResources {
+        // SF Symbols assets are trimmed after merging; see the ASSETS transform below.
+        ignoreAssetsPattern = null
+    }
+
     packaging {
         resources {
             excludes += setOf(
@@ -111,5 +116,52 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-video:3.7.0")
 
     // Liquid glass: https://github.com/Kyant0/AndroidLiquidGlass
+    // Kept until the Glasmio migration replaces it (removed in the last commit).
     implementation("io.github.kyant0:backdrop:2.0.2")
+
+    // Glasmio: https://github.com/NEORUAA/Glasmio (Apache-2.0)
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
+    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7")
+    implementation("io.github.neoruaa.glasmio:glasmio-icons:0.1.7")
+}
+
+/**
+ * Trims the SF Symbols catalog to the shards shipped in app assets.
+ *
+ * The glasmio-icons AAR packages the complete public SFCompose catalog
+ * (~80 MB). The app only uses the symbols packed into app/src/main/assets
+ * (0.sfc, index.sfc, names.sfc), so every other numbered shard is dropped
+ * from the merged assets before packaging.
+ */
+abstract class TrimSfSymbolAssets : DefaultTask() {
+    @get:InputDirectory
+    abstract val mergedAssets: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val trimmedAssets: DirectoryProperty
+
+    @get:Input
+    val keptShards: Set<String> = setOf("0.sfc", "index.sfc", "names.sfc")
+
+    @TaskAction
+    fun trim() {
+        val input = mergedAssets.get().asFile
+        val output = trimmedAssets.get().asFile
+        output.deleteRecursively()
+        input.copyRecursively(output, overwrite = true)
+        File(output, "glasmio/sfcompose").listFiles()?.forEach { file ->
+            if (file.name !in keptShards) file.delete()
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val trim = tasks.register<TrimSfSymbolAssets>(
+            "trim${variant.name.replaceFirstChar { it.uppercase() }}SfSymbolAssets"
+        )
+        variant.artifacts.use(trim)
+            .wiredWithDirectories(TrimSfSymbolAssets::mergedAssets, TrimSfSymbolAssets::trimmedAssets)
+            .toTransform(com.android.build.api.artifact.SingleArtifact.ASSETS)
+    }
 }

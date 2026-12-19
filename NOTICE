@@ -1,0 +1,33 @@
+Aperture
+Copyright (c) 2026 Aperture contributors
+
+This project includes or is inspired by:
+
+- Glasmio (Apache-2.0)
+  https://github.com/NEORUAA/Glasmio
+  Copyright (c) NEORUAA and contributors.
+  Jetpack Compose UI framework recreating iOS Liquid Glass materials, motion
+  and components. Used as the glass rendering and component layer.
+
+- SFCompose (Apache-2.0)
+  https://github.com/NEORUAA/SFCompose
+  SF Symbols rendering for Compose, distributed through Glasmio's
+  glasmio-icons artifact.
+
+- SF Symbols
+  SF Symbols are provided by Apple Inc. The symbols and the SF Pro font
+  remain Apple's property and are used under Apple's terms
+  (https://developer.apple.com/design/resources/). No SF Pro font is bundled
+  with this application.
+
+- AndroidLiquidGlass / Backdrop (Apache-2.0)
+  https://github.com/Kyant0/AndroidLiquidGlass
+  Used for backdrop/glass rendering in Compose (being replaced by Glasmio).
+
+- Phosphor Icons (MIT)
+  https://phosphoricons.com/
+  Icon design reference (being replaced by the Glasmio icon set).
+
+- Coil (Apache-2.0)
+  https://coil-kt.github.io/coil/
+  Image and video frame loading.
