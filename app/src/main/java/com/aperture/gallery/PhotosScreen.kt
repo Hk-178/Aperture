@@ -797,22 +797,24 @@ private fun PhotoTile(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(5.dp)
+                    .padding(4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                    .background(Color.Black.copy(alpha = 0.66f))
+                    .height(14.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AppIcon(
                     id = Icons.play,
-                    modifier = Modifier.size(8.dp),
+                    modifier = Modifier.size(7.dp),
                     tint = Color.White
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
                     text = formatDuration(item.durationMs),
                     color = Color.White,
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 9.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
@@ -900,22 +902,24 @@ private fun PhotoDeleteGhostTile(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(5.dp)
+                    .padding(4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                    .background(Color.Black.copy(alpha = 0.66f))
+                    .height(14.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AppIcon(
                     id = Icons.play,
-                    modifier = Modifier.size(8.dp),
+                    modifier = Modifier.size(7.dp),
                     tint = Color.White
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
                     text = formatDuration(item.durationMs),
                     color = Color.White,
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 9.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )

@@ -117,6 +117,8 @@ import com.kyant.backdrop.Backdrop
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
@@ -471,6 +473,8 @@ fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> 
                     surface = bridged.card,
                     onSurface = bridged.text
                 ),
+                // Keep Glasmio's iOS typography instead of Material defaults.
+                typography = MaterialTheme.typography,
                 content = content
             )
         }
@@ -492,29 +496,27 @@ fun GlassCircleButton(
 ) {
     val pal = LocalPalette.current
     val resolved = if (tint == Color.Unspecified) pal.text else tint
-    Box(
+    // Glasmio navigation glass: the surface owns the press lens and highlight.
+    GlassSurface(
         modifier = modifier
             .size(size)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
-            .glass(
-                backdrop = backdrop,
-                shape = CircleShape,
-                tint = if (enabled) pal.glassTint else pal.glassTint.copy(alpha = 0.25f),
-                blurRadius = 8.dp,
-                lensHeight = 6.dp,
-                lensAmount = 14.dp,
-                enabled = LocalGlassEnabled.current
-            )
-            .clip(CircleShape),
-        contentAlignment = Alignment.Center
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) },
+        shape = RoundedCornerShape(50),
+        style = GlassSurfaceStyle.Navigation,
+        enabled = enabled,
+        onClick = if (enabled) onClick else null
     ) {
-        AppIcon(
-            id = icon,
-            modifier = Modifier.size(iconSize),
-            tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
-            contentDescription = contentDescription
-        )
+        Box(
+            modifier = Modifier.matchParentSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            AppIcon(
+                id = icon,
+                modifier = Modifier.size(iconSize),
+                tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
+                contentDescription = contentDescription
+            )
+        }
     }
 }
 
@@ -666,19 +668,75 @@ private fun SearchField(
     onClose: () -> Unit,
     placeholder: String
 ) {
-    // Glasmio's search bar: expanding field, animated magnifier, clear and
-    // close buttons, all on Glasmio's own motion.
-    GlasmioSearchBar(
-        query = androidx.compose.ui.text.input.TextFieldValue(query),
-        onQueryChange = { onQueryChange(it.text) },
-        active = true,
-        onActiveChange = { if (!it) onClose() },
-        onClose = onClose,
-        placeholder = placeholder,
-        closeContentDescription = "Close search",
-        modifier = Modifier.fillMaxWidth(),
-        onSearch = { onClose() }
-    )
+    // Styled from Glasmio tokens; keeps Aperture's proven field while the
+    // Glasmio search bar crash is investigated.
+    val colors = GlasmioTheme.colors
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val shape = RoundedCornerShape(50)
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(colors.elevatedBackground, shape)
+            .border(1.dp, colors.separator, shape)
+            .clip(shape)
+            .padding(start = 15.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppIcon(
+            id = Icons.search,
+            modifier = Modifier.size(18.dp),
+            tint = colors.secondaryContent
+        )
+        Spacer(Modifier.width(9.dp))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (query.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    color = colors.tertiaryContent,
+                    style = GlasmioTheme.typography.bodyLarge,
+                    maxLines = 1
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = GlasmioTheme.typography.bodyLarge.copy(color = colors.content),
+                cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .tap {
+                    keyboard?.hide()
+                    onClose()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            AppIcon(
+                id = Icons.close,
+                modifier = Modifier.size(16.dp),
+                tint = colors.secondaryContent,
+                contentDescription = "Close search"
+            )
+        }
+    }
 }
 
 @Composable
