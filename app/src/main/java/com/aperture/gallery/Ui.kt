@@ -118,6 +118,7 @@ import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
@@ -665,72 +666,19 @@ private fun SearchField(
     onClose: () -> Unit,
     placeholder: String
 ) {
-    val pal = LocalPalette.current
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val shape = RoundedCornerShape(50)
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-        keyboard?.show()
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .background(Color(0xE60C0C0E), shape)
-            .clip(shape)
-            .padding(start = 15.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppIcon(
-            id = Icons.search,
-            modifier = Modifier.size(18.dp),
-            tint = pal.text.copy(alpha = 0.75f)
-        )
-        Spacer(Modifier.width(9.dp))
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            if (query.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    color = pal.text.copy(alpha = 0.48f),
-                    fontSize = 15.sp,
-                    maxLines = 1
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
-                cursorBrush = SolidColor(pal.text),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .tap {
-                    keyboard?.hide()
-                    onClose()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            AppIcon(
-                id = Icons.close,
-                modifier = Modifier.size(16.dp),
-                tint = pal.text.copy(alpha = 0.85f),
-                contentDescription = "Close search"
-            )
-        }
-    }
+    // Glasmio's search bar: expanding field, animated magnifier, clear and
+    // close buttons, all on Glasmio's own motion.
+    GlasmioSearchBar(
+        query = androidx.compose.ui.text.input.TextFieldValue(query),
+        onQueryChange = { onQueryChange(it.text) },
+        active = true,
+        onActiveChange = { if (!it) onClose() },
+        onClose = onClose,
+        placeholder = placeholder,
+        closeContentDescription = "Close search",
+        modifier = Modifier.fillMaxWidth(),
+        onSearch = { onClose() }
+    )
 }
 
 @Composable
