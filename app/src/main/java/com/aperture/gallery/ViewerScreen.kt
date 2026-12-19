@@ -11,6 +11,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import android.app.WallpaperManager
 import android.content.Context
@@ -1142,34 +1143,27 @@ fun ViewerScreen(
                     add(privateEntry)
                 }
             }
-            // Actions as a sheet with icons: the popup's refraction over a
-            // photo looked wrong, and a sheet is the iOS pattern for this.
+            // iOS action sheet: solid grouped rows on the sheet surface,
+            // readable over any photo, with the icon per action.
             if (menuOpen) {
                 GlasmioBottomSheet(
                     onDismissRequest = { menuOpen = false },
-                    title = "Actions",
                     fitContent = true
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                        items(entries) { entry ->
+                    GlasmioActionSheetContent("Actions") {
+                        entries.forEachIndexed { index, entry ->
                             GlasmioListRow(
                                 title = entry.label,
                                 systemName = entry.icon?.let { Icons.symbolFor[it] },
                                 enabled = entry.enabled,
+                                showTopSeparator = index != 0,
                                 onClick = {
                                     menuOpen = false
                                     entry.onClick?.invoke()
                                 }
                             )
                         }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        GlasmioButton(onClick = { menuOpen = false }) { Text("Cancel") }
+                        GlasmioListRow("Cancel", onClick = { menuOpen = false })
                     }
                 }
             }
