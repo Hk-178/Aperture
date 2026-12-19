@@ -2,6 +2,8 @@ package com.aperture.gallery
 
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import android.app.WallpaperManager
@@ -1186,12 +1188,13 @@ fun ViewerScreen(
                         )
                     )
                 ) {
-                    GlasmioTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        placeholder = "File name",
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    GlasmioAlertFieldGroup {
+                        GlasmioAlertTextField(
+                            value = androidx.compose.ui.text.input.TextFieldValue(name),
+                            onValueChange = { name = it.text },
+                            placeholder = "File name"
+                        )
+                    }
                 }
             }
 

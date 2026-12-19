@@ -6,6 +6,8 @@ import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 
 import androidx.activity.compose.BackHandler
@@ -996,12 +998,13 @@ fun NewAlbumDialog(
             )
         )
     ) {
-        GlasmioTextField(
-            value = name,
-            onValueChange = { name = it },
-            placeholder = "Enter an album name",
-            modifier = Modifier.fillMaxWidth()
-        )
+        GlasmioAlertFieldGroup {
+            GlasmioAlertTextField(
+                value = androidx.compose.ui.text.input.TextFieldValue(name),
+                onValueChange = { name = it.text },
+                placeholder = "Enter an album name"
+            )
+        }
     }
 }
 
