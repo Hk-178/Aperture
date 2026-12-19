@@ -1365,8 +1365,8 @@ private fun AppContent(
                         }
                     )
                     }
-                    }
                     GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                    }
                   }
                 }
         }
