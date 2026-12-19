@@ -1,5 +1,9 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.SurfaceTexture
@@ -1163,46 +1167,30 @@ fun ViewerScreen(
             if (renameOpen) {
                 var name by remember(currentItem.id) { mutableStateOf(currentItem.name) }
                 var submitted by remember(currentItem.id) { mutableStateOf(false) }
-                SolidDialog(onDismiss = { renameOpen = false }, anchor = menuAnchor) { close ->
-                    Text(
-                        text = "Rename",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    DarkInputField(
-                        value = name,
-                        onValueChange = { name = it },
-                        placeholder = "File name"
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PillButton(
-                            text = "Cancel",
-                            background = Color(0xFF3A3A3C),
-                            textColor = Color.White,
-                            onClick = { close() }
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        PillButton(
-                            text = "Rename",
-                            background = Blue,
-                            textColor = Color.White,
-                            enabled = name.isNotBlank(),
-                            onClick = {
+                // Glasmio input alert.
+                GlasmioAlertDialog(
+                    onDismissRequest = { renameOpen = false },
+                    title = "Rename",
+                    buttons = listOf(
+                        GlasmioAlertButtonSpec("Cancel", { renameOpen = false }, role = GlasmioAlertButtonRole.Cancel),
+                        GlasmioAlertButtonSpec(
+                            "Rename",
+                            {
                                 if (name.isNotBlank() && !submitted) {
                                     submitted = true
                                     onRename(currentItem, name)
-                                    close()
                                 }
-                            }
+                            },
+                            enabled = name.isNotBlank()
                         )
-                    }
+                    )
+                ) {
+                    GlasmioTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        placeholder = "File name",
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
