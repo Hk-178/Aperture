@@ -130,6 +130,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
@@ -903,50 +904,46 @@ fun GlasmioGlassMenu(
     maxHeight: Dp? = null,
     viewport: androidx.compose.ui.geometry.Rect? = null
 ) {
-    val anchorBounds = anchor?.let {
-        androidx.compose.ui.geometry.Rect(it.left, it.top, it.right, it.bottom)
-    }
-    // One height for the menu geometry and for the scrolling rows.
-    val bound = maxHeight
-    GlasmioMenu(
-        expanded = visible,
-        onExpandedChange = { if (!it) onDismiss() },
-        itemCount = entries.count { !it.header },
-        separatorCount = entries.count { it.header },
-        modifier = modifier,
-        backdrop = backdrop,
-        externalAnchorBounds = anchorBounds,
-        menuWidth = width,
-        heightOverride = bound,
-        viewportBounds = viewport,
-        anchor = {},
-        content = { menuBackdrop, close ->
-            // Lazy rows: only the visible GlasmioMenuItems are composed, so a
-            // long list opens as cheaply as a short one.
-            LazyColumn(
-                modifier = Modifier
-                    .then(if (bound != null) Modifier.heightIn(max = bound) else Modifier)
-            ) {
-                items(entries) { entry ->
-                    if (entry.header) {
-                        GlasmioMenuSeparator()
-                    } else {
-                        GlasmioMenuItem(
-                            title = entry.label,
-                            onClick = {
-                                entry.onClick?.invoke()
-                                if (!entry.keepOpen) close()
-                            },
-                            systemName = entry.icon?.let { Icons.symbolFor[it] },
-                            enabled = entry.enabled,
-                            backdrop = menuBackdrop,
-                            checked = entry.checked
-                        )
-                    }
+    if (!visible) return
+    // The action-sheet model: solid grouped rows on the sheet surface.
+    GlasmioBottomSheet(
+        onDismissRequest = onDismiss,
+        fitContent = true
+    ) {
+        GlasmioActionSheetContent("Options") {
+            entries.forEachIndexed { index, entry ->
+                if (entry.header) {
+                    Text(
+                        text = entry.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GlasmioTheme.colors.secondaryContent,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+                    )
+                } else {
+                    GlasmioListRow(
+                        title = entry.label,
+                        systemName = entry.icon?.let { Icons.symbolFor[it] },
+                        enabled = entry.enabled,
+                        showTopSeparator = index != 0,
+                        onClick = {
+                            entry.onClick?.invoke()
+                            if (!entry.keepOpen) onDismiss()
+                        },
+                        trailing = if (entry.checked == true) {
+                            {
+                                AppIcon(
+                                    id = Icons.check,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = LocalPalette.current.text
+                                )
+                            }
+                        } else null
+                    )
                 }
             }
+            GlasmioListRow("Cancel", onClick = onDismiss)
         }
-    )
+    }
 }
 
 /**
