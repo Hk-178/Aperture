@@ -1,6 +1,8 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -143,6 +145,9 @@ fun PhotosScreen(
     val topPad = statusTop + 96.dp
     val bottomPad = navBottom + (if (hasBottomBar) 92.dp else 28.dp)
     val today = remember(state.refreshTick) { LocalDate.now() }
+    // Page content recorded for Glasmio glass; the overlay menu samples it
+    // from outside the recording so it never samples itself.
+    val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
 
     var menuOpen by remember { mutableStateOf(false) }
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
@@ -259,6 +264,12 @@ fun PhotosScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
+        ) {
         val backdrop = rememberLayerBackdrop {
             drawRect(pal.bg)
             drawContent()
@@ -739,18 +750,16 @@ fun PhotosScreen(
                 )
             }
         }
+        }
 
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(label = "Settings", onClick = onOpenSettings)
             ),
             onDismiss = { menuOpen = false },
             visible = menuOpen,
             anchor = menuBounds,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = statusTop + 68.dp, end = 16.dp),
+            backdrop = pageBackdrop,
             width = 190.dp
         )
     }

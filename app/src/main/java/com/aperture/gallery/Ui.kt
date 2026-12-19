@@ -131,6 +131,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
@@ -879,6 +882,54 @@ data class MenuEntry(
     val enabled: Boolean = true,
     val onClick: (() -> Unit)? = null
 )
+
+/**
+ * Glasmio-native popup menu anchored to [anchor]'s window bounds. [backdrop]
+ * must be recorded from content that excludes this menu.
+ */
+@Composable
+fun GlasmioGlassMenu(
+    entries: List<MenuEntry>,
+    onDismiss: () -> Unit,
+    visible: Boolean,
+    anchor: Rect?,
+    backdrop: io.github.neoruaa.glasmio.glass.render.Backdrop,
+    modifier: Modifier = Modifier,
+    width: Dp = 240.dp
+) {
+    val anchorBounds = anchor?.let {
+        androidx.compose.ui.geometry.Rect(it.left, it.top, it.right, it.bottom)
+    }
+    GlasmioMenu(
+        expanded = visible,
+        onExpandedChange = { if (!it) onDismiss() },
+        itemCount = entries.count { !it.header },
+        modifier = modifier,
+        backdrop = backdrop,
+        externalAnchorBounds = anchorBounds,
+        menuWidth = width,
+        anchor = {},
+        content = { menuBackdrop, close ->
+            entries.forEach { entry ->
+                if (entry.header) {
+                    GlasmioMenuSeparator()
+                } else {
+                    GlasmioMenuItem(
+                        title = entry.label,
+                        onClick = {
+                            entry.onClick?.invoke()
+                            close()
+                        },
+                        systemName = entry.icon?.let { Icons.symbolFor[it] },
+                        enabled = entry.enabled,
+                        backdrop = menuBackdrop,
+                        checked = entry.checked
+                    )
+                }
+            }
+        }
+    )
+}
 
 /**
  * Small glass popup menu: wrap content height, anchored to its trigger. It pops out of the
