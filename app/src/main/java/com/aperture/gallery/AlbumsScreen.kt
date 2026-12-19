@@ -290,8 +290,9 @@ fun AlbumsScreen(
             width = 190.dp
         )
 
-        GlassMenu(
-            backdrop = backdrop,
+        // Its long checked list needs a bounded height, which is why the
+        // first unbounded Glasmio render looked wrong.
+        GlasmioGlassMenu(
             entries = albums.all.map { album ->
                 val isPinned = album.key in albums.pinned.map { it.key }
                 MenuEntry(
@@ -305,15 +306,9 @@ fun AlbumsScreen(
             onDismiss = { adjustOpen = false },
             visible = adjustOpen,
             anchor = adjustRect,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(
-                    top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
-                    end = 16.dp
-                ),
+            backdrop = pageBackdrop,
             width = 220.dp,
-            maxHeight = maxAdjustHeight,
-            origin = TransformOrigin(1f, 0f)
+            maxHeight = maxAdjustHeight
         )
     }
 }
