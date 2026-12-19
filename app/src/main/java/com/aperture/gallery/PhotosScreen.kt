@@ -807,7 +807,8 @@ private fun PhotoTile(
                 AppIcon(
                     id = Icons.play,
                     modifier = Modifier.size(7.dp),
-                    tint = Color.White
+                    tint = Color.White,
+                    size = 7.dp
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
@@ -912,7 +913,8 @@ private fun PhotoDeleteGhostTile(
                 AppIcon(
                     id = Icons.play,
                     modifier = Modifier.size(7.dp),
-                    tint = Color.White
+                    tint = Color.White,
+                    size = 7.dp
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(

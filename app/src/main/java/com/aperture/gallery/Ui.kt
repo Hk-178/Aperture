@@ -114,6 +114,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.icons.SfSymbol
@@ -505,29 +506,28 @@ fun GlassCircleButton(
 ) {
     val pal = LocalPalette.current
     val resolved = if (tint == Color.Unspecified) pal.text else tint
-    Box(
+    // Glasmio navigation glass with its continuous capsule contour; the
+    // surface owns the press lens and highlight.
+    GlassSurface(
         modifier = modifier
             .size(size)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
-            .glass(
-                backdrop = backdrop,
-                shape = CircleShape,
-                tint = if (enabled) pal.glassTint else pal.glassTint.copy(alpha = 0.25f),
-                blurRadius = 8.dp,
-                lensHeight = 6.dp,
-                lensAmount = 14.dp,
-                enabled = LocalGlassEnabled.current
-            )
-            .clip(CircleShape),
-        contentAlignment = Alignment.Center
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) },
+        shape = Capsule(),
+        style = GlassSurfaceStyle.Navigation,
+        enabled = enabled,
+        onClick = if (enabled) onClick else null
     ) {
-        AppIcon(
-            id = icon,
-            modifier = Modifier.size(iconSize),
-            tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
-            contentDescription = contentDescription
-        )
+        Box(
+            modifier = Modifier.matchParentSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            AppIcon(
+                id = icon,
+                modifier = Modifier.size(iconSize),
+                tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
+                contentDescription = contentDescription
+            )
+        }
     }
 }
 
