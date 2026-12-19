@@ -487,7 +487,13 @@ private fun PrivateLockSetupScreen(
 
     BackHandler { onBack() }
 
-    Box(modifier = Modifier.fillMaxSize().background(io.github.neoruaa.glasmio.core.GlasmioTheme.colors.groupedBackground).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
+    // Record only the lock screen's own solid background into a local backdrop and draw the
+    // content above it, so the glass controls never sample the gallery behind the screen.
+    io.github.neoruaa.glasmio.glass.GlasmioBackdropHost(
+        sampledColor = io.github.neoruaa.glasmio.core.GlasmioTheme.colors.groupedBackground,
+        modifier = Modifier.fillMaxSize()
+    ) {
+    Box(modifier = Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -650,6 +656,7 @@ private fun PrivateLockSetupScreen(
                 Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 13.sp)
             }
         }
+    }
     }
 }
 
