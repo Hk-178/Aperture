@@ -1649,40 +1649,41 @@ fun TrashScreen(
         ) {
             val targets = if (state.selecting) selected else state.trashed
             val enabled = targets.isNotEmpty()
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .onGloballyPositioned { actionBarRect = it.boundsInRoot() }
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                PillButton(
-                    text = if (state.selecting) "Delete (${targets.size})" else "Delete all",
-                    background = Color(0xFFFF453A),
-                    textColor = Color.White,
-                    enabled = enabled,
+                GlasmioButton(
                     onClick = {
                         if (targets.isNotEmpty()) {
                             pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
                             pendingDelete = targets
                         }
-                    }
-                )
-                Spacer(Modifier.width(10.dp))
-                PillButton(
-                    text = if (state.selecting) "Restore (${targets.size})" else "Restore all",
-                    background = Color.White,
-                    textColor = Color.Black,
+                    },
                     enabled = enabled,
+                    destructive = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (state.selecting) "Delete (${targets.size})" else "Delete all")
+                }
+                GlasmioButton(
                     onClick = {
                         if (targets.isNotEmpty()) {
                             if (state.selecting) state.clearSelection()
                             onRestore(targets)
                         }
-                    }
-                )
+                    },
+                    enabled = enabled,
+                    emphasis = GlassEmphasis.Prominent,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (state.selecting) "Restore (${targets.size})" else "Restore all")
+                }
             }
         }
         if (pendingDelete.isNotEmpty()) {

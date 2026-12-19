@@ -1333,7 +1333,7 @@ fun BoxScope.ConfirmDeleteDialog(
         message = message,
         buttons = listOf(
             GlasmioAlertButtonSpec("Cancel", onDismiss, role = GlasmioAlertButtonRole.Cancel),
-            GlasmioAlertButtonSpec(confirmLabel, onConfirm)
+            GlasmioAlertButtonSpec(confirmLabel, onConfirm, role = GlasmioAlertButtonRole.Destructive)
         )
     )
 }
