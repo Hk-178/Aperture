@@ -11,6 +11,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -970,16 +972,9 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    val pal = LocalPalette.current
-    val shape = RoundedCornerShape(24.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(pal.card)
-            .border(1.dp, pal.divider, shape),
-        content = content
-    )
+    // Glasmio's grouped table: iOS card frame, continuous corners, material
+    // context for rows and lenses.
+    GlasmioGroupedList(content = content)
 }
 
 @Composable
@@ -1004,52 +999,28 @@ private fun SettingsNavRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val pal = LocalPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .pressTap(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
+    GlasmioListRow(
+        title = title,
+        modifier = modifier,
+        detail = value,
+        onClick = onClick,
+        trailing = {
             AppIcon(
-                id = icon,
-                modifier = Modifier.size(24.dp),
-                tint = if (untintedIcon) Color.Unspecified else pal.text
+                id = trailingIcon,
+                modifier = Modifier.size(18.dp),
+                tint = LocalPalette.current.muted.copy(alpha = 0.75f)
             )
-            Spacer(Modifier.width(12.dp))
+        },
+        leading = icon?.let {
+            {
+                AppIcon(
+                    id = it,
+                    modifier = Modifier.size(24.dp),
+                    tint = if (untintedIcon) Color.Unspecified else LocalPalette.current.text
+                )
+            }
         }
-        Text(
-            text = title,
-            color = pal.text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 20.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        if (value != null) {
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = value,
-                color = pal.muted,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 170.dp)
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        AppIcon(
-            id = trailingIcon,
-            modifier = Modifier.size(18.dp),
-            tint = pal.muted.copy(alpha = 0.75f)
-        )
-    }
+    )
 }
 
 @Composable
