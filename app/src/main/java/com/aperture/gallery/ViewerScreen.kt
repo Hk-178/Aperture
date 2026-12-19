@@ -1111,6 +1111,7 @@ fun ViewerScreen(
             val isPrivateItem = currentItem.vaultEntry != null || currentItem.id in state.hiddenIds
             val privateEntry = MenuEntry(
                 label = if (isPrivateItem) "Remove from private" else "Set as private",
+                icon = Icons.lock,
                 onClick = {
                     if (isPrivateItem) {
                         onRestoreFromPrivate?.invoke(currentItem) ?: state.unhide(currentItem.id)
@@ -1125,21 +1126,21 @@ fun ViewerScreen(
                 if (isPrivateItem) {
                     add(privateEntry)
                 } else if (!currentItem.isVideo) {
-                    add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
-                    add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
-                    add(MenuEntry(label = "Rename") { renameOpen = true })
-                    add(MenuEntry(label = "Convert to PDF") { pdfConfirmOpen = true })
-                    add(MenuEntry(label = "Set as wallpaper") { wallpaperOpen = true })
-                    add(MenuEntry(label = "Set as contact avatar") { onSetContactAvatar(currentItem) })
+                    add(MenuEntry(label = "Move to album", icon = Icons.move) { albumDialog = AlbumAction.MOVE })
+                    add(MenuEntry(label = "Copy to album", icon = Icons.copy) { albumDialog = AlbumAction.COPY })
+                    add(MenuEntry(label = "Rename", icon = Icons.edit) { renameOpen = true })
+                    add(MenuEntry(label = "Convert to PDF", icon = Icons.pdf) { pdfConfirmOpen = true })
+                    add(MenuEntry(label = "Set as wallpaper", icon = Icons.wallpaper) { wallpaperOpen = true })
+                    add(MenuEntry(label = "Set as contact avatar", icon = Icons.contact) { onSetContactAvatar(currentItem) })
                     add(privateEntry)
                     if (currentItem.isCompatibleCandidate) {
-                        add(MenuEntry(label = "Convert to compatible format") { onConvertCompatible(currentItem) })
+                        add(MenuEntry(label = "Convert to compatible format", icon = Icons.sliders) { onConvertCompatible(currentItem) })
                     }
                 } else {
-                    add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
-                    add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
-                    add(MenuEntry(label = "Rename") { renameOpen = true })
-                    add(MenuEntry(label = "Set as wallpaper") { onSetWallpaper(currentItem, 0) })
+                    add(MenuEntry(label = "Move to album", icon = Icons.move) { albumDialog = AlbumAction.MOVE })
+                    add(MenuEntry(label = "Copy to album", icon = Icons.copy) { albumDialog = AlbumAction.COPY })
+                    add(MenuEntry(label = "Rename", icon = Icons.edit) { renameOpen = true })
+                    add(MenuEntry(label = "Set as wallpaper", icon = Icons.wallpaper) { onSetWallpaper(currentItem, 0) })
                     add(privateEntry)
                 }
             }

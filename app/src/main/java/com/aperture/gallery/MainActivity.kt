@@ -122,6 +122,9 @@ import coil3.request.ImageRequest
 import coil3.toBitmap
 import com.kyant.backdrop.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -1324,52 +1327,61 @@ private fun AppContent(
 
         // Bottom popups for the Photos tab. Kept composed while closing so they can shrink
         // back into their trigger buttons; each pops out of the button bounds it belongs to.
-        GlassMenu(
-            backdrop = backdrop,
-            entries = listOf(
-                MenuEntry(label = "Select", onClick = { state.startSelecting() }),
-                MenuEntry(label = "View", header = true),
-                MenuEntry(
-                    label = "Immersive",
-                    checked = state.immersive,
-                    onClick = { state.updateImmersive(true) }
-                ),
-                MenuEntry(
-                    label = "By date",
-                    checked = !state.immersive,
-                    onClick = { state.updateImmersive(false) }
-                )
-            ),
-            onDismiss = { photosMenu = null },
-            visible = showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT,
-            anchor = leftNavBounds,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 16.dp, bottom = navBottom + 78.dp),
-            width = 200.dp,
-            origin = TransformOrigin(0f, 1f)
-        )
-        GlassMenu(
-            backdrop = backdrop,
-            entries = MediaFilter.entries.map { filter ->
-                MenuEntry(
-                    label = filter.label,
-                    checked = state.filter == filter,
-                    onClick = {
-                        state.filter = filter
-                        state.clearSelection()
+        // Photos bottom popups as iOS action sheets.
+        if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true) {
+                GlasmioActionSheetContent("View & select") {
+                    GlasmioListRow(
+                        title = "Select",
+                        systemName = Icons.symbolFor[Icons.check],
+                        showTopSeparator = false,
+                        onClick = {
+                            photosMenu = null
+                            state.startSelecting()
+                        }
+                    )
+                    GlasmioListRow(
+                        title = "Immersive",
+                        systemName = Icons.symbolFor[Icons.layout],
+                        onClick = { state.updateImmersive(true) },
+                        trailing = {
+                            if (state.immersive) AppIcon(Icons.check, Modifier.size(16.dp))
+                        }
+                    )
+                    GlasmioListRow(
+                        title = "By date",
+                        systemName = Icons.symbolFor[Icons.photos],
+                        onClick = { state.updateImmersive(false) },
+                        trailing = {
+                            if (!state.immersive) AppIcon(Icons.check, Modifier.size(16.dp))
+                        }
+                    )
+                    GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                }
+            }
+        }
+        if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true) {
+                GlasmioActionSheetContent("Filter") {
+                    MediaFilter.entries.forEachIndexed { index, filter ->
+                        GlasmioListRow(
+                            title = filter.label,
+                            systemName = Icons.symbolFor[filterIcon(filter)],
+                            showTopSeparator = index != 0,
+                            onClick = {
+                                state.filter = filter
+                                state.clearSelection()
+                                photosMenu = null
+                            },
+                            trailing = {
+                                if (state.filter == filter) AppIcon(Icons.check, Modifier.size(16.dp))
+                            }
+                        )
                     }
-                )
-            },
-            onDismiss = { photosMenu = null },
-            visible = showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER,
-            anchor = rightNavBounds,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = navBottom + 78.dp),
-            width = 210.dp,
-            origin = TransformOrigin(1f, 1f)
-        )
+                    GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                }
+            }
+        }
 
         // Bottom nav bar: slides down when selection mode starts.
         AnimatedVisibility(
@@ -1780,6 +1792,17 @@ private fun AppContent(
     }
     }
     }
+}
+
+private fun filterIcon(filter: MediaFilter): Int = when (filter) {
+    MediaFilter.ALL -> Icons.photos
+    MediaFilter.PHOTO -> Icons.photos
+    MediaFilter.VIDEOS -> Icons.video
+    MediaFilter.MOTION -> Icons.motionPhoto
+    MediaFilter.SCREENSHOTS -> Icons.screenRecord
+    MediaFilter.FAVOURITES -> Icons.heart
+    MediaFilter.EDITED -> Icons.edit
+    MediaFilter.HIDE_CUSTOM_ALBUMS -> Icons.folder
 }
 
 @Composable
