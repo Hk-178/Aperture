@@ -290,10 +290,17 @@ fun AlbumsScreen(
             width = 190.dp
         )
 
-        // The long checked list still renders wrong through GlasmioMenu, so
-        // this one keeps the previous menu until the popup is reworked.
-        GlassMenu(
-            backdrop = backdrop,
+        // A constrained viewport lets Glasmio scroll the long checked list
+        // instead of growing it past the screen.
+        val cfg = LocalConfiguration.current
+        val adjustViewport = with(density) {
+            androidx.compose.ui.geometry.Rect(
+                0f, 0f,
+                cfg.screenWidthDp * this.density,
+                cfg.screenHeightDp * this.density
+            )
+        }
+        GlasmioGlassMenu(
             entries = albums.all.map { album ->
                 val isPinned = album.key in albums.pinned.map { it.key }
                 MenuEntry(
@@ -307,15 +314,10 @@ fun AlbumsScreen(
             onDismiss = { adjustOpen = false },
             visible = adjustOpen,
             anchor = adjustRect,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(
-                    top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
-                    end = 16.dp
-                ),
+            backdrop = pageBackdrop,
             width = 220.dp,
             maxHeight = maxAdjustHeight,
-            origin = TransformOrigin(1f, 0f)
+            viewport = adjustViewport
         )
     }
 }

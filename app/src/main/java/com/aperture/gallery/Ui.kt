@@ -896,7 +896,8 @@ fun GlasmioGlassMenu(
     backdrop: io.github.neoruaa.glasmio.glass.render.Backdrop,
     modifier: Modifier = Modifier,
     width: Dp = 240.dp,
-    maxHeight: Dp? = null
+    maxHeight: Dp? = null,
+    viewport: androidx.compose.ui.geometry.Rect? = null
 ) {
     val anchorBounds = anchor?.let {
         androidx.compose.ui.geometry.Rect(it.left, it.top, it.right, it.bottom)
@@ -910,6 +911,7 @@ fun GlasmioGlassMenu(
         externalAnchorBounds = anchorBounds,
         menuWidth = width,
         heightOverride = maxHeight,
+        viewportBounds = viewport,
         anchor = {},
         content = { menuBackdrop, close ->
             entries.forEach { entry ->
