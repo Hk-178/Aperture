@@ -1,5 +1,6 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 
@@ -1081,13 +1082,12 @@ fun AlbumsCustomSheet(
             prefersScrollingExpandsWhenScrolledToEdge = false
         ) {
             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                PillButton(
-                    text = "Cancel",
-                    background = Color(0xFF3A3A3C),
-                    textColor = Color.White,
+                GlasmioButton(
                     onClick = { closeThen() },
                     modifier = Modifier.align(Alignment.CenterStart)
-                )
+                ) {
+                    Text("Cancel")
+                }
                 Text(
                     text = "Custom",
                     color = Color.White,
@@ -1095,17 +1095,17 @@ fun AlbumsCustomSheet(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center)
                 )
-                PillButton(
-                    text = "Done",
-                    background = Blue,
-                    textColor = Color.White,
+                GlasmioButton(
                     onClick = {
                         state.saveSectionOrder(working)
                         state.saveSectionHidden(hidden)
                         closeThen()
                     },
+                    emphasis = GlassEmphasis.Prominent,
                     modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                ) {
+                    Text("Done")
+                }
             }
             Spacer(Modifier.height(12.dp))
             Spacer(Modifier.height(12.dp))

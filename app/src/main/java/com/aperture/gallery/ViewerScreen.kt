@@ -1344,7 +1344,9 @@ private fun OverlayChip(
             text = text,
             color = Color.White,
             fontSize = 12.5.sp,
+            lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 1
         )
     }
