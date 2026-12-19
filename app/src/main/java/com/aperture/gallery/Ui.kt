@@ -519,23 +519,29 @@ fun GlassCircleButton(
 ) {
     val pal = LocalPalette.current
     val resolved = if (tint == Color.Unspecified) pal.text else tint
-    GlassSurface(
+    Box(
         modifier = modifier
             .size(size)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) },
-        shape = Capsule(),
-        style = GlassSurfaceStyle.Navigation,
-        enabled = enabled,
-        onClick = if (enabled) onClick else null
-    ) {
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-            AppIcon(
-                id = icon,
-                modifier = Modifier.size(iconSize),
-                tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
-                contentDescription = contentDescription
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
+            .glass(
+                backdrop = backdrop,
+                shape = CircleShape,
+                tint = if (enabled) pal.glassTint else pal.glassTint.copy(alpha = 0.25f),
+                blurRadius = 8.dp,
+                lensHeight = 6.dp,
+                lensAmount = 14.dp,
+                enabled = LocalGlassEnabled.current
             )
-        }
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        AppIcon(
+            id = icon,
+            modifier = Modifier.size(iconSize),
+            tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
+            contentDescription = contentDescription
+        )
     }
 }
 
