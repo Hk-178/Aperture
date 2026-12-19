@@ -610,23 +610,11 @@ fun MainTopBar(
             .padding(horizontal = 16.dp)
             .height(58.dp)
     ) {
-        // Search slides in from the right over the title row and slides back off to the right.
+        // Glasmio's search bar owns the expand/collapse animation, so the
+        // surrounding swap is instant instead of the old hand-written slide.
         AnimatedContent(
             targetState = searchOpen,
-            transitionSpec = {
-                if (animations) {
-                    val slide = appSpringFor<IntOffset>(true)
-                    if (targetState) {
-                        (slideInHorizontally(slide) { it * 3 / 4 } + fadeIn(tween(130))) togetherWith
-                            (slideOutHorizontally(tween(180)) { -it / 4 } + fadeOut(tween(130)))
-                    } else {
-                        (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(130))) togetherWith
-                            (slideOutHorizontally(tween(180)) { it * 3 / 4 } + fadeOut(tween(130)))
-                    }
-                } else {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
-                }
-            },
+            transitionSpec = { fadeIn(snap()) togetherWith fadeOut(snap()) },
             label = "topbar-search",
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
