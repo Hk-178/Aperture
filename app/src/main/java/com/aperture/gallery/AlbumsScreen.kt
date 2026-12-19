@@ -301,7 +301,7 @@ fun AlbumsScreen(
             GlasmioBottomSheet(
                 onDismissRequest = { adjustOpen = false },
                 fitContent = true,
-        skipPartiallyExpanded = false
+        sheetState = rememberCompactSheetState()
             ) {
                 // Action sheet without icons; the checkmark is the pinned state.
                 GlasmioActionSheetContent("Pinned albums") {
@@ -1075,7 +1075,7 @@ fun AlbumsCustomSheet(
             onDismissRequest = { closeThen() },
             title = "Custom",
             fitContent = true,
-        skipPartiallyExpanded = false,
+        sheetState = rememberCompactSheetState(),
             // Keep list swipes inside the list: the sheet only dismisses on
             // the grabber or an explicit downward drag from its top edge.
             prefersScrollingExpandsWhenScrolledToEdge = false

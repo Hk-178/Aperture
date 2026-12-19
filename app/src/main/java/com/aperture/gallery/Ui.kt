@@ -877,6 +877,14 @@ private fun NavPill(
     }
 }
 
+/** Sheet state that opens small and refuses to expand to the large detent. */
+@Composable
+fun rememberCompactSheetState(): io.github.neoruaa.glasmio.ui.GlasmioSheetState =
+    io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState(
+        skipPartiallyExpanded = false,
+        confirmValueChange = { it != io.github.neoruaa.glasmio.ui.GlasmioSheetValue.Large }
+    )
+
 data class MenuEntry(
     val label: String,
     @DrawableRes val icon: Int? = null,
@@ -909,7 +917,7 @@ fun GlasmioGlassMenu(
     GlasmioBottomSheet(
         onDismissRequest = onDismiss,
         fitContent = true,
-        skipPartiallyExpanded = false
+        sheetState = rememberCompactSheetState()
     ) {
         GlasmioActionSheetContent("Options") {
             entries.forEachIndexed { index, entry ->
@@ -923,7 +931,15 @@ fun GlasmioGlassMenu(
                 } else {
                     GlasmioListRow(
                         title = entry.label,
-                        systemName = entry.icon?.let { Icons.symbolFor[it] },
+                        leading = entry.icon?.let { icon ->
+                            {
+                                AppIcon(
+                                    id = icon,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = Color.White
+                                )
+                            }
+                        },
                         enabled = entry.enabled,
                         showTopSeparator = index != 0,
                         onClick = {
@@ -1361,7 +1377,7 @@ fun BoxScope.AlbumChooserDialog(
         onDismissRequest = onDismiss,
         title = title,
         fitContent = true,
-        skipPartiallyExpanded = false
+        sheetState = rememberCompactSheetState()
     ) {
         Text(
             text = title,

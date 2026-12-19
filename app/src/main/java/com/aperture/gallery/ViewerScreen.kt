@@ -1150,13 +1150,21 @@ fun ViewerScreen(
                 GlasmioBottomSheet(
                     onDismissRequest = { menuOpen = false },
                     fitContent = true,
-        skipPartiallyExpanded = false
+        sheetState = rememberCompactSheetState()
                 ) {
                     GlasmioActionSheetContent("Actions") {
                         entries.forEachIndexed { index, entry ->
                             GlasmioListRow(
                                 title = entry.label,
-                                systemName = entry.icon?.let { Icons.symbolFor[it] },
+                                leading = entry.icon?.let { icon ->
+                            {
+                                AppIcon(
+                                    id = icon,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = Color.White
+                                )
+                            }
+                        },
                                 enabled = entry.enabled,
                                 showTopSeparator = index != 0,
                                 onClick = {
