@@ -4,6 +4,7 @@ import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -299,40 +300,36 @@ fun AlbumsScreen(
         if (adjustOpen) {
             GlasmioBottomSheet(
                 onDismissRequest = { adjustOpen = false },
-                title = "Pinned albums",
                 fitContent = true
             ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = maxAdjustHeight)
-                ) {
-                    items(albums.all, key = { it.key }) { album ->
-                        val isPinned = album.key in albums.pinned.map { it.key }
-                        GlasmioListRow(
-                            title = album.name,
-                            onClick = {
-                                state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
-                            },
-                            trailing = {
-                                if (isPinned) {
-                                    AppIcon(
-                                        id = Icons.check,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = LocalPalette.current.text
-                                    )
+                // Action sheet without icons; the checkmark is the pinned state.
+                GlasmioActionSheetContent("Pinned albums") {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = maxAdjustHeight)
+                    ) {
+                        itemsIndexed(albums.all, key = { _, album -> album.key }) { index, album ->
+                            val isPinned = album.key in albums.pinned.map { it.key }
+                            GlasmioListRow(
+                                title = album.name,
+                                showTopSeparator = index != 0,
+                                onClick = {
+                                    state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
+                                },
+                                trailing = {
+                                    if (isPinned) {
+                                        AppIcon(
+                                            id = Icons.check,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = LocalPalette.current.text
+                                        )
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    GlasmioButton(onClick = { adjustOpen = false }) { Text("Done") }
+                    GlasmioListRow("Done", onClick = { adjustOpen = false })
                 }
             }
         }
