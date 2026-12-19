@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Version-2.0.0-0A84FF?style=for-the-badge" alt="Version 2.0.0">
   <a href="https://github.com/Hk-178/Aperture/releases/latest"><img src="https://img.shields.io/github/v/release/Hk-178/Aperture?style=for-the-badge&amp;logo=github&amp;label=Release" alt="Latest release"></a>
   <a href="https://github.com/Hk-178/Aperture/releases"><img src="https://img.shields.io/github/downloads/Hk-178/Aperture/total?style=for-the-badge&amp;logo=github&amp;label=Downloads" alt="Total downloads"></a>
   <a href="https://github.com/Hk-178/Aperture/stargazers"><img src="https://img.shields.io/github/stars/Hk-178/Aperture?style=for-the-badge&amp;logo=github&amp;label=Stars" alt="GitHub stars"></a>
