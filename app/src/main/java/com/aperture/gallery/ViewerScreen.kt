@@ -1,5 +1,7 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 
@@ -1844,20 +1846,21 @@ private fun DarkCircleButton(
     description: String,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .pressTap(role = Role.Button, onClick = onClick)
-            .clip(CircleShape)
-            .background(Color(0xD90C0C0E)),
-        contentAlignment = Alignment.Center
+    // Glasmio action material, standalone (no glass fusion with neighbours).
+    GlassSurface(
+        modifier = Modifier.size(48.dp),
+        shape = com.kyant.shapes.Capsule(),
+        style = GlassSurfaceStyle.Navigation,
+        onClick = onClick
     ) {
-        AppIcon(
-            id = icon,
-            modifier = Modifier.size(20.dp),
-            tint = Color.White,
-            contentDescription = description
-        )
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+            AppIcon(
+                id = icon,
+                modifier = Modifier.size(20.dp),
+                tint = Color.White,
+                contentDescription = description
+            )
+        }
     }
 }
 
