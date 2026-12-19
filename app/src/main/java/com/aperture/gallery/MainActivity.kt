@@ -407,7 +407,11 @@ private fun ApertureApp(
     var crashText by remember { mutableStateOf(ApertureApplication.readAndDeleteCrash(context)) }
     val crash = crashText
     if (crash != null) {
-        CrashReportScreen(text = crash, onDismiss = { crashText = null })
+        // The crash screen draws AppIcon/SfIcon, which needs Glasmio's theme
+        // locals; without them a crash would crash the report screen too.
+        ApertureTheme(DarkPalette) {
+            CrashReportScreen(text = crash, onDismiss = { crashText = null })
+        }
         return
     }
     CompositionLocalProvider(
