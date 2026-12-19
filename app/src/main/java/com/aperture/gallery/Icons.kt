@@ -149,10 +149,11 @@ fun AppIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalPalette.current.text,
     contentDescription: String? = null,
-    size: Dp? = null
+    size: Dp? = null,
+    symbol: String? = null
 ) {
-    val symbol = Icons.symbolFor[id]
-    if (symbol != null) {
+    val resolvedSymbol = symbol ?: Icons.symbolFor[id]
+    if (resolvedSymbol != null) {
         // Measure the glyph at the slot the caller actually gave us. SfIcon
         // fits the ink to its `size` parameter, so passing the default 24 dp
         // inside a 14 dp box made checkmarks overflow their column.
@@ -163,7 +164,7 @@ fun AppIcon(
                 else -> 24.dp
             }
             SfIcon(
-                systemName = symbol,
+                systemName = resolvedSymbol,
                 contentDescription = contentDescription,
                 modifier = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
                     Modifier.matchParentSize()

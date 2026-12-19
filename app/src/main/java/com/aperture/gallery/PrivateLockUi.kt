@@ -252,19 +252,13 @@ private fun KeyButton(
 
 @Composable
 private fun FingerprintIcon() {
-    // Simple fingerprint glyph drawn with Canvas (no icon dependency needed)
-    Canvas(modifier = Modifier.size(26.dp)) {
-        val stroke = Stroke(width = 1.8.dp.toPx())
-        val c = Color.White
-        val w = size.width
-        val h = size.height
-        // arcs approximating fingerprint
-        drawArc(c, 200f, 140f, false, topLeft = Offset(w * 0.18f, h * 0.18f), size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.64f), style = stroke)
-        drawArc(c, 210f, 120f, false, topLeft = Offset(w * 0.30f, h * 0.28f), size = androidx.compose.ui.geometry.Size(w * 0.40f, h * 0.44f), style = stroke)
-        drawArc(c, 220f, 100f, false, topLeft = Offset(w * 0.40f, h * 0.38f), size = androidx.compose.ui.geometry.Size(w * 0.20f, h * 0.28f), style = stroke)
-        drawLine(c, Offset(w * 0.50f, h * 0.56f), Offset(w * 0.50f, h * 0.78f), strokeWidth = 1.8.dp.toPx())
-        drawArc(c, 180f, 180f, false, topLeft = Offset(w * 0.08f, h * 0.10f), size = androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.84f), style = stroke)
-    }
+    AppIcon(
+        id = 0,
+        modifier = Modifier.size(24.dp),
+        tint = Color.White,
+        contentDescription = "Biometric unlock",
+        symbol = "touchid"
+    )
 }
 
 @Composable
