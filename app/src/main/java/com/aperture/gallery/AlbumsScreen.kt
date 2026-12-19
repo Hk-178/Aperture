@@ -306,6 +306,7 @@ fun AlbumsScreen(
                 MenuEntry(
                     label = album.name,
                     checked = isPinned,
+                    keepOpen = true,
                     onClick = {
                         state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
                     }

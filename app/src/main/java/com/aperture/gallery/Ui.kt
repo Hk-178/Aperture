@@ -880,6 +880,8 @@ data class MenuEntry(
     val checked: Boolean? = null,
     val header: Boolean = false,
     val enabled: Boolean = true,
+    /** Keep the menu open after this row runs, for in-place toggles. */
+    val keepOpen: Boolean = false,
     val onClick: (() -> Unit)? = null
 )
 
@@ -902,26 +904,28 @@ fun GlasmioGlassMenu(
     val anchorBounds = anchor?.let {
         androidx.compose.ui.geometry.Rect(it.left, it.top, it.right, it.bottom)
     }
+    // One height for the menu geometry and for the scrolling rows.
+    val bound = maxHeight
     GlasmioMenu(
         expanded = visible,
         onExpandedChange = { if (!it) onDismiss() },
         itemCount = entries.count { !it.header },
+        separatorCount = entries.count { it.header },
         modifier = modifier,
         backdrop = backdrop,
         externalAnchorBounds = anchorBounds,
         menuWidth = width,
-        heightOverride = maxHeight,
+        heightOverride = bound,
         viewportBounds = viewport,
         anchor = {},
         content = { menuBackdrop, close ->
-            // The menu does not scroll its rows on its own: the list scrolls
-            // inside the bounded menu height.
-            Column(
+            // Lazy rows: only the visible GlasmioMenuItems are composed, so a
+            // long list opens as cheaply as a short one.
+            LazyColumn(
                 modifier = Modifier
-                    .then(if (maxHeight != null) Modifier.heightIn(max = maxHeight) else Modifier)
-                    .verticalScroll(rememberScrollState())
+                    .then(if (bound != null) Modifier.heightIn(max = bound) else Modifier)
             ) {
-                entries.forEach { entry ->
+                items(entries) { entry ->
                     if (entry.header) {
                         GlasmioMenuSeparator()
                     } else {
@@ -929,7 +933,7 @@ fun GlasmioGlassMenu(
                             title = entry.label,
                             onClick = {
                                 entry.onClick?.invoke()
-                                close()
+                                if (!entry.keepOpen) close()
                             },
                             systemName = entry.icon?.let { Icons.symbolFor[it] },
                             enabled = entry.enabled,
