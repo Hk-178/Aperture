@@ -2671,132 +2671,52 @@ private fun InfoContent(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val bucket = item.bucket
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(scrollState)
-            .padding(horizontal = 22.dp)
-            .padding(top = 6.dp, bottom = 24.dp)
+            .padding(bottom = 24.dp)
     ) {
         Text(
             text = formatInfoDate(item.dateMillis),
             color = Color.White,
-            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp)
         )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = item.name,
-            color = Color.White,
-            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = loaded?.gps ?: "No location information",
-            color = MutedText,
-            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
-        )
-
-        InfoDivider()
-
-        Text(
-            text = loaded?.cameraTitle ?: "No camera information",
-            color = Color.White,
-            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
-                io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
-                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
-            ]
-        )
-        if (loaded?.cameraDetails != null) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = loaded.cameraDetails.orEmpty(),
-                color = MutedText,
-                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
+        io.github.neoruaa.glasmio.ui.GlasmioGroupedList {
+            GlasmioListRow(
+                title = item.name,
+                subtitle = loaded?.resolutionLine
+                    ?: "${item.width} × ${item.height} · ${formatSize(item.size)}",
+                systemName = Icons.symbolFor[Icons.photos],
+                showTopSeparator = false
+            )
+            GlasmioListRow(
+                title = loaded?.gps ?: "No location information",
+                systemName = "location"
+            )
+            GlasmioListRow(
+                title = loaded?.cameraTitle ?: "No camera information",
+                subtitle = loaded?.cameraDetails,
+                systemName = Icons.symbolFor[Icons.camera]
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = loaded?.resolutionLine ?: "${item.width} × ${item.height} | ${formatSize(item.size)}",
-            color = MutedText,
-            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
-        )
-
-        InfoDivider()
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppIcon(
-                id = Icons.folder,
-                modifier = Modifier.size(19.dp),
-                tint = Color.White
+        Spacer(Modifier.height(24.dp))
+        io.github.neoruaa.glasmio.ui.GlasmioGroupedList {
+            GlasmioListRow(
+                title = shortenPath(item.path),
+                systemName = Icons.symbolFor[Icons.folder],
+                showTopSeparator = false
             )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = shortenPath(item.path),
-                color = Color.White,
-                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            AppIcon(
-                id = Icons.chevronRight,
-                modifier = Modifier.size(17.dp),
-                tint = MutedText
-            )
-        }
-
-        InfoDivider()
-
-        val bucket = item.bucket
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .pressTap(role = Role.Button) {
-                    if (bucket.isNotBlank()) onOpenAlbum(bucket)
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppIcon(
-                id = Icons.albums,
-                modifier = Modifier.size(19.dp),
-                tint = Color.White
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = MutedText)) { append("From \"") }
-                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) { append(bucket) }
-                    withStyle(SpanStyle(color = MutedText)) { append("\" album") }
-                },
-                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            AppIcon(
-                id = Icons.chevronRight,
-                modifier = Modifier.size(17.dp),
-                tint = MutedText
+            GlasmioListRow(
+                title = bucket.ifBlank { "Album" },
+                subtitle = "Album",
+                systemName = Icons.symbolFor[Icons.albums],
+                onClick = if (bucket.isNotBlank()) ({ onOpenAlbum(bucket) }) else null
             )
         }
     }
-}
-
-@Composable
-private fun InfoDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp)
-            .height(1.dp)
-            .background(Color.White.copy(alpha = 0.1f))
-    )
 }
 
 /** Area where a fitted (ContentScale.Fit) image is drawn inside the full-screen viewer. */
