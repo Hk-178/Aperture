@@ -374,14 +374,13 @@ private fun AppLockScreen(onUnlock: () -> Unit) {
             Text(
                 text = "Aperture is locked",
                 color = pal.text,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Use your device screen lock to continue",
                 color = pal.muted,
-                fontSize = 14.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
             )
             Spacer(Modifier.height(24.dp))
             Box(
@@ -391,7 +390,14 @@ private fun AppLockScreen(onUnlock: () -> Unit) {
                     .clickable(onClick = onUnlock)
                     .padding(horizontal = 22.dp, vertical = 12.dp)
             ) {
-                Text(text = "Unlock", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = "Unlock",
+                    color = pal.text,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ]
+                )
             }
         }
     }
@@ -2164,14 +2170,13 @@ private fun EmptyAlbumPage(
                 Text(
                     text = "Empty album",
                     color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "Add photos to this album.",
                     color = MutedText,
-                    fontSize = 14.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(22.dp))
@@ -2224,8 +2229,7 @@ private fun PermissionScreen(
             Text(
                 text = "Aperture needs access",
                 color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title1,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(10.dp))
@@ -2236,9 +2240,8 @@ private fun PermissionScreen(
                     "Allow access to your photos and videos so albums, edits and Recently deleted work. Nothing is uploaded."
                 },
                 color = MutedText,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 20.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
+                textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(24.dp))
             PermissionStep("1. Photos and videos", hasMedia, if (hasMedia) "Granted" else "Allow", onAllowMedia)
@@ -2270,19 +2273,28 @@ private fun PermissionStep(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = title,
+                color = Color.White,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ]
+            )
             Text(
                 text = if (granted) "Granted" else "Not granted",
                 color = if (granted) Color(0xFF30D158) else MutedText,
-                fontSize = 12.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1
             )
         }
         if (!granted) {
             Text(
                 text = action,
                 color = Blue,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ],
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .pressTap(role = Role.Button, onClick = onClick)
@@ -2308,17 +2320,15 @@ private fun CrashReportScreen(text: String, onDismiss: () -> Unit) {
             Text(
                 text = "Last crash report",
                 color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
             )
             Spacer(Modifier.height(10.dp))
             SelectionContainer(modifier = Modifier.weight(1f)) {
                 Text(
                     text = text,
                     color = Color(0xFFE5E5E5),
-                    fontSize = 10.5.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                     fontFamily = FontFamily.Monospace,
-                    lineHeight = 14.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(scroll)

@@ -572,8 +572,7 @@ fun PageHeader(
         Text(
             text = title,
             color = pal.text,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = GlasmioTheme.textStyles.title2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -595,10 +594,10 @@ fun MainTopBar(
     onOpenSearch: () -> Unit = {},
     onCloseSearch: () -> Unit = {},
     leadingBack: (() -> Unit)? = null,
-    titleSize: TextUnit = 34.sp,
     onMenuBounds: (Rect) -> Unit = {},
     searchBackdrop: GlasmioBackdrop? = null
 ) {
+    val titleStyle = if (leadingBack != null) GlasmioTheme.textStyles.title2 else GlasmioTheme.textStyles.largeTitle
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
     Box(
@@ -642,8 +641,7 @@ fun MainTopBar(
                     Text(
                         text = title,
                         color = pal.text,
-                        fontSize = if (leadingBack != null) 24.sp else titleSize,
-                        fontWeight = if (leadingBack != null) FontWeight.SemiBold else FontWeight.Bold,
+                        style = titleStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -1059,8 +1057,7 @@ fun BoxScope.GlassMenu(
                     Text(
                         text = entry.label,
                         color = pal.muted,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = GlasmioTheme.textStyles.caption2,
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)
                     )
                 } else {
@@ -1086,8 +1083,7 @@ fun BoxScope.GlassMenu(
                         Text(
                             text = entry.label,
                             color = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
+                            style = GlasmioTheme.textStyles.subheadline,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -1249,8 +1245,10 @@ fun PillButton(
         Text(
             text = text,
             color = if (enabled) textColor else textColor.copy(alpha = 0.5f),
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = GlasmioTheme.textStyles[
+                io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+            ],
             maxLines = 1
         )
     }
@@ -1290,13 +1288,13 @@ fun DarkInputField(
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (value.isEmpty()) {
-                    Text(text = placeholder, color = Color.White.copy(alpha = 0.42f), fontSize = 16.sp)
+                    Text(text = placeholder, color = Color.White.copy(alpha = 0.42f), style = GlasmioTheme.textStyles.callout)
                 }
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    textStyle = GlasmioTheme.textStyles.callout.copy(color = Color.White),
                     cursorBrush = SolidColor(Blue),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1322,13 +1320,13 @@ fun DarkInputField(
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {
-                Text(text = placeholder, color = pal.text.copy(alpha = 0.42f), fontSize = 15.sp)
+                Text(text = placeholder, color = pal.text.copy(alpha = 0.42f), style = GlasmioTheme.textStyles.subheadline)
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
+                textStyle = GlasmioTheme.textStyles.subheadline.copy(color = pal.text),
                 cursorBrush = SolidColor(pal.text),
                 modifier = Modifier.fillMaxWidth()
             )

@@ -473,8 +473,10 @@ fun PhotosScreen(
                                     Text(
                                         text = formatDateHeader(date, today),
                                         color = pal.text,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                            io.github.neoruaa.glasmio.core.IosTextStyle.Callout,
+                                            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                        ],
                                         modifier = Modifier.padding(
                                             start = 8.dp,
                                             end = 8.dp,
@@ -747,8 +749,10 @@ fun PhotosScreen(
                 Text(
                     text = bubbleText ?: lastBubbleText,
                     color = pal.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ],
                     maxLines = 1
                 )
             }
@@ -824,9 +828,7 @@ private fun PhotoTile(
                 Text(
                     text = formatDuration(item.durationMs),
                     color = Color.White,
-                    fontSize = 9.sp,
-                    lineHeight = 9.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                     maxLines = 1
                 )
             }
@@ -930,9 +932,7 @@ private fun PhotoDeleteGhostTile(
                 Text(
                     text = formatDuration(item.durationMs),
                     color = Color.White,
-                    fontSize = 9.sp,
-                    lineHeight = 9.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                     maxLines = 1
                 )
             }
@@ -976,8 +976,7 @@ private fun EmptyGrid(
                 else -> "No photos yet"
             },
             color = pal.muted,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
         )
     }
 }
@@ -1029,8 +1028,7 @@ private fun SelectionTopBar(
             Text(
                 text = if (count == 0) "Select items" else "$count selected",
                 color = pal.text,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title1,
                 maxLines = 1,
                 modifier = Modifier
                     .weight(1f)

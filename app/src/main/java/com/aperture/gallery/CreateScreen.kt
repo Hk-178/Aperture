@@ -142,9 +142,10 @@ fun CreateScreen(
                             Text(
                                 text = "Choose a tool",
                                 color = Color.White.copy(alpha = 0.62f),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.4.sp,
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                    io.github.neoruaa.glasmio.core.IosTextStyle.Footnote,
+                                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                ],
                                 modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -242,16 +243,14 @@ private fun ComingSoonPage(tool: CreateTool) {
             Text(
                 text = "Coming soon",
                 color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
             )
             Spacer(Modifier.height(10.dp))
             Text(
                 text = "This isn't built yet and may arrive in a future version.",
                 color = Color.White.copy(alpha = 0.62f),
-                fontSize = 14.5.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 21.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -296,8 +295,7 @@ private fun CreateTile(
             Text(
                 text = tool.label,
                 color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.headline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -305,8 +303,7 @@ private fun CreateTile(
             Text(
                 text = tool.description,
                 color = Color.White.copy(alpha = 0.62f),
-                fontSize = 13.sp,
-                lineHeight = 17.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
             )
         }
         Spacer(Modifier.width(8.dp))

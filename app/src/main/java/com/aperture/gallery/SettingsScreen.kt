@@ -319,8 +319,7 @@ private fun SettingsMain(
                     Text(
                         text = "Private items are moved into app-private vault storage (hidden from other gallery apps). They are not separately encrypted, and uninstalling/clearing app data can remove them.",
                         color = pal.muted,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     )
                 }
@@ -358,7 +357,7 @@ private fun SettingsMain(
                 Text(
                     text = "Aperture ${currentVersionName(context)}",
                     color = pal.text.copy(alpha = 0.35f),
-                    fontSize = 12.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .padding(bottom = 4.dp)
@@ -562,7 +561,8 @@ private fun PrivateLockSetupScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             if (step == 1) "Enter ${pinLength}-digit PIN" else "Confirm PIN",
-                            color = pal.muted, fontSize = 14.sp
+                            color = pal.muted,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                         )
                         Spacer(Modifier.height(10.dp))
                         val activePin = if (step == 1) pin else confirmPin
@@ -579,7 +579,11 @@ private fun PrivateLockSetupScreen(
                                         .clickable { pinLength = len; resetEntry() }
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
-                                    Text("$len digits", color = if (selected) pal.text else pal.muted, fontSize = 13.sp)
+                                    Text(
+                                        "$len digits",
+                                        color = if (selected) pal.text else pal.muted,
+                                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
+                                    )
                                 }
                             }
                         }
@@ -624,7 +628,11 @@ private fun PrivateLockSetupScreen(
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Text("Set a password for your private folder.", color = pal.muted, fontSize = 14.sp)
+                        Text(
+                            "Set a password for your private folder.",
+                            color = pal.muted,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
+                        )
                         Spacer(Modifier.height(18.dp))
                         GlassyPasswordField(value = password, placeholder = "Password", onValueChange = { password = it; error = null }, modifier = Modifier.focusRequester(focusRequester))
                         Spacer(Modifier.height(12.dp))
@@ -645,7 +653,14 @@ private fun PrivateLockSetupScreen(
                                 .padding(vertical = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Save password", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Save password",
+                                color = Color.White,
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                ]
+                            )
                         }
                     }
                 }
@@ -653,7 +668,7 @@ private fun PrivateLockSetupScreen(
 
             if (error != null) {
                 Spacer(Modifier.height(14.dp))
-                Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                Text(error ?: "", color = Color(0xFFFF6B6B), style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote)
             }
         }
     }
@@ -673,7 +688,7 @@ private fun GlassyPasswordField(
         onValueChange = onValueChange,
         singleLine = true,
         modifier = modifier,
-        textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
+        textStyle = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.callout.copy(color = pal.text),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
         decorationBox = { inner ->
@@ -684,7 +699,7 @@ private fun GlassyPasswordField(
                     .background(Color.White.copy(alpha = 0.08f))
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
-                if (value.isEmpty()) Text(placeholder, color = pal.muted, fontSize = 15.sp)
+                if (value.isEmpty()) Text(placeholder, color = pal.muted, style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline)
                 inner()
             }
         }
@@ -787,29 +802,26 @@ private fun AboutScreen(
                 Text(
                     text = "Aperture",
                     color = Color.White,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.largeTitle
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Version: $version",
                     color = MutedText,
-                    fontSize = 14.sp
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                 )
                 Spacer(Modifier.height(18.dp))
                 Text(
                     text = "Your photos and videos, kept local.",
                     color = pal.text.copy(alpha = 0.88f),
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "No account. No cloud uploads. No ads.",
                     color = pal.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(26.dp))
@@ -833,8 +845,7 @@ private fun AboutScreen(
                 Text(
                     text = "made with love 💗",
                     color = pal.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
                     textAlign = TextAlign.Center
                 )
             }
@@ -888,38 +899,37 @@ private fun AboutSubScreen(
                     .verticalScroll(scrollState)
                     .padding(start = 22.dp, end = 22.dp, top = statusTop + 90.dp, bottom = navBottom + 32.dp)
             ) {
-                val bodyStyle = 15.sp
-                val line = 22.sp
+                val bodyStyle = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.body
                 val body = pal.text.copy(alpha = 0.86f)
                 when (page) {
                     AboutSubPage.AGREEMENT -> {
                         Paragraph(
                             "Use Aperture only with photos and videos you have the right to view and change.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                         Paragraph(
                             "Aperture is provided as it is, without warranty. You are responsible for anything you delete, move, rename, convert or share.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                     }
                     AboutSubPage.PRIVACY -> {
                         Paragraph(
                             "Everything stays on this device. Your photos, videos, settings and lists are not uploaded, and no data is collected.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                         Paragraph(
                             "No account, analytics, ads, crash reports or location tracking. The network is used only when you open a link or an external app, which follows its own privacy policy.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                     }
                     AboutSubPage.LICENCES -> {
                         Paragraph(
                             "Jetpack Compose, Coil and Backdrop (AndroidLiquidGlass) are used under the Apache License 2.0.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                         Paragraph(
                             "UI icons from Phosphor Icons (MIT License). The Aperture launcher mark and Google Photos brand mark are original vectors.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                     }
                 }
@@ -943,12 +953,11 @@ private fun AboutSubScreen(
 }
 
 @Composable
-private fun Paragraph(text: String, color: Color, size: androidx.compose.ui.unit.TextUnit, line: androidx.compose.ui.unit.TextUnit) {
+private fun Paragraph(text: String, color: Color, style: androidx.compose.ui.text.TextStyle) {
     Text(
         text = text,
         color = color,
-        fontSize = size,
-        lineHeight = line,
+        style = style,
         modifier = Modifier.padding(bottom = 14.dp)
     )
 }
@@ -960,9 +969,10 @@ private fun SectionLabel(text: String) {
     Text(
         text = text,
         color = pal.muted,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.7.sp,
+        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+            io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+        ],
         modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 8.dp)
     )
 }
@@ -1039,9 +1049,7 @@ private fun ToggleRow(
             Text(
                 text = title,
                 color = pal.text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 20.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1049,8 +1057,7 @@ private fun ToggleRow(
                 Text(
                     text = subtitle,
                     color = pal.muted,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)

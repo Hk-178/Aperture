@@ -407,15 +407,16 @@ private fun AlbumsContent(
             Text(
                 text = "Pinned",
                 color = pal.text,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = "Adjust",
                 color = Blue,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ],
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .onGloballyPositioned { adjustBounds = it.boundsInRoot() }
@@ -452,7 +453,7 @@ private fun AlbumsContent(
                         Text(
                             text = if (searching) "No matching albums" else "No more albums",
                             color = pal.muted,
-                            fontSize = 14.sp,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     } else {
@@ -487,9 +488,10 @@ private fun AlbumsContent(
                         Text(
                             text = "Media types",
                             color = pal.muted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.9.sp,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+                                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                            ],
                             modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
                         )
                         SettingsCardShell(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -511,9 +513,10 @@ private fun AlbumsContent(
                     Text(
                         text = "More",
                         color = pal.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.9.sp,
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                            io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+                            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                        ],
                         modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
                     )
                     SettingsCardShell(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -562,8 +565,7 @@ private fun SectionHeader(
         Text(
             text = title,
             color = pal.text,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3,
             modifier = Modifier.weight(1f)
         )
         if (showChevron) {
@@ -638,8 +640,7 @@ private fun CardRow(
         Text(
             text = label,
             color = pal.text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -648,7 +649,7 @@ private fun CardRow(
             Text(
                 text = trailing,
                 color = pal.muted,
-                fontSize = 14.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                 modifier = Modifier.padding(start = 12.dp)
             )
         }
@@ -726,8 +727,10 @@ fun AlbumCard(
         Text(
             text = album.name,
             color = pal.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+            ],
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -740,7 +743,7 @@ fun AlbumCard(
                 String.format(Locale.US, "%,d", album.items.size)
             },
             color = pal.muted,
-            fontSize = 11.5.sp,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
             maxLines = 1,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -1101,8 +1104,7 @@ fun AlbumsCustomSheet(
                 Text(
                     text = "Custom",
                     color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.headline,
                     modifier = Modifier.align(Alignment.Center)
                 )
                 GlasmioButton(
@@ -1122,7 +1124,7 @@ fun AlbumsCustomSheet(
             Text(
                 text = "Sort albums by custom order or hide albums",
                 color = MutedText,
-                fontSize = 13.5.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
             )
             val cardShape = RoundedCornerShape(20.dp)
@@ -1203,8 +1205,7 @@ fun AlbumsCustomSheet(
                         Text(
                             text = labelOf(section),
                             color = Color.White,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Medium,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                             modifier = Modifier.weight(1f)
                         )
                         Box(
@@ -1372,7 +1373,7 @@ fun CleanupScreen(
                 text = if (suggestions.isEmpty()) "Nothing to clean up"
                 else "${formatSize(total)} can be reclaimed · ${suggestions.size} items over 10 MB",
                 color = pal.muted,
-                fontSize = 13.5.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
             )
             if (suggestions.isEmpty()) {
@@ -1383,7 +1384,7 @@ fun CleanupScreen(
                     Text(
                         text = "No photos or videos over 10 MB.",
                         color = pal.muted,
-                        fontSize = 15.sp
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                     )
                 }
             } else {
@@ -1535,8 +1536,7 @@ fun TrashScreen(
                 Text(
                     text = "There are no deleted items.",
                     color = pal.muted,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                 )
             }
             if (state.trashed.isNotEmpty()) {
@@ -1700,8 +1700,10 @@ fun TrashScreen(
                     Text(
                         text = if (state.selecting) "Delete (${targets.size})" else "Delete all",
                         color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                            io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                        ]
                     )
                 }
                 GlasmioButton(
@@ -1796,8 +1798,10 @@ fun MediaGridTile(
             Text(
                 text = formatSize(item.size),
                 color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Caption2,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ],
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)

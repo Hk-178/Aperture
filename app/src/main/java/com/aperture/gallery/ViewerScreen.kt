@@ -1274,8 +1274,7 @@ fun ViewerScreen(
                     Text(
                         text = "Set as wallpaper",
                         color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3
                     )
                     Spacer(Modifier.height(14.dp))
                     listOf(
@@ -1298,8 +1297,7 @@ fun ViewerScreen(
                             Text(
                                 text = label,
                                 color = Color.White,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Medium
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                             )
                         }
                     }
@@ -1383,9 +1381,10 @@ private fun OverlayChip(
         Text(
             text = text,
             color = Color.White,
-            fontSize = 12.5.sp,
-            lineHeight = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+            ],
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 1
         )
@@ -1425,16 +1424,14 @@ private fun ViewerTopBar(
             Text(
                 text = viewerTitle(item.dateMillis, today),
                 color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.headline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = viewerTime(item.dateMillis),
                 color = Color.White.copy(alpha = 0.66f),
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                 maxLines = 1
             )
         }
@@ -1498,16 +1495,14 @@ private fun VideoControls(
             Text(
                 text = formatDuration(handle.durationMs.toLong()),
                 color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                 maxLines = 1
             )
         } else {
             Text(
                 text = "${formatDuration(handle.positionMs.toLong())} / ${formatDuration(handle.durationMs.toLong())}",
                 color = Color.White,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                 maxLines = 1
             )
         }
@@ -1520,8 +1515,7 @@ private fun VideoControls(
         Text(
             text = "Speed",
             color = Color.White,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .onGloballyPositioned { onSpeedBounds(it.boundsInRoot()) }
@@ -1761,8 +1755,10 @@ private fun ViewerBottomBar(
                 Text(
                     text = "Restore",
                     color = Color.White,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ]
                 )
             }
             Box(
@@ -1782,8 +1778,10 @@ private fun ViewerBottomBar(
                 Text(
                     text = "Delete",
                     color = Color(0xFFFF453A),
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ]
                 )
             }
         }
@@ -2683,24 +2681,19 @@ private fun InfoContent(
         Text(
             text = formatInfoDate(item.dateMillis),
             color = Color.White,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 25.sp
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = item.name,
             color = Color.White,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 20.sp
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
         )
         Spacer(Modifier.height(3.dp))
         Text(
             text = loaded?.gps ?: "No location information",
             color = MutedText,
-            fontSize = 13.5.sp,
-            lineHeight = 19.sp
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
         )
 
         InfoDivider()
@@ -2708,24 +2701,24 @@ private fun InfoContent(
         Text(
             text = loaded?.cameraTitle ?: "No camera information",
             color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+            ]
         )
         if (loaded?.cameraDetails != null) {
             Spacer(Modifier.height(3.dp))
             Text(
                 text = loaded.cameraDetails.orEmpty(),
                 color = MutedText,
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
             )
         }
         Spacer(Modifier.height(6.dp))
         Text(
             text = loaded?.resolutionLine ?: "${item.width} × ${item.height} | ${formatSize(item.size)}",
             color = MutedText,
-            fontSize = 13.5.sp,
-            lineHeight = 19.sp
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
         )
 
         InfoDivider()
@@ -2745,7 +2738,7 @@ private fun InfoContent(
             Text(
                 text = shortenPath(item.path),
                 color = Color.White,
-                fontSize = 14.5.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -2781,7 +2774,7 @@ private fun InfoContent(
                     withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) { append(bucket) }
                     withStyle(SpanStyle(color = MutedText)) { append("\" album") }
                 },
-                fontSize = 14.5.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
