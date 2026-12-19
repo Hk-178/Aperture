@@ -1330,7 +1330,7 @@ private fun AppContent(
         // Photos bottom popups as iOS action sheets.
         if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT) {
             GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,
-        skipPartiallyExpanded = false) {
+        skipPartiallyExpanded = true) {
                 GlasmioActionSheetContent("View & select") {
                     GlasmioListRow(
                         title = "Select",
@@ -1363,7 +1363,7 @@ private fun AppContent(
         }
         if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER) {
             GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,
-        skipPartiallyExpanded = false) {
+        skipPartiallyExpanded = true) {
                 GlasmioActionSheetContent("Filter") {
                     MediaFilter.entries.forEachIndexed { index, filter ->
                         GlasmioListRow(
