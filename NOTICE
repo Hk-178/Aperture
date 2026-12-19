@@ -28,6 +28,11 @@ This project includes or is inspired by:
   https://phosphoricons.com/
   Icon design reference (being replaced by the Glasmio icon set).
 
+- Inter (SIL Open Font License 1.1)
+  https://rsms.me/inter/
+  Bundled variable font used for the app typography. SF Pro is not
+  bundled; it belongs to Apple and cannot be redistributed.
+
 - Coil (Apache-2.0)
   https://coil-kt.github.io/coil/
   Image and video frame loading.

@@ -104,6 +104,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,6 +119,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.core.glasmioTypography
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
@@ -148,6 +151,10 @@ import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.effects.vibrancy
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+// One place for the app font. Drop another font file in res/font and change
+// this to switch the whole app.
+val AppFontFamily: FontFamily = FontFamily(Font(R.font.inter))
 
 val PureBlack = Color.Black
 val GlassTint = Color(0x5C000000)
@@ -489,8 +496,8 @@ fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> 
                     surface = bridged.card,
                     onSurface = bridged.text
                 ),
-                // Keep Glasmio's iOS typography instead of Material defaults.
-                typography = MaterialTheme.typography,
+                // Glasmio's iOS typography with the app font.
+                typography = glasmioTypography(fontFamily = AppFontFamily),
                 content = content
             )
         }
