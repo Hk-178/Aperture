@@ -121,6 +121,9 @@ import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.toBitmap
 import com.kyant.backdrop.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
@@ -1228,6 +1231,10 @@ private fun AppContent(
     }
     val supportsGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     CompositionLocalProvider(LocalGlassEnabled provides (!backgroundCovered && supportsGlass)) {
+    // Glasmio's own backdrop records the same content while the migration
+    // replaces the old glass engine.
+    val glasmioBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
+    GlasmioBackdropProvider(glasmioBackdrop) {
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
         val backdrop = rememberLayerBackdrop {
             drawRect(Color.Black)
@@ -1238,6 +1245,8 @@ private fun AppContent(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
+                .glassBackdropSource(glasmioBackdrop)
+                .trackBackdropPosition(glasmioBackdrop)
         ) {
             AnimatedContent(
                 targetState = tab,
@@ -1764,6 +1773,7 @@ private fun AppContent(
                 }
             )
         }
+    }
     }
     }
 }
