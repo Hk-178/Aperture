@@ -1071,28 +1071,11 @@ fun AlbumsCustomSheet(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Color.Black.copy(alpha = 0.5f * sheetIn.value.coerceIn(0f, 1f))
-                )
-                .tap(role = null) { closeThen() }
-        )
-        val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .clip(shape)
-                .background(DialogColor)
-                .tap(role = null) {}
-                .graphicsLayer {
-                    translationY = (1f - sheetIn.value.coerceIn(0f, 1f)) * size.height
-                }
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 14.dp, bottom = 18.dp)
+        // Glasmio sheet: drag to dismiss, glass material, safe insets.
+        GlasmioBottomSheet(
+            onDismissRequest = { closeThen() },
+            title = "Custom",
+            fitContent = true
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 PillButton(
