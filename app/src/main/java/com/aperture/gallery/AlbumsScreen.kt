@@ -1,5 +1,8 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -203,6 +206,15 @@ fun AlbumsScreen(
             drawRect(pal.bg)
             drawContent()
         }
+        // Page content recorded for Glasmio glass; the menus sample it from
+        // outside the recording so they never sample themselves.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
+        ) {
 
         AlbumsContent(
             state = state,
@@ -263,22 +275,20 @@ fun AlbumsScreen(
             onMenuBounds = { menuAnchor = it }
         )
 
-        GlassMenu(
-            backdrop = backdrop,
+        }
+
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(label = "Settings", onClick = onOpenSettings)
             ),
             onDismiss = { menuOpen = false },
             visible = menuOpen,
             anchor = menuAnchor,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = statusTop + 68.dp, end = 16.dp),
+            backdrop = pageBackdrop,
             width = 190.dp
         )
 
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = albums.all.map { album ->
                 val isPinned = album.key in albums.pinned.map { it.key }
                 MenuEntry(
@@ -292,15 +302,8 @@ fun AlbumsScreen(
             onDismiss = { adjustOpen = false },
             visible = adjustOpen,
             anchor = adjustRect,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(
-                    top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
-                    end = 16.dp
-                ),
-            width = 220.dp,
-            maxHeight = maxAdjustHeight,
-            origin = TransformOrigin(1f, 0f)
+            backdrop = pageBackdrop,
+            width = 220.dp
         )
     }
 }
