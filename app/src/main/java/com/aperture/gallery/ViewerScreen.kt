@@ -340,6 +340,7 @@ fun ViewerScreen(
     var speedAnchor by remember { mutableStateOf(Rect.Zero) }
     var infoOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
+    var pdfConfirmOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var wallpaperOpen by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<AlbumAction?>(null) }
@@ -1111,7 +1112,7 @@ fun ViewerScreen(
                     add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
                     add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
                     add(MenuEntry(label = "Rename") { renameOpen = true })
-                    add(MenuEntry(label = "Convert to PDF") { onConvertPdf(currentItem) })
+                    add(MenuEntry(label = "Convert to PDF") { pdfConfirmOpen = true })
                     add(MenuEntry(label = "Set as wallpaper") { wallpaperOpen = true })
                     add(MenuEntry(label = "Set as contact avatar") { onSetContactAvatar(currentItem) })
                     add(privateEntry)
@@ -1192,6 +1193,21 @@ fun ViewerScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
+
+            if (pdfConfirmOpen) {
+                GlasmioAlertDialog(
+                    onDismissRequest = { pdfConfirmOpen = false },
+                    title = "Convert to PDF?",
+                    message = "A PDF copy of this item will be saved next to it.",
+                    buttons = listOf(
+                        GlasmioAlertButtonSpec("Cancel", { pdfConfirmOpen = false }, role = GlasmioAlertButtonRole.Cancel),
+                        GlasmioAlertButtonSpec("Convert", {
+                            pdfConfirmOpen = false
+                            onConvertPdf(currentItem)
+                        })
+                    )
+                )
             }
 
             if (albumDialog != null) {
