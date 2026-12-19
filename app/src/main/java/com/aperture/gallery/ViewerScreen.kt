@@ -1,5 +1,20 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.SurfaceTexture
@@ -29,6 +44,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -98,21 +115,17 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -336,6 +349,7 @@ fun ViewerScreen(
     var speedAnchor by remember { mutableStateOf(Rect.Zero) }
     var infoOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
+    var pdfConfirmOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var wallpaperOpen by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<AlbumAction?>(null) }
@@ -616,19 +630,19 @@ fun ViewerScreen(
                     drawRect(Color.Black.copy(alpha = (clip * (1f - drag)).coerceIn(0f, 1f)))
                 }
         ) {
-            val backdrop = rememberLayerBackdrop {
-                drawRect(Color.Black)
-                drawContent()
-            }
+            // The media area records into Glasmio's backdrop; chrome and
+            // menus draw outside it.
+            val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(backdrop)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .glassBackdropSource(pageBackdrop)
+                        .trackBackdropPosition(pageBackdrop)
                         .onGloballyPositioned {
                             containerSize = it.size
                             if (it.size.height > 0) transitionState.screenHeight = it.size.height.toFloat()
@@ -687,7 +701,7 @@ fun ViewerScreen(
                                         val p = chromeProgress.value.coerceIn(0f, 1f)
                                         val drag = transitionState.dragProgress.coerceIn(0f, 1f)
                                         val clipP = (p * (1f - drag)).coerceIn(0f, 1f)
-                                        val infoP = infoProgress.value.coerceIn(0f, 1f)
+                                        val infoP = 0f // info overlays without moving the photo
                                         val r = photoContainerRect(w, h, bandTopPx, bottomChromePx, clipP, infoP)
                                         clipRect(r.left, r.top, r.right, r.bottom) {
                                             this@drawWithContent.drawContent()
@@ -731,7 +745,7 @@ fun ViewerScreen(
                                             bandTopPx = bandTopPx,
                                             bottomChromePx = bottomChromePx,
                                             fitProgress = { chromeProgress.value },
-                                            infoProgress = { infoProgress.value },
+                                            infoProgress = { 0f },
                                             onToggleUi = { uiVisible = !uiVisible },
                                             onDismissInfo = { infoOpen = false },
                                             onSwipeUp = {
@@ -759,7 +773,7 @@ fun ViewerScreen(
                                             bandTopPx = bandTopPx,
                                             bottomChromePx = bottomChromePx,
                                             fitProgress = { chromeProgress.value },
-                                            infoProgress = { infoProgress.value },
+                                            infoProgress = { 0f },
                                             onZoomChanged = { zoomed -> if (isCurrent) isZoomed = zoomed },
                                             onTap = {
                                                 if (infoOpen) infoOpen = false else uiVisible = !uiVisible
@@ -945,27 +959,35 @@ fun ViewerScreen(
             }
 
             if (infoMounted) {
-                InfoPanel(
-                    item = currentItem,
-                    open = infoOpen,
-                    onDismiss = { infoOpen = false },
-                    onOpenAlbum = { bucket ->
-                        infoOpen = false
-                        onOpenAlbum(bucket)
-                        onClose()
-                        transitionState.phase = ViewerPhase.Closed
-                        scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(INFO_PANEL_HEIGHT_FRACTION)
-                        .graphicsLayer {
-                            // Slide the whole 55% sheet in/out from the bottom edge. Its own
-                            // drag offset is applied inside InfoPanel.
-                            translationY = (1f - infoProgress.value.coerceIn(0f, 1f)) * size.height
-                        }
+                // The native medium detent is ~56% of the height, matching
+                // INFO_PANEL_HEIGHT_FRACTION; 0.1.7 has no custom medium height.
+                val infoSheetState = io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState(
+                    skipPartiallyExpanded = false,
+                    confirmValueChange = { it != io.github.neoruaa.glasmio.ui.GlasmioSheetValue.Large }
                 )
+                var info by remember(currentItem.id) { mutableStateOf<PhotoInfo?>(null) }
+                LaunchedEffect(currentItem.id) {
+                    info = withContext(Dispatchers.IO) {
+                        runCatching { loadPhotoInfo(context, currentItem) }.getOrNull()
+                    }
+                }
+                GlasmioBottomSheet(
+                    visible = infoOpen,
+                    onDismissRequest = { infoOpen = false },
+                    sheetState = infoSheetState
+                ) {
+                    InfoContent(
+                        item = currentItem,
+                        loaded = info,
+                        onOpenAlbum = { bucket ->
+                            infoOpen = false
+                            onOpenAlbum(bucket)
+                            onClose()
+                            transitionState.phase = ViewerPhase.Closed
+                            scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
+                        }
+                    )
+                }
             }
 
             if (chromeMounted) {
@@ -995,7 +1017,7 @@ fun ViewerScreen(
                     )
 
                     ViewerTopBar(
-                        backdrop = backdrop,
+                        backdrop = pageBackdrop,
                         statusTop = statusTop,
                         item = currentItem,
                         today = today,
@@ -1090,6 +1112,7 @@ fun ViewerScreen(
             val isPrivateItem = currentItem.vaultEntry != null || currentItem.id in state.hiddenIds
             val privateEntry = MenuEntry(
                 label = if (isPrivateItem) "Remove from private" else "Set as private",
+                icon = Icons.lock,
                 onClick = {
                     if (isPrivateItem) {
                         onRestoreFromPrivate?.invoke(currentItem) ?: state.unhide(currentItem.id)
@@ -1104,42 +1127,61 @@ fun ViewerScreen(
                 if (isPrivateItem) {
                     add(privateEntry)
                 } else if (!currentItem.isVideo) {
-                    add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
-                    add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
-                    add(MenuEntry(label = "Rename") { renameOpen = true })
-                    add(MenuEntry(label = "Convert to PDF") { onConvertPdf(currentItem) })
-                    add(MenuEntry(label = "Set as wallpaper") { wallpaperOpen = true })
-                    add(MenuEntry(label = "Set as contact avatar") { onSetContactAvatar(currentItem) })
+                    add(MenuEntry(label = "Move to album", icon = Icons.move) { albumDialog = AlbumAction.MOVE })
+                    add(MenuEntry(label = "Copy to album", icon = Icons.copy) { albumDialog = AlbumAction.COPY })
+                    add(MenuEntry(label = "Rename", icon = Icons.edit) { renameOpen = true })
+                    add(MenuEntry(label = "Convert to PDF", icon = Icons.pdf) { pdfConfirmOpen = true })
+                    add(MenuEntry(label = "Set as wallpaper", icon = Icons.wallpaper) { wallpaperOpen = true })
+                    add(MenuEntry(label = "Set as contact avatar", icon = Icons.contact) { onSetContactAvatar(currentItem) })
                     add(privateEntry)
                     if (currentItem.isCompatibleCandidate) {
-                        add(MenuEntry(label = "Convert to compatible format") { onConvertCompatible(currentItem) })
+                        add(MenuEntry(label = "Convert to compatible format", icon = Icons.sliders) { onConvertCompatible(currentItem) })
                     }
                 } else {
-                    add(MenuEntry(label = "Move to album") { albumDialog = AlbumAction.MOVE })
-                    add(MenuEntry(label = "Copy to album") { albumDialog = AlbumAction.COPY })
-                    add(MenuEntry(label = "Rename") { renameOpen = true })
-                    add(MenuEntry(label = "Set as wallpaper") { onSetWallpaper(currentItem, 0) })
+                    add(MenuEntry(label = "Move to album", icon = Icons.move) { albumDialog = AlbumAction.MOVE })
+                    add(MenuEntry(label = "Copy to album", icon = Icons.copy) { albumDialog = AlbumAction.COPY })
+                    add(MenuEntry(label = "Rename", icon = Icons.edit) { renameOpen = true })
+                    add(MenuEntry(label = "Set as wallpaper", icon = Icons.wallpaper) { onSetWallpaper(currentItem, 0) })
                     add(privateEntry)
                 }
             }
-            GlassMenu(
-                backdrop = backdrop,
-                entries = entries,
-                onDismiss = { menuOpen = false },
-                visible = menuOpen,
-                anchor = menuAnchor,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = statusTop + 64.dp, end = 16.dp),
-                width = 200.dp,
-                rowHeight = 44.dp,
-                corner = 20.dp,
-                origin = TransformOrigin(1f, 0f)
-            )
+            // iOS action sheet: solid grouped rows on the sheet surface,
+            // readable over any photo, with the icon per action.
+            if (menuOpen) {
+                GlasmioBottomSheet(
+                    onDismissRequest = { menuOpen = false },
+                    fitContent = true,
+                ) {
+                    GlasmioActionSheetContent("Actions") {
+                      SolidActionGroup {
+                        entries.forEachIndexed { index, entry ->
+                            GlasmioListRow(
+                                title = entry.label,
+                                leading = entry.icon?.let { icon ->
+                            {
+                                AppIcon(
+                                    id = icon,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = Color.White
+                                )
+                            }
+                        },
+                                enabled = entry.enabled,
+                                showTopSeparator = index != 0,
+                                onClick = {
+                                    menuOpen = false
+                                    entry.onClick?.invoke()
+                                }
+                            )
+                        }
+                        GlasmioListRow("Cancel", onClick = { menuOpen = false })
+                      }
+                    }
+                }
+            }
 
             val speeds = listOf(2f, 1.5f, 1f, 0.5f, 0.25f)
-            GlassMenu(
-                backdrop = backdrop,
+            GlasmioGlassMenu(
                 entries = speeds.map { value ->
                     MenuEntry(
                         label = speedLabel(value),
@@ -1151,59 +1193,54 @@ fun ViewerScreen(
                 onDismiss = { speedOpen = false },
                 visible = speedOpen && currentVideoHandle != null,
                 anchor = speedAnchor,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = navBottom + 182.dp),
-                width = 140.dp,
-                rowHeight = 40.dp,
-                corner = 20.dp,
-                origin = TransformOrigin(1f, 1f)
+                backdrop = pageBackdrop,
+                width = 140.dp
             )
 
             if (renameOpen) {
                 var name by remember(currentItem.id) { mutableStateOf(currentItem.name) }
                 var submitted by remember(currentItem.id) { mutableStateOf(false) }
-                SolidDialog(onDismiss = { renameOpen = false }, anchor = menuAnchor) { close ->
-                    Text(
-                        text = "Rename",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    DarkInputField(
-                        value = name,
-                        onValueChange = { name = it },
-                        placeholder = "File name"
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PillButton(
-                            text = "Cancel",
-                            background = Color(0xFF3A3A3C),
-                            textColor = Color.White,
-                            onClick = { close() }
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        PillButton(
-                            text = "Rename",
-                            background = Blue,
-                            textColor = Color.White,
-                            enabled = name.isNotBlank(),
-                            onClick = {
+                // Glasmio input alert.
+                GlasmioAlertDialog(
+                    onDismissRequest = { renameOpen = false },
+                    title = "Rename",
+                    buttons = listOf(
+                        GlasmioAlertButtonSpec("Cancel", { renameOpen = false }, role = GlasmioAlertButtonRole.Cancel),
+                        GlasmioAlertButtonSpec(
+                            "Rename",
+                            {
                                 if (name.isNotBlank() && !submitted) {
                                     submitted = true
                                     onRename(currentItem, name)
-                                    close()
                                 }
-                            }
+                            },
+                            enabled = name.isNotBlank()
+                        )
+                    )
+                ) {
+                    GlasmioAlertFieldGroup {
+                        GlasmioAlertTextField(
+                            value = androidx.compose.ui.text.input.TextFieldValue(name),
+                            onValueChange = { name = it.text },
+                            placeholder = "File name"
                         )
                     }
                 }
+            }
+
+            if (pdfConfirmOpen) {
+                GlasmioAlertDialog(
+                    onDismissRequest = { pdfConfirmOpen = false },
+                    title = "Convert to PDF?",
+                    message = "A PDF copy of this item will be saved next to it.",
+                    buttons = listOf(
+                        GlasmioAlertButtonSpec("Cancel", { pdfConfirmOpen = false }, role = GlasmioAlertButtonRole.Cancel),
+                        GlasmioAlertButtonSpec("Convert", {
+                            pdfConfirmOpen = false
+                            onConvertPdf(currentItem)
+                        })
+                    )
+                )
             }
 
             if (albumDialog != null) {
@@ -1227,8 +1264,7 @@ fun ViewerScreen(
                     Text(
                         text = "Set as wallpaper",
                         color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3
                     )
                     Spacer(Modifier.height(14.dp))
                     listOf(
@@ -1251,8 +1287,7 @@ fun ViewerScreen(
                             Text(
                                 text = label,
                                 color = Color.White,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Medium
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                             )
                         }
                     }
@@ -1336,8 +1371,11 @@ private fun OverlayChip(
         Text(
             text = text,
             color = Color.White,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+            ],
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 1
         )
     }
@@ -1345,7 +1383,7 @@ private fun OverlayChip(
 
 @Composable
 private fun ViewerTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     statusTop: Dp,
     item: MediaItem,
     today: LocalDate,
@@ -1376,16 +1414,14 @@ private fun ViewerTopBar(
             Text(
                 text = viewerTitle(item.dateMillis, today),
                 color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.headline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = viewerTime(item.dateMillis),
                 color = Color.White.copy(alpha = 0.66f),
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                 maxLines = 1
             )
         }
@@ -1437,7 +1473,7 @@ private fun VideoControls(
                 .pressTap(role = Role.Button) { handle.toggle() },
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = if (handle.playing) Icons.pause else Icons.play,
                 modifier = Modifier.size(18.dp),
                 tint = Color.White,
@@ -1449,16 +1485,14 @@ private fun VideoControls(
             Text(
                 text = formatDuration(handle.durationMs.toLong()),
                 color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                 maxLines = 1
             )
         } else {
             Text(
                 text = "${formatDuration(handle.positionMs.toLong())} / ${formatDuration(handle.durationMs.toLong())}",
                 color = Color.White,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                 maxLines = 1
             )
         }
@@ -1471,8 +1505,7 @@ private fun VideoControls(
         Text(
             text = "Speed",
             color = Color.White,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .onGloballyPositioned { onSpeedBounds(it.boundsInRoot()) }
@@ -1486,7 +1519,7 @@ private fun VideoControls(
                 .pressTap(role = Role.Button) { handle.changeMuted(!handle.muted) },
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = if (handle.muted) Icons.mute else Icons.volume,
                 modifier = Modifier.size(18.dp),
                 tint = Color.White,
@@ -1666,7 +1699,7 @@ private fun Filmstrip(
                                 .background(Color.Black.copy(alpha = 0.6f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Glyph(
+                            AppIcon(
                                 id = Icons.video,
                                 modifier = Modifier.size(9.dp),
                                 tint = Color.White
@@ -1692,12 +1725,14 @@ private fun ViewerBottomBar(
     modifier: Modifier = Modifier
 ) {
     if (onRestore != null) {
-        val shape = RoundedCornerShape(50)
+        // Same Glasmio action glass as the Share and Info round buttons.
+        GlassSurface(
+            modifier = modifier.height(52.dp),
+            shape = com.kyant.shapes.Capsule(),
+            style = GlassSurfaceStyle.Navigation
+        ) {
         Row(
-            modifier = modifier
-                .height(52.dp)
-                .clip(shape)
-                .background(Color(0xE60C0C0E)),
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -1710,8 +1745,10 @@ private fun ViewerBottomBar(
                 Text(
                     text = "Restore",
                     color = Color.White,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ]
                 )
             }
             Box(
@@ -1731,10 +1768,13 @@ private fun ViewerBottomBar(
                 Text(
                     text = "Delete",
                     color = Color(0xFFFF453A),
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ]
                 )
             }
+        }
         }
         return
     }
@@ -1748,13 +1788,13 @@ private fun ViewerBottomBar(
             onClick = onShare
         )
         Spacer(Modifier.width(10.dp))
-        val shape = RoundedCornerShape(50)
+        GlassSurface(
+            modifier = Modifier.weight(1f).height(52.dp),
+            shape = com.kyant.shapes.Capsule(),
+            style = GlassSurfaceStyle.Navigation
+        ) {
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(52.dp)
-                .background(Color(0xD90C0C0E), shape)
-                .clip(shape),
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ToolbarAction(
@@ -1773,6 +1813,7 @@ private fun ViewerBottomBar(
                 onClick = onDelete
             )
         }
+        }
         Spacer(Modifier.width(10.dp))
         if (infoOpen) {
             Box(
@@ -1783,7 +1824,7 @@ private fun ViewerBottomBar(
                     .pressTap(role = Role.Button, onClick = onInfo),
                 contentAlignment = Alignment.Center
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.info,
                     modifier = Modifier.size(20.dp),
                     tint = Color.Black,
@@ -1806,20 +1847,21 @@ private fun DarkCircleButton(
     description: String,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .pressTap(role = Role.Button, onClick = onClick)
-            .clip(CircleShape)
-            .background(Color(0xD90C0C0E)),
-        contentAlignment = Alignment.Center
+    // Glasmio action material, standalone (no glass fusion with neighbours).
+    GlassSurface(
+        modifier = Modifier.size(48.dp),
+        shape = com.kyant.shapes.Capsule(),
+        style = GlassSurfaceStyle.Navigation,
+        onClick = onClick
     ) {
-        Glyph(
-            id = icon,
-            modifier = Modifier.size(20.dp),
-            tint = Color.White,
-            contentDescription = description
-        )
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+            AppIcon(
+                id = icon,
+                modifier = Modifier.size(20.dp),
+                tint = Color.White,
+                contentDescription = description
+            )
+        }
     }
 }
 
@@ -1850,7 +1892,7 @@ private fun androidx.compose.foundation.layout.RowScope.ToolbarAction(
             .pressTap(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier
                 .size(22.dp)
@@ -2612,234 +2654,58 @@ private fun VideoPage(
 }
 
 @Composable
-private fun BoxScope.InfoPanel(
+private fun InfoContent(
     item: MediaItem,
-    open: Boolean,
-    onDismiss: () -> Unit,
+    loaded: PhotoInfo?,
     onOpenAlbum: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val animations = LocalAnimationsEnabled.current
-    val density = LocalDensity.current
     val scrollState = rememberScrollState()
-    val settle = remember { Animatable(0f) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    var closing by remember { mutableStateOf(false) }
-    val closeThreshold = with(density) { 84.dp.toPx() }
-    val flingThreshold = with(density) { 900.dp.toPx() }
-    var info by remember(item.id) { mutableStateOf<PhotoInfo?>(null) }
-    LaunchedEffect(item.id) {
-        info = withContext(Dispatchers.IO) { runCatching { loadPhotoInfo(context, item) }.getOrNull() }
-    }
-    LaunchedEffect(item.id, open) {
-        if (open) {
-            settle.snapTo(0f)
-            dragY = 0f
-            closing = false
-            scrollState.scrollTo(0)
-        }
-    }
-    fun springBack() {
-        if (!animations) {
-            dragY = 0f
-            return
-        }
-        scope.launch {
-            settle.snapTo(dragY)
-            settle.animateTo(0f, appSpringSpec(true)) { dragY = settle.value }
-            dragY = 0f
-        }
-    }
-    fun closePanel() {
-        if (closing) return
-        closing = true
-        // The parent's info progress slides the whole sheet down from here; dragging a bit
-        // first keeps the motion continuous with the finger.
-        onDismiss()
-    }
-    val atTop = { !scrollState.canScrollBackward }
-    val nested = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && dragY > 0f) {
-                    scope.launch { settle.stop() }
-                    val consumed = available.y.coerceAtLeast(-dragY)
-                    dragY = (dragY + consumed).coerceAtLeast(0f)
-                    return Offset(0f, consumed)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (available.y > 0f && atTop() && !closing) {
-                    scope.launch { settle.stop() }
-                    dragY += available.y
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    val loaded = info
+    val bucket = item.bucket
     Column(
         modifier = modifier
-            .background(Color.Black)
-            .graphicsLayer { translationY = dragY }
-            .nestedScroll(nested)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-                    val tracker = VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        if (!change.pressed) break
-                    }
-                    val vy = tracker.calculateVelocity().y
-                    if (closing) return@awaitEachGesture
-                    val pullingDown = dragY > 0f
-                    if (pullingDown || (atTop() && vy > flingThreshold)) {
-                        val dismiss = dragY > closeThreshold || vy > flingThreshold
-                        if (dismiss) closePanel() else springBack()
-                    }
-                }
-            }
+            .fillMaxWidth()
             .verticalScroll(scrollState)
-            .padding(horizontal = 22.dp)
-            .padding(top = 18.dp, bottom = navBottomPadding() + 84.dp)
+            .padding(bottom = 24.dp)
     ) {
         Text(
             text = formatInfoDate(item.dateMillis),
             color = Color.White,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 25.sp
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp)
         )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = item.name,
-            color = Color.White,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 20.sp
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = loaded?.gps ?: "No location information",
-            color = MutedText,
-            fontSize = 13.5.sp,
-            lineHeight = 19.sp
-        )
-
-        InfoDivider()
-
-        Text(
-            text = loaded?.cameraTitle ?: "No camera information",
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-        )
-        if (loaded?.cameraDetails != null) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = loaded.cameraDetails.orEmpty(),
-                color = MutedText,
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp
+        io.github.neoruaa.glasmio.ui.GlasmioGroupedList {
+            GlasmioListRow(
+                title = item.name,
+                subtitle = loaded?.resolutionLine
+                    ?: "${item.width} × ${item.height} · ${formatSize(item.size)}",
+                systemName = Icons.symbolFor[Icons.photos],
+                showTopSeparator = false
+            )
+            GlasmioListRow(
+                title = loaded?.gps ?: "No location information"
+            )
+            GlasmioListRow(
+                title = loaded?.cameraTitle ?: "No camera information",
+                subtitle = loaded?.cameraDetails,
+                systemName = Icons.symbolFor[Icons.camera]
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = loaded?.resolutionLine ?: "${item.width} × ${item.height} | ${formatSize(item.size)}",
-            color = MutedText,
-            fontSize = 13.5.sp,
-            lineHeight = 19.sp
-        )
-
-        InfoDivider()
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Glyph(
-                id = Icons.folder,
-                modifier = Modifier.size(19.dp),
-                tint = Color.White
+        Spacer(Modifier.height(24.dp))
+        io.github.neoruaa.glasmio.ui.GlasmioGroupedList {
+            GlasmioListRow(
+                title = shortenPath(item.path),
+                systemName = Icons.symbolFor[Icons.folder],
+                showTopSeparator = false
             )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = shortenPath(item.path),
-                color = Color.White,
-                fontSize = 14.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Glyph(
-                id = Icons.chevronRight,
-                modifier = Modifier.size(17.dp),
-                tint = MutedText
-            )
-        }
-
-        InfoDivider()
-
-        val bucket = item.bucket
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .pressTap(role = Role.Button) {
-                    if (bucket.isNotBlank()) onOpenAlbum(bucket)
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Glyph(
-                id = Icons.albums,
-                modifier = Modifier.size(19.dp),
-                tint = Color.White
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = MutedText)) { append("From \"") }
-                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) { append(bucket) }
-                    withStyle(SpanStyle(color = MutedText)) { append("\" album") }
-                },
-                fontSize = 14.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Glyph(
-                id = Icons.chevronRight,
-                modifier = Modifier.size(17.dp),
-                tint = MutedText
+            GlasmioListRow(
+                title = bucket.ifBlank { "Album" },
+                subtitle = "Album",
+                systemName = Icons.symbolFor[Icons.albums],
+                onClick = if (bucket.isNotBlank()) ({ onOpenAlbum(bucket) }) else null
             )
         }
     }
-}
-
-@Composable
-private fun InfoDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp)
-            .height(1.dp)
-            .background(Color.White.copy(alpha = 0.1f))
-    )
 }
 
 /** Area where a fitted (ContentScale.Fit) image is drawn inside the full-screen viewer. */

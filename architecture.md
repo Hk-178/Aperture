@@ -1,7 +1,7 @@
 # Aperture Architecture Documentation
 
 ## Overview
-Aperture is a native Android gallery application built with **Jetpack Compose**, **Material 3**, and **liquid glass effects** using the Backdrop library. The app reads photos and videos directly from `MediaStore` without using a database, navigation library, image-loading network stack, or icon library.
+Aperture is a native Android gallery application built with **Jetpack Compose**, **Material 3**, and **liquid glass effects** using the Glasmio library. The app reads photos and videos directly from `MediaStore` without using a database, navigation library, image-loading network stack, or icon library.
 
 ## Project Structure
 
@@ -92,7 +92,7 @@ Contains all composable functions organized by concern:
 **About screen** with sub-pages:
 - "Aperture User Agreement"
 - "Aperture Privacy Notice"
-- "Open source licences" (Jetpack Compose, Coil, Backdrop, Icons)
+- "Open source licences" (Jetpack Compose, Coil, Glasmio, Icons)
 
 **Settings state** managed by `GalleryState` methods:
 - `updateSortAtBottom()`, `updateAutoplayMuted()`, `updateEraseExifOnShare()`, `updateCompatShare()`, `updateEditSaving()`, `updateShowPrivateAlbum()`, `updateImmersive()`
@@ -111,15 +111,13 @@ Contains all composable functions organized by concern:
 - **Viewer transition**: Shared element animations between grid thumbnail and full-screen viewer
 
 ### 6. Liquid Glass Effects
-- Uses `com.kyant.backdrop` library for:
-  - `layerBackdrop()` - Layer-backed backdrop
-  - `rememberLayerBackdrop()` - Remember instance
-  - `drawBackdrop()` - Draw backdrop with effects
-  - `vibrancy()` - Vibrancy effect
-  - `blur()` - Gaussian blur
-  - `lens()` - Lens refraction effect
-  - `progressiveBlurAgsL()` - Custom AGSL shader for continuous progressive blur (Android 13+)
-  - `progressiveBlurLayer()` - 16-layer fallback for Android 12 and older
+- Uses `io.github.neoruaa.glasmio` (Apache-2.0) for every glass surface and blur:
+  - `GlasmioBackdropHost` / `GlasmioBackdropProvider` - backdrop hosting (sampled content below, glass above)
+  - `rememberLayerBackdrop()` + `glassBackdropSource()` / `trackBackdropPosition()` - per-screen local backdrops
+  - `GlassSurface` / `GlasmioIconButton` - navigation material for round toolbar actions
+  - `GlasmioNavigationBar` - bottom tab bar
+  - `GlasmioMenu`, `GlasmioAlertDialog`, `GlasmioBottomSheet`, `GlasmioActionSheetContent` - popups, alerts and sheets
+  - `progressiveBlurBackdrop()` - continuous progressive blur header
 
 ### 7. Image Loading
 - **Coil** (`coil3`): Image loading library with video support (`coil-video`)
@@ -187,8 +185,8 @@ Contains all composable functions organized by concern:
 - **Compose BOM 2026.12.00**: `ui`, `foundation`, `material3`
 - **androidx.activity:activity-compose:1.13.0**
 - **Coil 3.7.0**: `coil-compose`, `coil-video`
-- **Backdrop 2.0.2**: `io.github.kyant0:backdrop` from Maven Central (liquid glass effects)
-- **Android SDK**: 37.2, compileSdk 37.2; minSdk 30 (Android 11), targetSdk 37
+- **Glasmio 0.1.7**: `glasmio-ui`, `glasmio-scaffold`, `glasmio-icons` from Maven Central (liquid glass materials, components and SF Symbols)
+- **Android SDK**: 37.2, compileSdk 37.2; minSdk 31 (Android 12), targetSdk 37
 - **Kotlin**: 2.5.0
 - **Gradle**: 9.9.3
 

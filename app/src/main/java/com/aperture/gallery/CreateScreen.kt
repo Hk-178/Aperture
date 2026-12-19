@@ -1,5 +1,8 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.snap
@@ -39,15 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private enum class CreateTool(
     val label: String,
@@ -93,16 +91,9 @@ fun CreateScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
-            drawContent()
-        }
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.LocalGlassBackdrop.current
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = openTool,
                 transitionSpec = {
@@ -135,9 +126,10 @@ fun CreateScreen(
                             Text(
                                 text = "Choose a tool",
                                 color = Color.White.copy(alpha = 0.62f),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.4.sp,
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                    io.github.neoruaa.glasmio.core.IosTextStyle.Footnote,
+                                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                ],
                                 modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -177,7 +169,7 @@ fun CreateScreen(
         ) { tool ->
             if (tool == null) {
                 MainTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     title = "Create",
                     statusTop = statusTop,
                     onMenuClick = { menuOpen = true },
@@ -186,7 +178,7 @@ fun CreateScreen(
                 )
             } else {
                 PageHeader(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     title = tool.label,
                     statusTop = statusTop,
                     onBack = { openTool = null }
@@ -194,17 +186,14 @@ fun CreateScreen(
             }
         }
 
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(label = "Settings", onClick = onOpenSettings)
             ),
             onDismiss = { menuOpen = false },
             visible = menuOpen,
             anchor = menuAnchor,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = statusTop + 68.dp, end = 16.dp),
+            backdrop = pageBackdrop,
             width = 190.dp
         )
     }
@@ -228,7 +217,7 @@ private fun ComingSoonPage(tool: CreateTool) {
                     .background(Color.White.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                Glyph(
+                AppIcon(
                     id = tool.icon,
                     modifier = Modifier.size(38.dp),
                     tint = Color.White
@@ -238,16 +227,14 @@ private fun ComingSoonPage(tool: CreateTool) {
             Text(
                 text = "Coming soon",
                 color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
             )
             Spacer(Modifier.height(10.dp))
             Text(
                 text = "This isn't built yet and may arrive in a future version.",
                 color = Color.White.copy(alpha = 0.62f),
-                fontSize = 14.5.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 21.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -281,7 +268,7 @@ private fun CreateTile(
                 .background(Color.White.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = tool.icon,
                 modifier = Modifier.size(28.dp),
                 tint = Color.White
@@ -292,8 +279,7 @@ private fun CreateTile(
             Text(
                 text = tool.label,
                 color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.headline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -301,12 +287,11 @@ private fun CreateTile(
             Text(
                 text = tool.description,
                 color = Color.White.copy(alpha = 0.62f),
-                fontSize = 13.sp,
-                lineHeight = 17.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
             )
         }
         Spacer(Modifier.width(8.dp))
-        Glyph(
+        AppIcon(
             id = Icons.chevronRight,
             modifier = Modifier.size(20.dp),
             tint = Color.White.copy(alpha = 0.55f)

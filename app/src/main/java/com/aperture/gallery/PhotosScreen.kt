@@ -1,6 +1,8 @@
 package com.aperture.gallery
 
 import androidx.activity.compose.BackHandler
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -74,16 +76,12 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -143,6 +141,9 @@ fun PhotosScreen(
     val topPad = statusTop + 96.dp
     val bottomPad = navBottom + (if (hasBottomBar) 92.dp else 28.dp)
     val today = remember(state.refreshTick) { LocalDate.now() }
+    // Page content recorded for Glasmio glass; the overlay menu samples it
+    // from outside the recording so it never samples itself.
+    val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
 
     var menuOpen by remember { mutableStateOf(false) }
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
@@ -259,15 +260,15 @@ fun PhotosScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
-
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
         ) {
             Box(
                 modifier = Modifier
@@ -462,8 +463,10 @@ fun PhotosScreen(
                                     Text(
                                         text = formatDateHeader(date, today),
                                         color = pal.text,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                            io.github.neoruaa.glasmio.core.IosTextStyle.Callout,
+                                            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                        ],
                                         modifier = Modifier.padding(
                                             start = 8.dp,
                                             end = 8.dp,
@@ -571,8 +574,11 @@ fun PhotosScreen(
             )
         }
 
+        }
+
+        // Outside the recorded page: the progressive blur samples the grid, not itself.
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 104.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -600,7 +606,7 @@ fun PhotosScreen(
         ) { mode ->
             when (mode) {
                 PhotosTopMode.PICKER -> PickerTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     statusTop = statusTop,
                     title = title,
                     count = pickerCount,
@@ -608,13 +614,13 @@ fun PhotosScreen(
                     onConfirm = onConfirmPick
                 )
                 PhotosTopMode.SELECTION -> SelectionTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     statusTop = statusTop,
                     count = state.selectedIds.size,
                     onClose = { state.clearSelection() }
                 )
                 PhotosTopMode.MAIN -> MainTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     title = title,
                     statusTop = statusTop,
                     onMenuClick = { menuOpen = true },
@@ -624,7 +630,8 @@ fun PhotosScreen(
                     onOpenSearch = { state.openSearch() },
                     onCloseSearch = { state.closeSearch() },
                     leadingBack = if (onBack != null && backLabel != null) onBack else null,
-                    onMenuBounds = { menuBounds = it }
+                    onMenuBounds = { menuBounds = it },
+                    searchBackdrop = pageBackdrop
                 )
             }
         }
@@ -637,7 +644,7 @@ fun PhotosScreen(
         ) {
             Box(modifier = Modifier.matchParentSize()) {
                 GlassScrollPill(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     progress = { gridScrollProgress(gridState) },
                     viewportFraction = { gridViewportFraction(gridState) },
                     scrollable = gridState.canScrollForward || gridState.canScrollBackward,
@@ -733,24 +740,22 @@ fun PhotosScreen(
                 Text(
                     text = bubbleText ?: lastBubbleText,
                     color = pal.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ],
                     maxLines = 1
                 )
             }
         }
-
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(label = "Settings", onClick = onOpenSettings)
             ),
             onDismiss = { menuOpen = false },
             visible = menuOpen,
             anchor = menuBounds,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = statusTop + 68.dp, end = 16.dp),
+            backdrop = pageBackdrop,
             width = 190.dp
         )
     }
@@ -797,23 +802,24 @@ private fun PhotoTile(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(5.dp)
+                    .padding(4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                    .background(Color.Black.copy(alpha = 0.66f))
+                    .height(14.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.play,
-                    modifier = Modifier.size(8.dp),
-                    tint = Color.White
+                    modifier = Modifier.size(7.dp),
+                    tint = Color.White,
+                    size = 7.dp
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
                     text = formatDuration(item.durationMs),
                     color = Color.White,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                     maxLines = 1
                 )
             }
@@ -835,7 +841,7 @@ private fun PhotoTile(
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
-                    Glyph(
+                    AppIcon(
                         id = Icons.check,
                         modifier = Modifier.size(14.dp),
                         tint = Color.Black
@@ -900,23 +906,24 @@ private fun PhotoDeleteGhostTile(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(5.dp)
+                    .padding(4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                    .background(Color.Black.copy(alpha = 0.66f))
+                    .height(14.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.play,
-                    modifier = Modifier.size(8.dp),
-                    tint = Color.White
+                    modifier = Modifier.size(7.dp),
+                    tint = Color.White,
+                    size = 7.dp
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
                     text = formatDuration(item.durationMs),
                     color = Color.White,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                     maxLines = 1
                 )
             }
@@ -936,7 +943,7 @@ private fun PhotoDeleteGhostTile(
                 .border(1.5.dp, Color.White, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = Icons.check,
                 modifier = Modifier.size(14.dp),
                 tint = Color.Black
@@ -960,15 +967,14 @@ private fun EmptyGrid(
                 else -> "No photos yet"
             },
             color = pal.muted,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
         )
     }
 }
 
 @Composable
 private fun PickerTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     statusTop: androidx.compose.ui.unit.Dp,
     title: String,
     count: Int,
@@ -993,7 +999,7 @@ private fun PickerTopBar(
 
 @Composable
 private fun SelectionTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     statusTop: androidx.compose.ui.unit.Dp,
     count: Int,
     onClose: () -> Unit
@@ -1013,8 +1019,7 @@ private fun SelectionTopBar(
             Text(
                 text = if (count == 0) "Select items" else "$count selected",
                 color = pal.text,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title1,
                 maxLines = 1,
                 modifier = Modifier
                     .weight(1f)

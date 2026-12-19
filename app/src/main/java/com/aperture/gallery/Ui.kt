@@ -2,7 +2,6 @@ package com.aperture.gallery
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import android.os.Build
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
@@ -70,6 +69,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -78,6 +78,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,7 +91,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -102,25 +102,50 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.drawPlainBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.runtimeShaderEffect
-import com.kyant.backdrop.effects.vibrancy
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.core.glasmioTypography
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
+import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioMenu
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+// One place for the app font. Drop another font file in res/font and change
+// this to switch the whole app.
+val AppFontFamily: FontFamily = FontFamily(Font(R.font.inter))
 
 val PureBlack = Color.Black
 val GlassTint = Color(0x5C000000)
@@ -223,95 +248,20 @@ data class NavSideButton(
     val onClick: () -> Unit
 )
 
-fun Modifier.glass(
-    backdrop: Backdrop,
-    shape: Shape,
-    tint: Color = GlassTint,
-    blurRadius: Dp = 10.dp,
-    lensHeight: Dp = 8.dp,
-    lensAmount: Dp = 18.dp,
-    enabled: Boolean = true
-): Modifier {
-    val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val supportsLens = Build.VERSION.SDK_INT >= 33
-    return if (enabled && supportsBlur) {
-        drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                vibrancy()
-                blur(blurRadius.toPx())
-                if (supportsLens) lens(lensHeight.toPx(), lensAmount.toPx())
-            },
-            onDrawSurface = { drawRect(tint) }
-        )
-    } else {
-        // Flat tint fallback on old Android / while a transition is animating.
-        Modifier.background(tint, shape)
-    }
-}
-
-/**
- * Alpha mask for the progressive header (API 33+). The backdrop is blurred first, then this
- * shader fades the blurred result out towards the bottom. The unblurred page below therefore
- * shows through the lower half, giving a continuous blur instead of a hard glass edge.
- */
-private const val PROGRESSIVE_BLUR_MASK_SHADER = """
-uniform shader content;
-uniform float2 size;
-
-half4 main(float2 coord) {
-    float h = max(size.y, 1.0);
-    float t = clamp(1.0 - coord.y / h, 0.0, 1.0);
-    float m = t * t * (3.0 - 2.0 * t);
-    return content.eval(coord) * m;
-}
-"""
-
-private fun Modifier.progressiveBlurAgsL(backdrop: Backdrop, maxRadiusPx: Float): Modifier =
-    drawPlainBackdrop(
-        backdrop = backdrop,
-        shape = { RectangleShape },
-        effects = {
-            // Hardware blur first, then the eased alpha mask. This is both much cheaper and
-            // more reliable than a 28-tap loop inside a runtime shader.
-            blur(maxRadiusPx)
-            runtimeShaderEffect(
-                key = "aperture-progressive-mask-v2",
-                shaderString = PROGRESSIVE_BLUR_MASK_SHADER,
-                uniformShaderName = "content"
-            ) {
-                setFloatUniform("size", size.width, size.height)
-            }
-        }
-    )
-
-/** Blurred backdrop with no lens. Used by the layered fallback on Android 12 and older. */
-fun Modifier.progressiveBlurLayer(
-    backdrop: Backdrop,
-    radius: Dp
-): Modifier = drawPlainBackdrop(
-    backdrop = backdrop,
-    shape = { RectangleShape },
-    effects = { blur(radius.toPx()) }
-)
-
 /**
  * Continuous progressive blur header, strongest at the top edge and fully clear at the bottom.
- * Android 13+ uses an AGSL RuntimeShader blur; older versions stack 16 eased blur layers.
- * The black tint follows the same eased curve. Hidden at rest (visible <= 0).
+ * The blur comes from Glasmio's progressive backdrop effect, with the same eased black tint
+ * over it. Hidden at rest (visible <= 0).
  */
 @Composable
 fun ProgressiveBlurHeader(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     height: Dp,
     visible: Float,
     modifier: Modifier = Modifier
 ) {
     val v = visible.coerceIn(0f, 1f)
     if (v <= 0.001f) return
-    val density = LocalDensity.current
-    val maxRadius = with(density) { 30.dp.toPx() }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -319,30 +269,12 @@ fun ProgressiveBlurHeader(
             .clipToBounds()
             .graphicsLayer { alpha = v }
     ) {
-        if (Build.VERSION.SDK_INT >= 33) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .progressiveBlurAgsL(backdrop, maxRadius)
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // 16 small blur steps, each fading out toward its lower edge.
-            for (i in 0 until 16) {
-                val f = (i + 1) / 16f
-                val layerHeight = height * (1f - i / 16f * 0.94f)
-                val radius = (30f * f * 0.95f).dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(layerHeight)
-                        .graphicsLayer { alpha = 1f / (1f + i * 0.55f) }
-                        .progressiveBlurLayer(backdrop, radius)
-                )
-            }
-        }
-        // On API < 31 there is no supported blur; the gradient tint below still provides contrast.
-        // Black tint with the same smooth eased falloff as the blur mask. Kept light enough
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .progressiveBlurBackdrop(backdrop, progress = 1f, maxRadius = 30.dp)
+        )
+        // Black tint with the same smooth eased falloff as the blur. Kept light enough
         // that the blur itself is visible instead of reading as a solid slab.
         Box(
             modifier = Modifier
@@ -431,21 +363,6 @@ fun Modifier.longPressTap(
 }
 
 @Composable
-fun Glyph(
-    @DrawableRes id: Int,
-    modifier: Modifier = Modifier,
-    tint: Color = LocalPalette.current.text,
-    contentDescription: String? = null
-) {
-    Image(
-        painter = painterResource(id),
-        contentDescription = contentDescription,
-        modifier = modifier,
-        colorFilter = if (tint == Color.Unspecified) null else ColorFilter.tint(tint)
-    )
-}
-
-@Composable
 fun statusTopPadding(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
 @Composable
@@ -453,22 +370,46 @@ fun navBottomPadding(): Dp = WindowInsets.navigationBars.asPaddingValues().calcu
 
 @Composable
 fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color.White,
-            onPrimary = Color.Black,
-            background = PureBlack,
-            onBackground = Color.White,
-            surface = DialogColor,
-            onSurface = Color.White
-        ),
-        content = content
-    )
+    GlasmioTheme(
+        isDark = !palette.isLight,
+        colors = defaultGlassColors(isDark = !palette.isLight, accent = Blue)
+    ) {
+        // Bridge Aperture's palette onto Glasmio's semantic colors so screens
+        // read one source and no screen hard-codes a color.
+        val glasmioColors = GlasmioTheme.colors
+        val bridged = palette.copy(
+            bg = glasmioColors.groupedBackground,
+            text = glasmioColors.content,
+            muted = glasmioColors.secondaryContent,
+            card = glasmioColors.elevatedBackground,
+            divider = glasmioColors.separator
+        )
+        CompositionLocalProvider(LocalPalette provides bridged) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = glasmioColors.accent,
+                    onPrimary = Color.White,
+                    background = bridged.bg,
+                    onBackground = bridged.text,
+                    surface = bridged.card,
+                    onSurface = bridged.text
+                ),
+                // Glasmio's iOS typography with the app font.
+                typography = glasmioTypography(fontFamily = AppFontFamily),
+                content = content
+            )
+        }
+    }
 }
 
+/**
+ * Round toolbar action backed by Glasmio's navigation material. Sampling is off by
+ * default: the small button reads as glass without a per-button backdrop capture, which
+ * avoids self-sampling bleed and an extra full-screen record on every frame.
+ */
 @Composable
 fun GlassCircleButton(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     @DrawableRes icon: Int,
     contentDescription: String,
     onClick: () -> Unit,
@@ -477,28 +418,21 @@ fun GlassCircleButton(
     iconSize: Dp = 20.dp,
     tint: Color = Color.Unspecified,
     enabled: Boolean = true,
+    sampleBackdrop: Boolean = false,
     onBounds: (Rect) -> Unit = {}
 ) {
     val pal = LocalPalette.current
     val resolved = if (tint == Color.Unspecified) pal.text else tint
-    Box(
-        modifier = modifier
-            .size(size)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
-            .glass(
-                backdrop = backdrop,
-                shape = CircleShape,
-                tint = if (enabled) pal.glassTint else pal.glassTint.copy(alpha = 0.25f),
-                blurRadius = 8.dp,
-                lensHeight = 6.dp,
-                lensAmount = 14.dp,
-                enabled = LocalGlassEnabled.current
-            )
-            .clip(CircleShape),
-        contentAlignment = Alignment.Center
+    GlasmioIconButton(
+        onClick = onClick,
+        modifier = modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) },
+        backdrop = backdrop,
+        style = GlassSurfaceStyle.Navigation,
+        enabled = enabled,
+        sampleBackdrop = sampleBackdrop,
+        size = size
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier.size(iconSize),
             tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
@@ -510,7 +444,7 @@ fun GlassCircleButton(
 /** Round page header: glass back button, title shifted right beside it. */
 @Composable
 fun PageHeader(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     title: String,
     statusTop: Dp,
     onBack: () -> Unit,
@@ -536,8 +470,7 @@ fun PageHeader(
         Text(
             text = title,
             color = pal.text,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = GlasmioTheme.textStyles.title2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -548,7 +481,7 @@ fun PageHeader(
 
 @Composable
 fun MainTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     title: String,
     statusTop: Dp,
     onMenuClick: () -> Unit,
@@ -559,11 +492,27 @@ fun MainTopBar(
     onOpenSearch: () -> Unit = {},
     onCloseSearch: () -> Unit = {},
     leadingBack: (() -> Unit)? = null,
-    titleSize: TextUnit = 34.sp,
-    onMenuBounds: (Rect) -> Unit = {}
+    onMenuBounds: (Rect) -> Unit = {},
+    searchBackdrop: GlasmioBackdrop? = null
 ) {
+    val titleStyle = if (leadingBack != null) GlasmioTheme.textStyles.title2 else GlasmioTheme.textStyles.largeTitle
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
+    // Glasmio's search bar owns the expand/collapse animation, so it stays mounted
+    // while it collapses and the surrounding swap is instant.
+    var searchMounted by remember { mutableStateOf(searchOpen) }
+    var searchClosing by remember { mutableStateOf(false) }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            searchClosing = false
+            searchMounted = true
+        } else if (searchMounted) {
+            searchClosing = true
+            if (animations) delay(SEARCH_COLLAPSE_MILLIS)
+            searchMounted = false
+            searchClosing = false
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -571,34 +520,21 @@ fun MainTopBar(
             .padding(horizontal = 16.dp)
             .height(58.dp)
     ) {
-        // Search slides in from the right over the title row and slides back off to the right.
         AnimatedContent(
-            targetState = searchOpen,
-            transitionSpec = {
-                if (animations) {
-                    val slide = appSpringFor<IntOffset>(true)
-                    if (targetState) {
-                        (slideInHorizontally(slide) { it * 3 / 4 } + fadeIn(tween(130))) togetherWith
-                            (slideOutHorizontally(tween(180)) { -it / 4 } + fadeOut(tween(130)))
-                    } else {
-                        (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(130))) togetherWith
-                            (slideOutHorizontally(tween(180)) { it * 3 / 4 } + fadeOut(tween(130)))
-                    }
-                } else {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
-                }
-            },
+            targetState = searchMounted,
+            transitionSpec = { fadeIn(snap()) togetherWith fadeOut(snap()) },
             label = "topbar-search",
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) { searching ->
             if (searching) {
                 SearchField(
-                    backdrop = backdrop,
                     query = query,
                     onQueryChange = onQueryChange,
                     onClose = onCloseSearch,
-                    placeholder = "Search photos and albums"
+                    placeholder = "Search photos and albums",
+                    glasmioBackdrop = searchBackdrop,
+                    closing = searchClosing
                 )
             } else {
                 Row(
@@ -617,8 +553,7 @@ fun MainTopBar(
                     Text(
                         text = title,
                         color = pal.text,
-                        fontSize = if (leadingBack != null) 24.sp else titleSize,
-                        fontWeight = if (leadingBack != null) FontWeight.SemiBold else FontWeight.Bold,
+                        style = titleStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -647,15 +582,49 @@ fun MainTopBar(
     }
 }
 
+/** Matches GlasmioSearchBar's own expand/collapse tween. */
+private const val SEARCH_COLLAPSE_MILLIS = 300L
+
 @Composable
 private fun SearchField(
-    backdrop: Backdrop,
     query: String,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
-    placeholder: String
+    placeholder: String,
+    glasmioBackdrop: GlasmioBackdrop? = null,
+    closing: Boolean = false
 ) {
-    val pal = LocalPalette.current
+    if (glasmioBackdrop != null) {
+        // Compose inactive for one frame so Glasmio animates the expansion
+        // instead of snapping to the open state on first composition. While
+        // closing the bar stays mounted and collapses before it is removed.
+        var active by remember { mutableStateOf(false) }
+        LaunchedEffect(closing) {
+            if (closing) {
+                active = false
+            } else {
+                active = false
+                withFrameNanos { }
+                active = true
+            }
+        }
+        GlasmioSearchBar(
+            query = androidx.compose.ui.text.input.TextFieldValue(query),
+            onQueryChange = { onQueryChange(it.text) },
+            active = active,
+            onActiveChange = { if (!it) onClose() },
+            onClose = onClose,
+            placeholder = placeholder,
+            closeContentDescription = "Close search",
+            modifier = Modifier.fillMaxWidth(),
+            backdrop = glasmioBackdrop,
+            onSearch = { onClose() }
+        )
+        return
+    }
+    // Styled from Glasmio tokens; keeps Aperture's proven field while the
+    // Glasmio search bar crash is investigated.
+    val colors = GlasmioTheme.colors
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(50)
@@ -667,15 +636,16 @@ private fun SearchField(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .background(Color(0xE60C0C0E), shape)
+            .background(colors.elevatedBackground, shape)
+            .border(1.dp, colors.separator, shape)
             .clip(shape)
             .padding(start = 15.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Glyph(
+        AppIcon(
             id = Icons.search,
             modifier = Modifier.size(18.dp),
-            tint = pal.text.copy(alpha = 0.75f)
+            tint = colors.secondaryContent
         )
         Spacer(Modifier.width(9.dp))
         Box(
@@ -685,8 +655,8 @@ private fun SearchField(
             if (query.isEmpty()) {
                 Text(
                     text = placeholder,
-                    color = pal.text.copy(alpha = 0.48f),
-                    fontSize = 15.sp,
+                    color = colors.tertiaryContent,
+                    style = GlasmioTheme.typography.bodyLarge,
                     maxLines = 1
                 )
             }
@@ -694,8 +664,8 @@ private fun SearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
-                cursorBrush = SolidColor(pal.text),
+                textStyle = GlasmioTheme.typography.bodyLarge.copy(color = colors.content),
+                cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier
@@ -713,10 +683,10 @@ private fun SearchField(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = Icons.close,
                 modifier = Modifier.size(16.dp),
-                tint = pal.text.copy(alpha = 0.85f),
+                tint = colors.secondaryContent,
                 contentDescription = "Close search"
             )
         }
@@ -725,7 +695,7 @@ private fun SearchField(
 
 @Composable
 fun AppBottomBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -756,7 +726,6 @@ fun AppBottomBar(
                 contentAlignment = Alignment.Center
             ) {
                 NavPill(
-                    backdrop = backdrop,
                     selected = selected,
                     onSelect = onSelect,
                     modifier = Modifier
@@ -774,7 +743,7 @@ fun AppBottomBar(
 }
 
 @Composable
-private fun SideButton(backdrop: Backdrop, button: NavSideButton, onBounds: (Rect) -> Unit) {
+private fun SideButton(backdrop: GlasmioBackdrop, button: NavSideButton, onBounds: (Rect) -> Unit) {
     val animations = LocalAnimationsEnabled.current
     val pop = remember { Animatable(1f) }
     LaunchedEffect(button.icon) {
@@ -818,69 +787,27 @@ private fun SideButton(backdrop: Backdrop, button: NavSideButton, onBounds: (Rec
 
 @Composable
 private fun NavPill(
-    backdrop: Backdrop,
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pal = LocalPalette.current
-    val glassEnabled = LocalGlassEnabled.current
-    BoxWithConstraints(
-        modifier = modifier
-            .glass(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(50),
-                tint = pal.glassTint,
-                blurRadius = 14.dp,
-                lensHeight = 10.dp,
-                lensAmount = 22.dp,
-                enabled = glassEnabled
-            )
-            .clip(RoundedCornerShape(50))
-    ) {
-        val progress by animateFloatAsState(
-            targetValue = selected.ordinal.toFloat(),
-            animationSpec = appSpring(),
-            label = "main-tab"
+    val compactProgress = remember { mutableStateOf(0f) }
+    val items = remember {
+        listOf(
+            GlasmioTabItem(MainTab.PHOTOS, MainTab.PHOTOS.label, SfSymbol.SquareStack),
+            GlasmioTabItem(MainTab.ALBUMS, MainTab.ALBUMS.label, SfSymbol.Layers),
+            GlasmioTabItem(MainTab.CREATE, MainTab.CREATE.label, SfSymbol.Sparkles)
         )
-        val tabWidth = maxWidth / 3
-        Box(
-            modifier = Modifier
-                .offset(x = tabWidth * progress)
-                .padding(4.dp)
-                .width(tabWidth - 8.dp)
-                .fillMaxHeight()
-                .glass(
-                    backdrop = backdrop,
-                    shape = RoundedCornerShape(50),
-                    tint = Color(0x3DFFFFFF),
-                    blurRadius = 8.dp,
-                    lensHeight = 6.dp,
-                    lensAmount = 14.dp,
-                    enabled = glassEnabled
-                )
+    }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        GlasmioNavigationBar(
+            items = items,
+            selectedKey = selected,
+            onSelected = onSelect,
+            onExpand = {},
+            compactProgress = compactProgress,
+            compactSize = 56.dp
         )
-        Row(modifier = Modifier.matchParentSize()) {
-            MainTab.entries.forEach { tab ->
-                val isSelected = tab == selected
-                val tint = Color.White.copy(alpha = if (isSelected) 1f else 0.62f)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(50))
-                        .pressTap(role = Role.Tab) { onSelect(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Glyph(
-                        id = tab.icon,
-                        modifier = Modifier.size(22.dp),
-                        tint = tint,
-                        contentDescription = tab.label
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -890,153 +817,78 @@ data class MenuEntry(
     val checked: Boolean? = null,
     val header: Boolean = false,
     val enabled: Boolean = true,
+    /** Keep the menu open after this row runs, for in-place toggles. */
+    val keepOpen: Boolean = false,
     val onClick: (() -> Unit)? = null
 )
 
 /**
- * Small glass popup menu: wrap content height, anchored to its trigger. It pops out of the
- * trigger's bounds with an underdamped spring bounce and shrinks back into it on dismiss.
- * Pass [visible] = false to play the exit transition; the host may keep it composed.
+ * Glasmio-native popup menu anchored to [anchor]'s window bounds. [backdrop]
+ * must be recorded from content that excludes this menu.
  */
+/** Solid near-black grouped surface for action rows over any photo. */
 @Composable
-fun BoxScope.GlassMenu(
-    backdrop: Backdrop,
-    entries: List<MenuEntry>,
-    onDismiss: () -> Unit,
+fun SolidActionGroup(
     modifier: Modifier = Modifier,
-    visible: Boolean = true,
-    width: Dp = 200.dp,
-    rowHeight: Dp = 44.dp,
-    corner: Dp = 20.dp,
-    maxHeight: Dp = 480.dp,
-    origin: TransformOrigin = TransformOrigin(1f, 0f),
-    anchor: Rect? = null
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    val pal = LocalPalette.current
-    val animations = LocalAnimationsEnabled.current
-    val progress = remember { Animatable(if (animations) 0f else 1f) }
-    var mounted by remember { mutableStateOf(visible) }
-    var menuBounds by remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(visible) {
-        if (visible) {
-            mounted = true
-            if (animations) {
-                progress.snapTo(0f)
-                progress.animateTo(1f, appPopSpringSpec(true))
-            } else {
-                progress.snapTo(1f)
-            }
-        } else if (mounted) {
-            if (animations) progress.animateTo(0f, tween(durationMillis = 150))
-            else progress.snapTo(0f)
-            mounted = false
-        }
-    }
-    if (!mounted) return
-    if (visible) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .tap(role = null) { onDismiss() }
-        )
-    }
-    val shape = RoundedCornerShape(corner)
     Column(
         modifier = modifier
-            .width(width)
-            .onGloballyPositioned { menuBounds = it.boundsInRoot() }
-            .graphicsLayer {
-                val a = anchor
-                val bounds = menuBounds
-                transformOrigin = if (a != null && a.width > 0f && a.height > 0f &&
-                    bounds.width > 0f && bounds.height > 0f
-                ) {
-                    TransformOrigin(
-                        ((a.center.x - bounds.left) / bounds.width).coerceIn(0f, 1f),
-                        ((a.center.y - bounds.top) / bounds.height).coerceIn(0f, 1f)
-                    )
-                } else {
-                    origin
-                }
-                val p = progress.value
-                scaleX = 0.68f + 0.32f * p
-                scaleY = 0.68f + 0.32f * p
-                alpha = p.coerceIn(0f, 1f)
-            }
-            .glass(
-                backdrop = backdrop,
-                shape = shape,
-                tint = pal.panelTint,
-                blurRadius = 20.dp,
-                lensHeight = 10.dp,
-                lensAmount = 22.dp,
-                enabled = LocalGlassEnabled.current
-            )
-            .clip(shape)
-            .tap(role = null) {}
-            .padding(vertical = 5.dp)
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxHeight)
-        ) {
-            items(entries) { entry ->
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xF20A0A0B)),
+        content = content
+    )
+}
+
+@Composable
+fun GlasmioGlassMenu(
+    entries: List<MenuEntry>,
+    onDismiss: () -> Unit,
+    visible: Boolean,
+    anchor: Rect?,
+    backdrop: io.github.neoruaa.glasmio.glass.render.Backdrop,
+    modifier: Modifier = Modifier,
+    width: Dp = 240.dp,
+    maxHeight: Dp? = null,
+    viewport: androidx.compose.ui.geometry.Rect? = null
+) {
+    // Small glass popup: wrap-content, morphs out of the trigger, no expansion.
+    val anchorBounds = anchor?.let {
+        androidx.compose.ui.geometry.Rect(it.left, it.top, it.right, it.bottom)
+    }
+    GlasmioMenu(
+        expanded = visible,
+        onExpandedChange = { if (!it) onDismiss() },
+        itemCount = entries.count { !it.header },
+        separatorCount = entries.count { it.header },
+        modifier = modifier,
+        backdrop = backdrop,
+        externalAnchorBounds = anchorBounds,
+        menuWidth = width,
+        anchor = {},
+        content = { menuBackdrop, close ->
+            entries.forEach { entry ->
                 if (entry.header) {
-                    Text(
-                        text = entry.label,
-                        color = pal.muted,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)
-                    )
+                    GlasmioMenuSeparator()
                 } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(rowHeight)
-                            .pressTap(enabled = entry.enabled && visible, role = Role.Button) {
-                                entry.onClick?.invoke()
-                                onDismiss()
-                            }
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (entry.icon != null) {
-                            Glyph(
-                                id = entry.icon,
-                                modifier = Modifier.size(17.dp),
-                                tint = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Text(
-                            text = entry.label,
-                            color = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (entry.checked != null) {
-                            Spacer(Modifier.width(6.dp))
-                            if (entry.checked) {
-                                Glyph(
-                                    id = Icons.check,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = pal.text
-                                )
-                            } else {
-                                Spacer(Modifier.size(16.dp))
-                            }
-                        }
-                    }
+                    GlasmioMenuItem(
+                        title = entry.label,
+                        onClick = {
+                            entry.onClick?.invoke()
+                            if (!entry.keepOpen) close()
+                        },
+                        systemName = entry.icon?.let { Icons.symbolFor[it] },
+                        enabled = entry.enabled,
+                        backdrop = menuBackdrop,
+                        checked = entry.checked
+                    )
                 }
             }
         }
-    }
+    )
 }
+
 
 /** Solid dark bottom sheet (#1C1C1E, 32dp top radius). No glass. */
 @Composable
@@ -1176,8 +1028,10 @@ fun PillButton(
         Text(
             text = text,
             color = if (enabled) textColor else textColor.copy(alpha = 0.5f),
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = GlasmioTheme.textStyles[
+                io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+            ],
             maxLines = 1
         )
     }
@@ -1189,28 +1043,12 @@ fun ToggleSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val knobOffset by animateDpAsState(
-        targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = appSpringDp(),
-        label = "switch-knob"
-    )
-    Box(
+    // Glasmio's native switch: draggable lens thumb, spring and haptics.
+    GlasmioSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
         modifier = modifier
-            .width(48.dp)
-            .height(28.dp)
-            .clip(CircleShape)
-            .background(if (checked) Blue else SwitchOff)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = knobOffset)
-                .align(Alignment.CenterStart)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
-    }
+    )
 }
 
 @Composable
@@ -1233,13 +1071,13 @@ fun DarkInputField(
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (value.isEmpty()) {
-                    Text(text = placeholder, color = Color.White.copy(alpha = 0.42f), fontSize = 16.sp)
+                    Text(text = placeholder, color = Color.White.copy(alpha = 0.42f), style = GlasmioTheme.textStyles.callout)
                 }
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    textStyle = GlasmioTheme.textStyles.callout.copy(color = Color.White),
                     cursorBrush = SolidColor(Blue),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1265,13 +1103,13 @@ fun DarkInputField(
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {
-                Text(text = placeholder, color = pal.text.copy(alpha = 0.42f), fontSize = 15.sp)
+                Text(text = placeholder, color = pal.text.copy(alpha = 0.42f), style = GlasmioTheme.textStyles.subheadline)
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
+                textStyle = GlasmioTheme.textStyles.subheadline.copy(color = pal.text),
                 cursorBrush = SolidColor(pal.text),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1288,114 +1126,19 @@ fun BoxScope.ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val animations = LocalAnimationsEnabled.current
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val progress = remember { Animatable(if (animations) 0f else 1f) }
-    var closing by remember { mutableStateOf(false) }
-    var scrimTarget by remember { mutableFloatStateOf(0f) }
-    val scrim by animateFloatAsState(
-        targetValue = scrimTarget,
-        animationSpec = if (animations) tween(durationMillis = 150) else snap(),
-        label = "delete-scrim"
-    )
-    LaunchedEffect(Unit) {
-        scrimTarget = 1f
-        if (animations) progress.animateTo(1f, appPopSpringSpec(true))
-    }
-    fun closeThen(after: () -> Unit) {
-        if (closing) return
-        closing = true
-        scrimTarget = 0f
-        scope.launch {
-            if (animations) progress.animateTo(0f, tween(150))
-            after()
-        }
-    }
-    androidx.activity.compose.BackHandler(enabled = true) {
-        closeThen(onDismiss)
-    }
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .imePadding()
-    ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.55f * scrim.coerceIn(0f, 1f)))
-                .tap(role = null) { closeThen(onDismiss) }
+    // Glasmio alert: UIKit's 404 ms critical spring, scale 1.2 -> 1, fade out.
+    GlasmioAlertDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        message = message,
+        buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", onDismiss, role = GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec(confirmLabel, onConfirm, role = GlasmioAlertButtonRole.Destructive)
         )
-        val shape = RoundedCornerShape(24.dp)
-        var cardBounds by remember { mutableStateOf(Rect.Zero) }
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth()
-                .onGloballyPositioned { cardBounds = it.boundsInRoot() }
-                .graphicsLayer {
-                    val width = size.width.coerceAtLeast(1f)
-                    val height = size.height.coerceAtLeast(1f)
-                    val ox = if (origin != null) origin.x - cardBounds.left else width / 2f
-                    val oy = if (origin != null) origin.y - cardBounds.top else height / 2f
-                    transformOrigin = TransformOrigin(
-                        (ox / width).coerceIn(0f, 1f),
-                        (oy / height).coerceIn(0f, 1f)
-                    )
-                    val p = progress.value
-                    scaleX = 0.68f + 0.32f * p
-                    scaleY = 0.68f + 0.32f * p
-                    alpha = p.coerceIn(0f, 1f)
-                }
-                .clip(shape)
-                .background(DialogColor)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
-                .tap(role = null) {}
-                .padding(horizontal = 22.dp, vertical = 22.dp)
-        ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = message,
-                color = MutedText,
-                fontSize = 14.sp,
-                lineHeight = 20.sp
-            )
-            Spacer(Modifier.height(20.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Cancel",
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .pressTap(role = Role.Button) { closeThen(onDismiss) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                PillButton(
-                    text = confirmLabel,
-                    background = Color.White,
-                    textColor = Color.Black,
-                    onClick = { closeThen(onConfirm) }
-                )
-            }
-        }
-    }
+    )
 }
 
-/** Solid album chooser used by Move to album from selection mode and the viewer. */
+/** Album chooser used by Move to album from selection mode and the viewer. */
 @Composable
 fun BoxScope.AlbumChooserDialog(
     title: String,
@@ -1407,101 +1150,74 @@ fun BoxScope.AlbumChooserDialog(
 ) {
     var newAlbum by remember { mutableStateOf("") }
     var handled by remember { mutableStateOf(false) }
-    val scroll = rememberScrollState()
-    SolidDialog(onDismiss = onDismiss, anchor = anchor) { close ->
-        fun chooseThenClose(name: String) {
-            if (!handled) {
-                handled = true
-                onChoose(name)
-                close()
-            }
+    fun chooseThenClose(name: String) {
+        if (!handled) {
+            handled = true
+            onChoose(name)
+            onDismiss()
         }
+    }
+    GlasmioBottomSheet(
+        onDismissRequest = onDismiss,
+        title = title,
+        skipPartiallyExpanded = false
+    ) {
         Text(
             text = title,
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
+            style = GlasmioTheme.typography.headlineSmall,
+            color = GlasmioTheme.colors.content,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         )
-        Spacer(Modifier.height(14.dp))
-        if (albums.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 210.dp)
-                    .verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                albums.forEach { album ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .pressTap(role = Role.Button) {
-                                chooseThenClose(album)
-                            }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Glyph(
+        if (albums.isEmpty()) {
+            GlasmioContentUnavailableView(
+                configuration = GlasmioContentUnavailableConfiguration.empty(
+                    text = "No albums yet",
+                    secondaryText = "Type a name below to make one."
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+            items(albums, key = { it }) { album ->
+                GlasmioListRow(
+                    title = album,
+                    onClick = { chooseThenClose(album) },
+                    leading = {
+                        AppIcon(
                             id = Icons.folder,
                             modifier = Modifier.size(18.dp),
-                            tint = Color.White.copy(alpha = 0.8f)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = album,
-                            color = Color.White,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            tint = GlasmioTheme.colors.secondaryContent
                         )
                     }
-                }
+                )
             }
-            Spacer(Modifier.height(14.dp))
-        } else {
-            Text(
-                text = "No albums yet. Type a name to make one.",
-                color = MutedText,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.height(12.dp))
         }
-        DarkInputField(
-            value = newAlbum,
-            onValueChange = { newAlbum = it },
-            placeholder = "New album name"
-        )
-        Spacer(Modifier.height(18.dp))
+        GlasmioAlertFieldGroup(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+        ) {
+            GlasmioAlertTextField(
+                value = androidx.compose.ui.text.input.TextFieldValue(newAlbum),
+                onValueChange = { newAlbum = it.text },
+                placeholder = "New album name"
+            )
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Cancel",
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .pressTap(role = Role.Button, onClick = { close() })
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            PillButton(
-                text = confirmLabel,
-                background = Blue,
-                textColor = Color.White,
-                enabled = newAlbum.isNotBlank(),
-                onClick = {
-                    if (newAlbum.isNotBlank()) chooseThenClose(newAlbum)
-                }
-            )
+            GlasmioButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+            Spacer(Modifier.width(10.dp))
+            GlasmioButton(
+                onClick = { if (newAlbum.isNotBlank()) chooseThenClose(newAlbum) },
+                enabled = newAlbum.isNotBlank()
+            ) {
+                Text(confirmLabel)
+            }
         }
     }
 }
@@ -1531,7 +1247,7 @@ fun gridViewportFraction(state: LazyGridState): Float {
  */
 @Composable
 fun BoxScope.GlassScrollPill(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     progress: () -> Float,
     viewportFraction: () -> Float,
     scrollable: Boolean,
@@ -1588,17 +1304,27 @@ fun BoxScope.GlassScrollPill(
                     }
                 }
                 .graphicsLayer { this.alpha = alpha }
-                .glass(
+        ) {
+            if (glassEnabled) {
+                GlassSurface(
+                    modifier = Modifier.matchParentSize(),
                     backdrop = backdrop,
                     shape = shape,
-                    tint = Color(0x66FFFFFF),
-                    blurRadius = 6.dp,
-                    lensHeight = 4.dp,
-                    lensAmount = 10.dp,
-                    enabled = glassEnabled
+                    style = GlassSurfaceStyle.Navigation
+                ) {}
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color(0x66FFFFFF), shape)
                 )
-                .clip(shape)
-                .border(0.75.dp, Color.White.copy(alpha = 0.32f), shape)
-        )
+            }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(shape)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.32f), shape)
+            )
+        }
     }
 }

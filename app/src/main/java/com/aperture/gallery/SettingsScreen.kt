@@ -1,5 +1,8 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -11,6 +14,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,13 +69,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private enum class SettingsMenu { SORT, EDIT }
 
@@ -203,10 +208,9 @@ private fun SettingsMain(
     BackHandler(enabled = openMenu == null) { onBack() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
+        // Page content recorded for Glasmio glass; the menus sample it from
+        // outside the recording.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
@@ -214,7 +218,8 @@ private fun SettingsMain(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             Column(
                 modifier = Modifier
@@ -305,8 +310,7 @@ private fun SettingsMain(
                     Text(
                         text = "Private items are moved into app-private vault storage (hidden from other gallery apps). They are not separately encrypted, and uninstalling/clearing app data can remove them.",
                         color = pal.muted,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     )
                 }
@@ -344,7 +348,7 @@ private fun SettingsMain(
                 Text(
                     text = "Aperture ${currentVersionName(context)}",
                     color = pal.text.copy(alpha = 0.35f),
-                    fontSize = 12.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .padding(bottom = 4.dp)
@@ -355,14 +359,14 @@ private fun SettingsMain(
 
 
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 96.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "Settings",
             statusTop = statusTop,
             onBack = onBack
@@ -375,8 +379,7 @@ private fun SettingsMain(
                 end = 16.dp
             )
 
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(
                     label = "Newest at bottom",
@@ -391,11 +394,10 @@ private fun SettingsMain(
             ),
             onDismiss = { openMenu = null },
             visible = openMenu == SettingsMenu.SORT,
-            modifier = menuModifier(sortRect),
-            origin = TransformOrigin(1f, 0f)
+            anchor = sortRect,
+            backdrop = pageBackdrop
         )
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = EditSaving.entries.map { option ->
                 MenuEntry(
                     label = option.label,
@@ -405,9 +407,9 @@ private fun SettingsMain(
             },
             onDismiss = { openMenu = null },
             visible = openMenu == SettingsMenu.EDIT,
-            modifier = menuModifier(editRect),
-            width = 220.dp,
-            origin = TransformOrigin(1f, 0f)
+            anchor = editRect,
+            backdrop = pageBackdrop,
+            width = 220.dp
         )
 
         val ur = updateResult
@@ -475,7 +477,13 @@ private fun PrivateLockSetupScreen(
 
     BackHandler { onBack() }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
+    // Record only the lock screen's own solid background into a local backdrop and draw the
+    // content above it, so the glass controls never sample the gallery behind the screen.
+    io.github.neoruaa.glasmio.glass.GlasmioBackdropHost(
+        sampledColor = io.github.neoruaa.glasmio.core.GlasmioTheme.colors.groupedBackground,
+        modifier = Modifier.fillMaxSize()
+    ) {
+    Box(modifier = Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -484,18 +492,19 @@ private fun PrivateLockSetupScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("‹", color = pal.text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                io.github.neoruaa.glasmio.ui.GlasmioIconButton(onClick = onBack) {
+                    AppIcon(
+                        id = Icons.back,
+                        modifier = Modifier.size(18.dp),
+                        tint = io.github.neoruaa.glasmio.core.GlasmioTheme.colors.content
+                    )
                 }
                 Spacer(Modifier.weight(1f))
-                Text("Private lock", color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Private lock",
+                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    color = io.github.neoruaa.glasmio.core.GlasmioTheme.colors.content
+                )
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.width(40.dp))
             }
@@ -503,34 +512,22 @@ private fun PrivateLockSetupScreen(
             Spacer(Modifier.height(22.dp))
 
             // Top filter
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(4.dp)
-            ) {
-                listOf("pin" to "PIN", "password" to "Password").forEach { (key, label) ->
-                    val selected = mode == key
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable { mode = key; resetEntry() }
-                            .padding(horizontal = 22.dp, vertical = 10.dp)
-                    ) {
-                        Text(label, color = if (selected) pal.text else pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
+            GlasmioSegmentedControl(
+                items = listOf("pin" to "PIN", "password" to "Password"),
+                selected = mode,
+                onSelected = { mode = it; resetEntry() },
+                modifier = Modifier.width(220.dp),
+                height = 34.dp
+            )
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).clickable { state.setPrivateLockDevice(); onBack() }.padding(horizontal = 14.dp, vertical = 8.dp)
-                ) { Text("Use device lock", color = pal.muted, fontSize = 12.sp) }
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).clickable { state.setPrivateLockNone(); onBack() }.padding(horizontal = 14.dp, vertical = 8.dp)
-                ) { Text("No lock", color = pal.muted, fontSize = 12.sp) }
+                io.github.neoruaa.glasmio.ui.GlasmioButton(
+                    onClick = { state.setPrivateLockDevice(); onBack() }
+                ) { Text("Use device lock") }
+                io.github.neoruaa.glasmio.ui.GlasmioButton(
+                    onClick = { state.setPrivateLockNone(); onBack() }
+                ) { Text("No lock") }
             }
 
             Spacer(Modifier.height(28.dp))
@@ -555,7 +552,8 @@ private fun PrivateLockSetupScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             if (step == 1) "Enter ${pinLength}-digit PIN" else "Confirm PIN",
-                            color = pal.muted, fontSize = 14.sp
+                            color = pal.muted,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                         )
                         Spacer(Modifier.height(10.dp))
                         val activePin = if (step == 1) pin else confirmPin
@@ -572,7 +570,11 @@ private fun PrivateLockSetupScreen(
                                         .clickable { pinLength = len; resetEntry() }
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
-                                    Text("$len digits", color = if (selected) pal.text else pal.muted, fontSize = 13.sp)
+                                    Text(
+                                        "$len digits",
+                                        color = if (selected) pal.text else pal.muted,
+                                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
+                                    )
                                 }
                             }
                         }
@@ -617,7 +619,11 @@ private fun PrivateLockSetupScreen(
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Text("Set a password for your private folder.", color = pal.muted, fontSize = 14.sp)
+                        Text(
+                            "Set a password for your private folder.",
+                            color = pal.muted,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
+                        )
                         Spacer(Modifier.height(18.dp))
                         GlassyPasswordField(value = password, placeholder = "Password", onValueChange = { password = it; error = null }, modifier = Modifier.focusRequester(focusRequester))
                         Spacer(Modifier.height(12.dp))
@@ -638,7 +644,14 @@ private fun PrivateLockSetupScreen(
                                 .padding(vertical = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Save password", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Save password",
+                                color = Color.White,
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                ]
+                            )
                         }
                     }
                 }
@@ -646,9 +659,10 @@ private fun PrivateLockSetupScreen(
 
             if (error != null) {
                 Spacer(Modifier.height(14.dp))
-                Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                Text(error ?: "", color = Color(0xFFFF6B6B), style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote)
             }
         }
+    }
     }
 }
 
@@ -665,7 +679,7 @@ private fun GlassyPasswordField(
         onValueChange = onValueChange,
         singleLine = true,
         modifier = modifier,
-        textStyle = androidx.compose.ui.text.TextStyle(color = pal.text, fontSize = 16.sp),
+        textStyle = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.callout.copy(color = pal.text),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(pal.text),
         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
         decorationBox = { inner ->
@@ -676,7 +690,7 @@ private fun GlassyPasswordField(
                     .background(Color.White.copy(alpha = 0.08f))
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
-                if (value.isEmpty()) Text(placeholder, color = pal.muted, fontSize = 15.sp)
+                if (value.isEmpty()) Text(placeholder, color = pal.muted, style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline)
                 inner()
             }
         }
@@ -713,45 +727,17 @@ private fun UpdateResultDialog(
             actionUrl = null
         }
     }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF171718))
-                .padding(20.dp)
-        ) {
-            Text(title, color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            Text(body, color = pal.muted, fontSize = 14.sp, lineHeight = 20.sp)
-            Spacer(Modifier.height(18.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text(
-                    text = "Close",
-                    color = pal.muted,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-                if (actionLabel != null && actionUrl != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = actionLabel,
-                        color = Blue,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onOpenUrl(actionUrl) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
+    GlasmioAlertDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        message = body,
+        buttons = buildList {
+            add(GlasmioAlertButtonSpec("Close", onDismiss, role = GlasmioAlertButtonRole.Cancel))
+            if (actionLabel != null && actionUrl != null) {
+                add(GlasmioAlertButtonSpec(actionLabel, { onOpenUrl(actionUrl) }))
             }
         }
-    }
+    )
 }
 
 @Composable
@@ -766,17 +752,16 @@ private fun AboutScreen(
     val version = remember { currentVersionName(context) }
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
-            drawContent()
-        }
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             Column(
                 modifier = Modifier
@@ -803,29 +788,26 @@ private fun AboutScreen(
                 Text(
                     text = "Aperture",
                     color = Color.White,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.largeTitle
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Version: $version",
                     color = MutedText,
-                    fontSize = 14.sp
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                 )
                 Spacer(Modifier.height(18.dp))
                 Text(
                     text = "Your photos and videos, kept local.",
                     color = pal.text.copy(alpha = 0.88f),
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "No account. No cloud uploads. No ads.",
                     color = pal.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(26.dp))
@@ -849,8 +831,7 @@ private fun AboutScreen(
                 Text(
                     text = "made with love 💗",
                     color = pal.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
                     textAlign = TextAlign.Center
                 )
             }
@@ -858,13 +839,13 @@ private fun AboutScreen(
 
 
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 96.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "About Aperture",
             statusTop = statusTop,
             onBack = onBack
@@ -882,17 +863,16 @@ private fun AboutSubScreen(
     val navBottom = navBottomPadding()
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
-            drawContent()
-        }
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             Column(
                 modifier = Modifier
@@ -900,38 +880,41 @@ private fun AboutSubScreen(
                     .verticalScroll(scrollState)
                     .padding(start = 22.dp, end = 22.dp, top = statusTop + 90.dp, bottom = navBottom + 32.dp)
             ) {
-                val bodyStyle = 15.sp
-                val line = 22.sp
+                val bodyStyle = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.body
                 val body = pal.text.copy(alpha = 0.86f)
                 when (page) {
                     AboutSubPage.AGREEMENT -> {
                         Paragraph(
                             "Use Aperture only with photos and videos you have the right to view and change.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                         Paragraph(
                             "Aperture is provided as it is, without warranty. You are responsible for anything you delete, move, rename, convert or share.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                     }
                     AboutSubPage.PRIVACY -> {
                         Paragraph(
                             "Everything stays on this device. Your photos, videos, settings and lists are not uploaded, and no data is collected.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                         Paragraph(
                             "No account, analytics, ads, crash reports or location tracking. The network is used only when you open a link or an external app, which follows its own privacy policy.",
-                            body, bodyStyle, line
+                            body, bodyStyle
                         )
                     }
                     AboutSubPage.LICENCES -> {
                         Paragraph(
-                            "Jetpack Compose, Coil and Backdrop (AndroidLiquidGlass) are used under the Apache License 2.0.",
-                            body, bodyStyle, line
+                            "Jetpack Compose, Coil and Glasmio (UI/glass components) are used under the Apache License 2.0.",
+                            body, bodyStyle
                         )
                         Paragraph(
-                            "UI icons from Phosphor Icons (MIT License). The Aperture launcher mark and Google Photos brand mark are original vectors.",
-                            body, bodyStyle, line
+                            "UI icons use SF Symbols via Glasmio/SFCompose (Apache License 2.0). SF Symbols are provided by Apple Inc. under Apple's terms; no SF Pro font is bundled.",
+                            body, bodyStyle
+                        )
+                        Paragraph(
+                            "The Aperture launcher mark and Google Photos brand mark are original vectors.",
+                            body, bodyStyle
                         )
                     }
                 }
@@ -940,13 +923,13 @@ private fun AboutSubScreen(
 
 
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 96.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = page.title,
             statusTop = statusTop,
             onBack = onBack
@@ -955,12 +938,11 @@ private fun AboutSubScreen(
 }
 
 @Composable
-private fun Paragraph(text: String, color: Color, size: androidx.compose.ui.unit.TextUnit, line: androidx.compose.ui.unit.TextUnit) {
+private fun Paragraph(text: String, color: Color, style: androidx.compose.ui.text.TextStyle) {
     Text(
         text = text,
         color = color,
-        fontSize = size,
-        lineHeight = line,
+        style = style,
         modifier = Modifier.padding(bottom = 14.dp)
     )
 }
@@ -972,25 +954,19 @@ private fun SectionLabel(text: String) {
     Text(
         text = text,
         color = pal.muted,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.7.sp,
+        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+            io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+        ],
         modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 8.dp)
     )
 }
 
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    val pal = LocalPalette.current
-    val shape = RoundedCornerShape(24.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(pal.card)
-            .border(1.dp, pal.divider, shape),
-        content = content
-    )
+    // Glasmio's grouped table: iOS card frame, continuous corners, material
+    // context for rows and lenses.
+    GlasmioGroupedList(content = content)
 }
 
 @Composable
@@ -1015,52 +991,28 @@ private fun SettingsNavRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val pal = LocalPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .pressTap(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Glyph(
-                id = icon,
-                modifier = Modifier.size(24.dp),
-                tint = if (untintedIcon) Color.Unspecified else pal.text
+    GlasmioListRow(
+        title = title,
+        modifier = modifier,
+        detail = value,
+        onClick = onClick,
+        trailing = {
+            AppIcon(
+                id = trailingIcon,
+                modifier = Modifier.size(18.dp),
+                tint = LocalPalette.current.muted.copy(alpha = 0.75f)
             )
-            Spacer(Modifier.width(12.dp))
+        },
+        leading = icon?.let {
+            {
+                AppIcon(
+                    id = it,
+                    modifier = Modifier.size(24.dp),
+                    tint = if (untintedIcon) Color.Unspecified else LocalPalette.current.text
+                )
+            }
         }
-        Text(
-            text = title,
-            color = pal.text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 20.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        if (value != null) {
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = value,
-                color = pal.muted,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 170.dp)
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Glyph(
-            id = trailingIcon,
-            modifier = Modifier.size(18.dp),
-            tint = pal.muted.copy(alpha = 0.75f)
-        )
-    }
+    )
 }
 
 @Composable
@@ -1082,9 +1034,7 @@ private fun ToggleRow(
             Text(
                 text = title,
                 color = pal.text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 20.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1092,8 +1042,7 @@ private fun ToggleRow(
                 Text(
                     text = subtitle,
                     color = pal.muted,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)

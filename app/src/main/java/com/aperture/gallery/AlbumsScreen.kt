@@ -1,5 +1,20 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateBounds
@@ -97,21 +112,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -194,10 +203,15 @@ fun AlbumsScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
+        // Page content recorded for Glasmio glass; the menus sample it from
+        // outside the recording so they never sample themselves.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
+        ) {
 
         AlbumsContent(
             state = state,
@@ -213,7 +227,6 @@ fun AlbumsScreen(
             contentScroll = contentScroll,
             onViewportHeight = { contentViewportHeight = it },
             coverBounds = coverBounds,
-            backdrop = backdrop,
             onAdjustClick = { rect ->
                 adjustRect = rect
                 adjustOpen = !adjustOpen
@@ -226,12 +239,6 @@ fun AlbumsScreen(
             onOpenQuickType = onOpenQuickType
         )
 
-        ProgressiveBlurHeader(
-            backdrop = backdrop,
-            height = statusTop + 104.dp,
-            visible = blurVisible,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -245,8 +252,20 @@ fun AlbumsScreen(
                 )
         )
 
+        }
+
+        // Outside the recorded page: the progressive blur samples the albums, not itself.
+        ProgressiveBlurHeader(
+            backdrop = pageBackdrop,
+            height = statusTop + 104.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Drawn outside the recorded page so its glass samples the albums below,
+        // never itself.
         MainTopBar(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "Albums",
             statusTop = statusTop,
             onMenuClick = { menuOpen = true },
@@ -258,45 +277,66 @@ fun AlbumsScreen(
             onMenuBounds = { menuAnchor = it }
         )
 
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(label = "Settings", onClick = onOpenSettings)
             ),
             onDismiss = { menuOpen = false },
             visible = menuOpen,
             anchor = menuAnchor,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = statusTop + 68.dp, end = 16.dp),
+            backdrop = pageBackdrop,
             width = 190.dp
         )
 
-        GlassMenu(
-            backdrop = backdrop,
-            entries = albums.all.map { album ->
-                val isPinned = album.key in albums.pinned.map { it.key }
-                MenuEntry(
-                    label = album.name,
-                    checked = isPinned,
-                    onClick = {
-                        state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
+        // A sheet handles the long pinned-albums list better than a popup,
+        // same as Move to album. It stays open while toggling.
+        if (adjustOpen) {
+            GlasmioBottomSheet(
+                onDismissRequest = { adjustOpen = false },
+                fitContent = true,
+            ) {
+                // Action sheet without icons; the checkmark is the pinned state.
+                GlasmioActionSheetContent("Pinned albums") {
+                    val pinnedKeys = remember(albums.pinned) { albums.pinned.map { it.key }.toSet() }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = maxAdjustHeight)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(Color(0xF20A0A0B))
+                    ) {
+                        itemsIndexed(albums.all, key = { _, album -> album.key }) { index, album ->
+                            val isPinned = album.key in pinnedKeys
+                            GlasmioListRow(
+                                title = album.name,
+                                showTopSeparator = index != 0,
+                                onClick = {
+                                    state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
+                                },
+                                trailing = {
+                                    if (isPinned) {
+                                        AppIcon(
+                                            id = Icons.check,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
-                )
-            },
-            onDismiss = { adjustOpen = false },
-            visible = adjustOpen,
-            anchor = adjustRect,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(
-                    top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
-                    end = 16.dp
-                ),
-            width = 220.dp,
-            maxHeight = maxAdjustHeight,
-            origin = TransformOrigin(1f, 0f)
-        )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(Color(0xF20A0A0B))
+                    ) {
+                        GlasmioListRow("Done", onClick = { adjustOpen = false })
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -315,7 +355,6 @@ private fun AlbumsContent(
     contentScroll: androidx.compose.foundation.ScrollState,
     onViewportHeight: (Int) -> Unit,
     coverBounds: MutableMap<String, Rect>,
-    backdrop: LayerBackdrop,
     onAdjustClick: (Rect) -> Unit,
     onOpenAlbum: (Album, Rect?) -> Unit,
     onOpenMoreAlbums: () -> Unit,
@@ -343,7 +382,6 @@ private fun AlbumsContent(
             .fillMaxSize()
             .onSizeChanged { onViewportHeight(it.height) }
             .onGloballyPositioned { containerRoot = it.boundsInRoot() }
-            .layerBackdrop(backdrop)
             .verticalScroll(contentScroll, enabled = !isDraggingAlbum)
             .padding(top = topPad, bottom = bottomPad)
             .graphicsLayer { alpha = contentFade.value }
@@ -358,15 +396,16 @@ private fun AlbumsContent(
             Text(
                 text = "Pinned",
                 color = pal.text,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = "Adjust",
                 color = Blue,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ],
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .onGloballyPositioned { adjustBounds = it.boundsInRoot() }
@@ -403,7 +442,7 @@ private fun AlbumsContent(
                         Text(
                             text = if (searching) "No matching albums" else "No more albums",
                             color = pal.muted,
-                            fontSize = 14.sp,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     } else {
@@ -438,9 +477,10 @@ private fun AlbumsContent(
                         Text(
                             text = "Media types",
                             color = pal.muted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.9.sp,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+                                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                            ],
                             modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
                         )
                         SettingsCardShell(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -462,9 +502,10 @@ private fun AlbumsContent(
                     Text(
                         text = "More",
                         color = pal.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.9.sp,
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                            io.github.neoruaa.glasmio.core.IosTextStyle.Caption1,
+                            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                        ],
                         modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
                     )
                     SettingsCardShell(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -513,12 +554,11 @@ private fun SectionHeader(
         Text(
             text = title,
             color = pal.text,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3,
             modifier = Modifier.weight(1f)
         )
         if (showChevron) {
-            Glyph(
+            AppIcon(
                 id = Icons.chevronRight,
                 modifier = Modifier.size(20.dp),
                 tint = pal.muted
@@ -580,7 +620,7 @@ private fun CardRow(
             .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier.size(20.dp),
             tint = pal.text
@@ -589,8 +629,7 @@ private fun CardRow(
         Text(
             text = label,
             color = pal.text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -599,12 +638,12 @@ private fun CardRow(
             Text(
                 text = trailing,
                 color = pal.muted,
-                fontSize = 14.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                 modifier = Modifier.padding(start = 12.dp)
             )
         }
         if (showChevron) {
-            Glyph(
+            AppIcon(
                 id = Icons.chevronRight,
                 modifier = Modifier
                     .padding(start = 4.dp)
@@ -660,7 +699,7 @@ fun AlbumCard(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Glyph(
+                    AppIcon(
                         id = albumIcon(album.key),
                         modifier = Modifier.size(34.dp),
                         tint = Color.White.copy(alpha = 0.42f)
@@ -677,8 +716,10 @@ fun AlbumCard(
         Text(
             text = album.name,
             color = pal.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+            ],
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -691,7 +732,7 @@ fun AlbumCard(
                 String.format(Locale.US, "%,d", album.items.size)
             },
             color = pal.muted,
-            fontSize = 11.5.sp,
+            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
             maxLines = 1,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -960,112 +1001,32 @@ fun NewAlbumDialog(
     onCreated: (String) -> Unit,
     anchor: Rect? = null
 ) {
-    val animations = LocalAnimationsEnabled.current
-    val scope = rememberCoroutineScope()
-    val progress = remember { Animatable(if (animations) 0f else 1f) }
-    var closing by remember { mutableStateOf(false) }
-    var cardBounds by remember { mutableStateOf(Rect.Zero) }
-    var scrimTarget by remember { mutableFloatStateOf(0f) }
-    val scrim by animateFloatAsState(
-        targetValue = scrimTarget,
-        animationSpec = if (animations) tween(durationMillis = 150) else snap(),
-        label = "new-album-scrim"
-    )
-    LaunchedEffect(Unit) {
-        scrimTarget = 1f
-        if (animations) progress.animateTo(1f, appPopSpringSpec(true))
-    }
-    fun closeThen(after: () -> Unit) {
-        if (closing) return
-        closing = true
-        scrimTarget = 0f
-        scope.launch {
-            if (animations) progress.animateTo(0f, tween(150))
-            after()
-        }
-    }
-    BackHandler(enabled = true) { closeThen(onDismiss) }
-    Box(modifier = Modifier.fillMaxSize().imePadding()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.55f * scrim.coerceIn(0f, 1f)))
-                .tap(role = null) { closeThen(onDismiss) }
+    var name by remember { mutableStateOf("") }
+    val cleaned = cleanAlbumName(name)
+    val valid = cleaned.isNotEmpty() && !state.albumNameExists(cleaned)
+    // Glasmio input alert.
+    GlasmioAlertDialog(
+        onDismissRequest = onDismiss,
+        title = "New album",
+        buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", onDismiss, role = GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec(
+                "Save",
+                {
+                    if (valid && state.addEmptyAlbum(cleaned)) {
+                        onCreated(cleaned)
+                    }
+                },
+                enabled = valid
+            )
         )
-        val shape = RoundedCornerShape(24.dp)
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth()
-                .onGloballyPositioned { cardBounds = it.boundsInRoot() }
-                .graphicsLayer {
-                    val w = size.width.coerceAtLeast(1f)
-                    val h = size.height.coerceAtLeast(1f)
-                    val a = anchor
-                    val bounds = cardBounds
-                    transformOrigin = if (a != null && a.width > 0f && a.height > 0f &&
-                        bounds.width > 0f && bounds.height > 0f
-                    ) {
-                        TransformOrigin(
-                            ((a.center.x - bounds.left) / w).coerceIn(0f, 1f),
-                            ((a.center.y - bounds.top) / h).coerceIn(0f, 1f)
-                        )
-                    } else {
-                        TransformOrigin(0.5f, 0.5f)
-                    }
-                    val p = progress.value
-                    scaleX = 0.68f + 0.32f * p
-                    scaleY = 0.68f + 0.32f * p
-                    alpha = p.coerceIn(0f, 1f)
-                }
-                .clip(shape)
-                .background(DialogColor)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
-                .tap(role = null) {}
-                .padding(horizontal = 22.dp, vertical = 22.dp)
-        ) {
-            var name by remember { mutableStateOf("") }
-            val cleaned = cleanAlbumName(name)
-            val valid = cleaned.isNotEmpty() && !state.albumNameExists(cleaned)
-            Text(
-                text = "New album",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
+    ) {
+        GlasmioAlertFieldGroup {
+            GlasmioAlertTextField(
+                value = androidx.compose.ui.text.input.TextFieldValue(name),
+                onValueChange = { name = it.text },
+                placeholder = "Enter an album name"
             )
-            Spacer(Modifier.height(16.dp))
-            DarkInputField(
-                value = name,
-                onValueChange = { name = it },
-                placeholder = "Enter an album name",
-                underline = true
-            )
-            Spacer(Modifier.height(22.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PillButton(
-                    text = "Cancel",
-                    background = Color(0xFF3A3A3C),
-                    textColor = Color.White,
-                    onClick = { closeThen(onDismiss) }
-                )
-                Spacer(Modifier.width(10.dp))
-                PillButton(
-                    text = "Save",
-                    background = Blue,
-                    textColor = Color.White,
-                    enabled = valid,
-                    onClick = {
-                        if (valid && state.addEmptyAlbum(cleaned)) {
-                            closeThen { onCreated(cleaned) }
-                        }
-                    }
-                )
-            }
         }
     }
 }
@@ -1113,67 +1074,54 @@ fun AlbumsCustomSheet(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Color.Black.copy(alpha = 0.5f * sheetIn.value.coerceIn(0f, 1f))
-                )
-                .tap(role = null) { closeThen() }
-        )
-        val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .clip(shape)
-                .background(DialogColor)
-                .tap(role = null) {}
-                .graphicsLayer {
-                    translationY = (1f - sheetIn.value.coerceIn(0f, 1f)) * size.height
-                }
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 14.dp, bottom = 18.dp)
+        // Glasmio sheet: drag to dismiss, glass material, safe insets.
+        GlasmioBottomSheet(
+            onDismissRequest = { closeThen() },
+            title = "Custom",
+            fitContent = true,
+            // Keep list swipes inside the list: the sheet only dismisses on
+            // the grabber or an explicit downward drag from its top edge.
+            prefersScrollingExpandsWhenScrolledToEdge = false
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "Cancel",
-                    background = Color(0xFF3A3A3C),
-                    textColor = Color.White,
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                GlasmioButton(
                     onClick = { closeThen() },
                     modifier = Modifier.align(Alignment.CenterStart)
-                )
+                ) {
+                    Text("Cancel")
+                }
                 Text(
                     text = "Custom",
                     color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.headline,
                     modifier = Modifier.align(Alignment.Center)
                 )
-                PillButton(
-                    text = "Done",
-                    background = Blue,
-                    textColor = Color.White,
+                GlasmioButton(
                     onClick = {
                         state.saveSectionOrder(working)
                         state.saveSectionHidden(hidden)
                         closeThen()
                     },
+                    emphasis = GlassEmphasis.Prominent,
                     modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                ) {
+                    Text("Done")
+                }
             }
+            Spacer(Modifier.height(12.dp))
             Spacer(Modifier.height(12.dp))
             Text(
                 text = "Sort albums by custom order or hide albums",
                 color = MutedText,
-                fontSize = 13.5.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
             )
             val cardShape = RoundedCornerShape(20.dp)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 20.dp)
                     .height((working.size * 56 + 8).dp)
                     .clip(cardShape)
                     .background(Color(0xFF111113)),
@@ -1236,7 +1184,7 @@ fun AlbumsCustomSheet(
                                 },
                             contentAlignment = Alignment.CenterStart
                         ) {
-                            Glyph(
+                            AppIcon(
                                 id = Icons.dragHandle,
                                 modifier = Modifier.size(22.dp),
                                 tint = MutedText
@@ -1246,8 +1194,7 @@ fun AlbumsCustomSheet(
                         Text(
                             text = labelOf(section),
                             color = Color.White,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Medium,
+                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                             modifier = Modifier.weight(1f)
                         )
                         Box(
@@ -1271,7 +1218,7 @@ fun AlbumsCustomSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!isHidden) {
-                                    Glyph(
+                                    AppIcon(
                                         id = Icons.check,
                                         modifier = Modifier.size(15.dp),
                                         tint = Color.White
@@ -1322,16 +1269,15 @@ fun MoreAlbumsScreen(
         )
     }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { viewportHeight = it.height }
                 .onGloballyPositioned { containerRoot = it.boundsInRoot() }
-                .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
                 .verticalScroll(scrollState, enabled = !isDraggingAlbum)
                 .padding(top = statusTop + 84.dp, bottom = navBottom + 28.dp)
         ) {
@@ -1349,13 +1295,13 @@ fun MoreAlbumsScreen(
             )
         }
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 88.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "More albums",
             statusTop = statusTop,
             onBack = onBack
@@ -1393,21 +1339,20 @@ fun CleanupScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
                 .padding(top = statusTop + 88.dp)
         ) {
             Text(
                 text = if (suggestions.isEmpty()) "Nothing to clean up"
                 else "${formatSize(total)} can be reclaimed · ${suggestions.size} items over 10 MB",
                 color = pal.muted,
-                fontSize = 13.5.sp,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
             )
             if (suggestions.isEmpty()) {
@@ -1418,7 +1363,7 @@ fun CleanupScreen(
                     Text(
                         text = "No photos or videos over 10 MB.",
                         color = pal.muted,
-                        fontSize = 15.sp
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                     )
                 }
             } else {
@@ -1454,7 +1399,7 @@ fun CleanupScreen(
             }
         }
         GlassScrollPill(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             progress = { gridScrollProgress(gridState) },
             viewportFraction = { gridViewportFraction(gridState) },
             scrollable = suggestions.isNotEmpty() &&
@@ -1465,13 +1410,13 @@ fun CleanupScreen(
             endPadding = 4.dp
         )
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 88.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "Cleanup suggestions",
             statusTop = statusTop,
             onBack = onBack
@@ -1544,14 +1489,13 @@ fun TrashScreen(
     BackHandler(enabled = state.selecting) { state.clearSelection() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             AnimatedVisibility(
                 visible = state.trashed.isEmpty(),
@@ -1566,8 +1510,7 @@ fun TrashScreen(
                 Text(
                     text = "There are no deleted items.",
                     color = pal.muted,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
                 )
             }
             if (state.trashed.isNotEmpty()) {
@@ -1670,7 +1613,7 @@ fun TrashScreen(
             }
         }
         GlassScrollPill(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             progress = { gridScrollProgress(gridState) },
             viewportFraction = { gridViewportFraction(gridState) },
             scrollable = state.trashed.isNotEmpty() &&
@@ -1681,13 +1624,13 @@ fun TrashScreen(
             endPadding = 4.dp
         )
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 88.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = if (state.selecting) "${selected.size} selected" else "Recently deleted",
             statusTop = statusTop,
             onBack = {
@@ -1708,34 +1651,48 @@ fun TrashScreen(
                     .navigationBarsPadding()
                     .onGloballyPositioned { actionBarRect = it.boundsInRoot() }
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PillButton(
-                    text = if (state.selecting) "Delete (${targets.size})" else "Delete all",
-                    background = Color(0xFFFF453A),
-                    textColor = Color.White,
-                    enabled = enabled,
-                    onClick = {
-                        if (targets.isNotEmpty()) {
-                            pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
-                            pendingDelete = targets
-                        }
-                    }
-                )
-                Spacer(Modifier.width(10.dp))
-                PillButton(
-                    text = if (state.selecting) "Restore (${targets.size})" else "Restore all",
-                    background = Color.White,
-                    textColor = Color.Black,
-                    enabled = enabled,
+                // Destructive: solid red capsule with white text.
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (enabled) Color(0xFFFF453A) else Color(0xFFFF453A).copy(alpha = 0.30f)
+                        )
+                        .pressTap(enabled = enabled, role = Role.Button) {
+                            if (targets.isNotEmpty()) {
+                                pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
+                                pendingDelete = targets
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (state.selecting) "Delete (${targets.size})" else "Delete all",
+                        color = Color.White,
+                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                            io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                        ]
+                    )
+                }
+                GlasmioButton(
                     onClick = {
                         if (targets.isNotEmpty()) {
                             if (state.selecting) state.clearSelection()
                             onRestore(targets)
                         }
-                    }
-                )
+                    },
+                    enabled = enabled,
+                    emphasis = GlassEmphasis.Prominent,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (state.selecting) "Restore (${targets.size})" else "Restore all")
+                }
             }
         }
         if (pendingDelete.isNotEmpty()) {
@@ -1774,7 +1731,7 @@ fun MediaGridTile(
 ) {
     val context = LocalContext.current
     val request = remember(item.id, item.uri) {
-        ImageRequest.Builder(context).data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri).size(THUMB_PX).build()
+        ImageRequest.Builder(context).data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri).size(ALBUM_COVER_PX).build()
     }
     val gesture = if (onLongClick != null) {
         Modifier.longPressTap(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
@@ -1804,7 +1761,7 @@ fun MediaGridTile(
                     .background(Color.Black.copy(alpha = 0.6f)),
                 contentAlignment = Alignment.Center
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.play,
                     modifier = Modifier.size(11.dp),
                     tint = Color.White
@@ -1815,8 +1772,10 @@ fun MediaGridTile(
             Text(
                 text = formatSize(item.size),
                 color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Caption2,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ],
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
@@ -1842,7 +1801,7 @@ fun MediaGridTile(
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
-                    Glyph(
+                    AppIcon(
                         id = Icons.check,
                         modifier = Modifier.size(14.dp),
                         tint = Color.Black

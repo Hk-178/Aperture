@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -104,24 +105,27 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.content.FileProvider
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.toBitmap
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.CoroutineScope
@@ -366,14 +370,13 @@ private fun AppLockScreen(onUnlock: () -> Unit) {
             Text(
                 text = "Aperture is locked",
                 color = pal.text,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Use your device screen lock to continue",
                 color = pal.muted,
-                fontSize = 14.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
             )
             Spacer(Modifier.height(24.dp))
             Box(
@@ -383,7 +386,14 @@ private fun AppLockScreen(onUnlock: () -> Unit) {
                     .clickable(onClick = onUnlock)
                     .padding(horizontal = 22.dp, vertical = 12.dp)
             ) {
-                Text(text = "Unlock", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = "Unlock",
+                    color = pal.text,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                    ]
+                )
             }
         }
     }
@@ -404,7 +414,11 @@ private fun ApertureApp(
     var crashText by remember { mutableStateOf(ApertureApplication.readAndDeleteCrash(context)) }
     val crash = crashText
     if (crash != null) {
-        CrashReportScreen(text = crash, onDismiss = { crashText = null })
+        // The crash screen draws AppIcon/SfIcon, which needs Glasmio's theme
+        // locals; without them a crash would crash the report screen too.
+        ApertureTheme(DarkPalette) {
+            CrashReportScreen(text = crash, onDismiss = { crashText = null })
+        }
         return
     }
     CompositionLocalProvider(
@@ -1069,7 +1083,7 @@ private fun AppContent(
                     async {
                         val request = ImageRequest.Builder(context)
                             .data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri)
-                            .size(THUMB_PX)
+                            .size(ALBUM_COVER_PX)
                             .memoryCacheKey(mediaMemoryKey(item))
                             .build()
                         val bitmap = runCatching {
@@ -1228,19 +1242,19 @@ private fun AppContent(
     }
     val supportsGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     CompositionLocalProvider(LocalGlassEnabled provides (!backgroundCovered && supportsGlass)) {
+    // Single backdrop for tab content: default for Glasmio menus/sheets and for
+    // bottom-bar side buttons (which sit outside the AnimatedContent recording).
+    // Screens record their own local backdrops for top bars so buttons don't
+    // sample themselves.
+    val glasmioBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
+    GlasmioBackdropProvider(glasmioBackdrop) {
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
-            drawContent()
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = tab,
+                modifier = Modifier
+                    .glassBackdropSource(glasmioBackdrop)
+                    .trackBackdropPosition(glasmioBackdrop),
                 transitionSpec = {
                     val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                     if (animations) {
@@ -1311,52 +1325,85 @@ private fun AppContent(
 
         // Bottom popups for the Photos tab. Kept composed while closing so they can shrink
         // back into their trigger buttons; each pops out of the button bounds it belongs to.
-        GlassMenu(
-            backdrop = backdrop,
-            entries = listOf(
-                MenuEntry(label = "Select", onClick = { state.startSelecting() }),
-                MenuEntry(label = "View", header = true),
-                MenuEntry(
-                    label = "Immersive",
-                    checked = state.immersive,
-                    onClick = { state.updateImmersive(true) }
-                ),
-                MenuEntry(
-                    label = "By date",
-                    checked = !state.immersive,
-                    onClick = { state.updateImmersive(false) }
-                )
-            ),
-            onDismiss = { photosMenu = null },
-            visible = showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT,
-            anchor = leftNavBounds,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 16.dp, bottom = navBottom + 78.dp),
-            width = 200.dp,
-            origin = TransformOrigin(0f, 1f)
-        )
-        GlassMenu(
-            backdrop = backdrop,
-            entries = MediaFilter.entries.map { filter ->
-                MenuEntry(
-                    label = filter.label,
-                    checked = state.filter == filter,
-                    onClick = {
-                        state.filter = filter
-                        state.clearSelection()
+        // Photos bottom popups as iOS action sheets.
+        if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,) {
+                GlasmioActionSheetContent("View & select") {
+                  SolidActionGroup {
+                    Column(
+                      Modifier
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+                        .verticalScroll(rememberScrollState())
+                    ) {
+                    GlasmioListRow(
+                        title = "Select",
+                        systemName = Icons.symbolFor[Icons.check],
+                        showTopSeparator = false,
+                        onClick = {
+                            photosMenu = null
+                            state.startSelecting()
+                        }
+                    )
+                    GlasmioListRow(
+                        title = "Immersive",
+                        systemName = Icons.symbolFor[Icons.layout],
+                        onClick = { state.updateImmersive(true) },
+                        trailing = {
+                            if (state.immersive) AppIcon(Icons.check, Modifier.size(16.dp))
+                        }
+                    )
+                    GlasmioListRow(
+                        title = "By date",
+                        systemName = Icons.symbolFor[Icons.photos],
+                        onClick = { state.updateImmersive(false) },
+                        trailing = {
+                            if (!state.immersive) AppIcon(Icons.check, Modifier.size(16.dp))
+                        }
+                    )
                     }
-                )
-            },
-            onDismiss = { photosMenu = null },
-            visible = showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER,
-            anchor = rightNavBounds,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = navBottom + 78.dp),
-            width = 210.dp,
-            origin = TransformOrigin(1f, 1f)
-        )
+                    GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                    }
+                  }
+                }
+        }
+        if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true) {
+                GlasmioActionSheetContent("Filter") {
+                    SolidActionGroup {
+                        Column(
+                            Modifier
+                                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            MediaFilter.entries.forEachIndexed { index, filter ->
+                                GlasmioListRow(
+                                    title = filter.label,
+                                    leading = {
+                                        AppIcon(
+                                            id = filterIcon(filter),
+                                            modifier = Modifier.size(20.dp),
+                                            tint = Color.White
+                                        )
+                                    },
+                                    showTopSeparator = index != 0,
+                                    onClick = {
+                                        state.filter = filter
+                                        state.clearSelection()
+                                        photosMenu = null
+                                    },
+                                    trailing = {
+                                        if (state.filter == filter) {
+                                            AppIcon(Icons.check, Modifier.size(16.dp))
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                    }
+                }
+            }
+        }
 
         // Bottom nav bar: slides down when selection mode starts.
         AnimatedVisibility(
@@ -1366,7 +1413,7 @@ private fun AppContent(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             AppBottomBar(
-                backdrop = backdrop,
+                backdrop = glasmioBackdrop,
                 selected = tab,
                 onSelect = { selectTab(it) },
                 onLeftBounds = { leftNavBounds = it },
@@ -1766,6 +1813,18 @@ private fun AppContent(
         }
     }
     }
+    }
+}
+
+private fun filterIcon(filter: MediaFilter): Int = when (filter) {
+    MediaFilter.ALL -> Icons.photos
+    MediaFilter.PHOTO -> Icons.photos
+    MediaFilter.VIDEOS -> Icons.video
+    MediaFilter.MOTION -> Icons.motionPhoto
+    MediaFilter.SCREENSHOTS -> Icons.screenRecord
+    MediaFilter.FAVOURITES -> Icons.heart
+    MediaFilter.EDITED -> Icons.edit
+    MediaFilter.HIDE_CUSTOM_ALBUMS -> Icons.folder
 }
 
 @Composable
@@ -1847,7 +1906,7 @@ private fun androidx.compose.foundation.layout.RowScope.SelectionAction(
             .pressTap(enabled = enabled, role = Role.Button) { onClick(bounds) },
         contentAlignment = Alignment.Center
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier.size(21.dp),
             tint = tint,
@@ -2071,18 +2130,17 @@ private fun EmptyAlbumPage(
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop),
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Glyph(
+                AppIcon(
                     id = Icons.folder,
                     modifier = Modifier.size(44.dp),
                     tint = Color.White.copy(alpha = 0.35f)
@@ -2091,14 +2149,13 @@ private fun EmptyAlbumPage(
                 Text(
                     text = "Empty album",
                     color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "Add photos to this album.",
                     color = MutedText,
-                    fontSize = 14.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(22.dp))
@@ -2111,7 +2168,7 @@ private fun EmptyAlbumPage(
                         .pressTap(role = Role.Button, onClick = onAdd),
                     contentAlignment = Alignment.Center
                 ) {
-                    Glyph(
+                    AppIcon(
                         id = Icons.plus,
                         modifier = Modifier.size(24.dp),
                         tint = Color.White,
@@ -2121,7 +2178,7 @@ private fun EmptyAlbumPage(
             }
         }
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = title,
             statusTop = statusTop,
             onBack = onBack
@@ -2151,8 +2208,7 @@ private fun PermissionScreen(
             Text(
                 text = "Aperture needs access",
                 color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title1,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(10.dp))
@@ -2163,9 +2219,8 @@ private fun PermissionScreen(
                     "Allow access to your photos and videos so albums, edits and Recently deleted work. Nothing is uploaded."
                 },
                 color = MutedText,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 20.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline,
+                textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(24.dp))
             PermissionStep("1. Photos and videos", hasMedia, if (hasMedia) "Granted" else "Allow", onAllowMedia)
@@ -2197,19 +2252,28 @@ private fun PermissionStep(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = title,
+                color = Color.White,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ]
+            )
             Text(
                 text = if (granted) "Granted" else "Not granted",
                 color = if (granted) Color(0xFF30D158) else MutedText,
-                fontSize = 12.sp
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption1
             )
         }
         if (!granted) {
             Text(
                 text = action,
                 color = Blue,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                ],
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .pressTap(role = Role.Button, onClick = onClick)
@@ -2235,17 +2299,15 @@ private fun CrashReportScreen(text: String, onDismiss: () -> Unit) {
             Text(
                 text = "Last crash report",
                 color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2
             )
             Spacer(Modifier.height(10.dp))
             SelectionContainer(modifier = Modifier.weight(1f)) {
                 Text(
                     text = text,
                     color = Color(0xFFE5E5E5),
-                    fontSize = 10.5.sp,
+                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.caption2,
                     fontFamily = FontFamily.Monospace,
-                    lineHeight = 14.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(scroll)

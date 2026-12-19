@@ -47,11 +47,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -188,12 +186,12 @@ fun PinKeypad(
                         }
                         "del" -> {
                             KeyButton(enabled = enabled, onClick = onDelete) {
-                                Text("⌫", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                                Text("⌫", color = Color.White, style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3)
                             }
                         }
                         else -> {
                             KeyButton(enabled = enabled, onClick = { onDigit(key) }) {
-                                Text(key, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                                Text(key, color = Color.White, style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2)
                             }
                         }
                     }
@@ -252,19 +250,13 @@ private fun KeyButton(
 
 @Composable
 private fun FingerprintIcon() {
-    // Simple fingerprint glyph drawn with Canvas (no icon dependency needed)
-    Canvas(modifier = Modifier.size(26.dp)) {
-        val stroke = Stroke(width = 1.8.dp.toPx())
-        val c = Color.White
-        val w = size.width
-        val h = size.height
-        // arcs approximating fingerprint
-        drawArc(c, 200f, 140f, false, topLeft = Offset(w * 0.18f, h * 0.18f), size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.64f), style = stroke)
-        drawArc(c, 210f, 120f, false, topLeft = Offset(w * 0.30f, h * 0.28f), size = androidx.compose.ui.geometry.Size(w * 0.40f, h * 0.44f), style = stroke)
-        drawArc(c, 220f, 100f, false, topLeft = Offset(w * 0.40f, h * 0.38f), size = androidx.compose.ui.geometry.Size(w * 0.20f, h * 0.28f), style = stroke)
-        drawLine(c, Offset(w * 0.50f, h * 0.56f), Offset(w * 0.50f, h * 0.78f), strokeWidth = 1.8.dp.toPx())
-        drawArc(c, 180f, 180f, false, topLeft = Offset(w * 0.08f, h * 0.10f), size = androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.84f), style = stroke)
-    }
+    AppIcon(
+        id = 0,
+        modifier = Modifier.size(24.dp),
+        tint = Color.White,
+        contentDescription = "Biometric unlock",
+        symbol = "touchid"
+    )
 }
 
 @Composable
@@ -337,16 +329,20 @@ fun PrivateLockAuthScreen(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("‹", color = pal.text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                    Text("‹", color = pal.text, style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title2)
                 }
                 Spacer(Modifier.weight(1f))
-                Text(title, color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(title, color = pal.text, style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.headline)
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.width(40.dp))
             }
 
             Spacer(Modifier.height(36.dp))
-            Text(subtitle ?: if (isPin) "Enter your PIN" else "Enter your password", color = pal.muted, fontSize = 14.sp)
+            Text(
+                subtitle ?: if (isPin) "Enter your PIN" else "Enter your password",
+                color = pal.muted,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline
+            )
             Spacer(Modifier.height(18.dp))
 
             if (isPin) {
@@ -376,7 +372,7 @@ fun PrivateLockAuthScreen(
                         onValueChange = { if (!lockedOut) { password = it; error = null } },
                         singleLine = true,
                         modifier = Modifier.focusRequester(focusRequester),
-                        textStyle = TextStyle(color = pal.text, fontSize = 16.sp),
+                        textStyle = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.callout.copy(color = pal.text),
                         cursorBrush = SolidColor(pal.text),
                         visualTransformation = PasswordVisualTransformation(),
                         decorationBox = { inner ->
@@ -387,7 +383,7 @@ fun PrivateLockAuthScreen(
                                     .background(Color.White.copy(alpha = 0.08f))
                                     .padding(horizontal = 16.dp, vertical = 16.dp)
                             ) {
-                                if (password.isEmpty()) Text("Password", color = pal.muted, fontSize = 15.sp)
+                                if (password.isEmpty()) Text("Password", color = pal.muted, style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.subheadline)
                                 inner()
                             }
                         }
@@ -400,21 +396,39 @@ fun PrivateLockAuthScreen(
                                     onBiometric(onUnlocked) { error = "Biometric failed" }
                                 }.padding(vertical = 14.dp),
                                 contentAlignment = Alignment.Center
-                            ) { Text("Biometric", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+                            ) {
+                                Text(
+                                    "Biometric",
+                                    color = pal.text,
+                                    style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                        io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                                        io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                    ]
+                                )
+                            }
                         }
                         Box(
                             modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Blue).clickable(enabled = !lockedOut) {
                                 if (state.verifyPrivatePin(password)) onUnlocked() else failPin()
                             }.padding(vertical = 14.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text("Unlock", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                        ) {
+                            Text(
+                                "Unlock",
+                                color = Color.White,
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
+                                    io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
+                                    io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
+                                ]
+                            )
+                        }
                     }
                 }
             }
 
             if (error != null) {
                 Spacer(Modifier.height(14.dp))
-                Text(error ?: "", color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                Text(error ?: "", color = Color(0xFFFF6B6B), style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote)
             }
         }
     }
