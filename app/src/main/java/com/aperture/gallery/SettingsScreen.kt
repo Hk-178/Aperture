@@ -487,7 +487,7 @@ private fun PrivateLockSetupScreen(
 
     BackHandler { onBack() }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
+    Box(modifier = Modifier.fillMaxSize().background(io.github.neoruaa.glasmio.core.GlasmioTheme.colors.groupedBackground).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -496,18 +496,19 @@ private fun PrivateLockSetupScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("‹", color = pal.text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                io.github.neoruaa.glasmio.ui.GlasmioIconButton(onClick = onBack) {
+                    AppIcon(
+                        id = Icons.back,
+                        modifier = Modifier.size(18.dp),
+                        tint = io.github.neoruaa.glasmio.core.GlasmioTheme.colors.content
+                    )
                 }
                 Spacer(Modifier.weight(1f))
-                Text("Private lock", color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Private lock",
+                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    color = io.github.neoruaa.glasmio.core.GlasmioTheme.colors.content
+                )
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.width(40.dp))
             }
@@ -525,12 +526,12 @@ private fun PrivateLockSetupScreen(
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).clickable { state.setPrivateLockDevice(); onBack() }.padding(horizontal = 14.dp, vertical = 8.dp)
-                ) { Text("Use device lock", color = pal.muted, fontSize = 12.sp) }
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).clickable { state.setPrivateLockNone(); onBack() }.padding(horizontal = 14.dp, vertical = 8.dp)
-                ) { Text("No lock", color = pal.muted, fontSize = 12.sp) }
+                io.github.neoruaa.glasmio.ui.GlasmioButton(
+                    onClick = { state.setPrivateLockDevice(); onBack() }
+                ) { Text("Use device lock") }
+                io.github.neoruaa.glasmio.ui.GlasmioButton(
+                    onClick = { state.setPrivateLockNone(); onBack() }
+                ) { Text("No lock") }
             }
 
             Spacer(Modifier.height(28.dp))
