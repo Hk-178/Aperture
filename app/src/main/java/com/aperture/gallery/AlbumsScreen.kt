@@ -1658,18 +1658,29 @@ fun TrashScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                GlasmioButton(
-                    onClick = {
-                        if (targets.isNotEmpty()) {
-                            pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
-                            pendingDelete = targets
-                        }
-                    },
-                    enabled = enabled,
-                    destructive = true,
-                    modifier = Modifier.weight(1f)
+                // Destructive: solid red capsule with white text.
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (enabled) Color(0xFFFF453A) else Color(0xFFFF453A).copy(alpha = 0.30f)
+                        )
+                        .pressTap(enabled = enabled, role = Role.Button) {
+                            if (targets.isNotEmpty()) {
+                                pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
+                                pendingDelete = targets
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(if (state.selecting) "Delete (${targets.size})" else "Delete all")
+                    Text(
+                        text = if (state.selecting) "Delete (${targets.size})" else "Delete all",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 GlasmioButton(
                     onClick = {
