@@ -914,21 +914,29 @@ fun GlasmioGlassMenu(
         viewportBounds = viewport,
         anchor = {},
         content = { menuBackdrop, close ->
-            entries.forEach { entry ->
-                if (entry.header) {
-                    GlasmioMenuSeparator()
-                } else {
-                    GlasmioMenuItem(
-                        title = entry.label,
-                        onClick = {
-                            entry.onClick?.invoke()
-                            close()
-                        },
-                        systemName = entry.icon?.let { Icons.symbolFor[it] },
-                        enabled = entry.enabled,
-                        backdrop = menuBackdrop,
-                        checked = entry.checked
-                    )
+            // The menu does not scroll its rows on its own: the list scrolls
+            // inside the bounded menu height.
+            Column(
+                modifier = Modifier
+                    .then(if (maxHeight != null) Modifier.heightIn(max = maxHeight) else Modifier)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                entries.forEach { entry ->
+                    if (entry.header) {
+                        GlasmioMenuSeparator()
+                    } else {
+                        GlasmioMenuItem(
+                            title = entry.label,
+                            onClick = {
+                                entry.onClick?.invoke()
+                                close()
+                            },
+                            systemName = entry.icon?.let { Icons.symbolFor[it] },
+                            enabled = entry.enabled,
+                            backdrop = menuBackdrop,
+                            checked = entry.checked
+                        )
+                    }
                 }
             }
         }
