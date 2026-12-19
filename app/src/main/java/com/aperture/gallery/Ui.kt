@@ -116,6 +116,8 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
@@ -1194,28 +1196,12 @@ fun ToggleSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val knobOffset by animateDpAsState(
-        targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = appSpringDp(),
-        label = "switch-knob"
-    )
-    Box(
+    // Glasmio's native switch: draggable lens thumb, spring and haptics.
+    GlasmioSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
         modifier = modifier
-            .width(48.dp)
-            .height(28.dp)
-            .clip(CircleShape)
-            .background(if (checked) Blue else SwitchOff)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = knobOffset)
-                .align(Alignment.CenterStart)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
-    }
+    )
 }
 
 @Composable

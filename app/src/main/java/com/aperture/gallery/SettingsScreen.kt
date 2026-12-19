@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -503,25 +504,13 @@ private fun PrivateLockSetupScreen(
             Spacer(Modifier.height(22.dp))
 
             // Top filter
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(4.dp)
-            ) {
-                listOf("pin" to "PIN", "password" to "Password").forEach { (key, label) ->
-                    val selected = mode == key
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable { mode = key; resetEntry() }
-                            .padding(horizontal = 22.dp, vertical = 10.dp)
-                    ) {
-                        Text(label, color = if (selected) pal.text else pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
+            GlasmioSegmentedControl(
+                items = listOf("pin" to "PIN", "password" to "Password"),
+                selected = mode,
+                onSelected = { mode = it; resetEntry() },
+                modifier = Modifier.width(220.dp),
+                height = 34.dp
+            )
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
