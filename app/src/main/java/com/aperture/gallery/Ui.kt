@@ -78,6 +78,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,6 +139,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -494,6 +496,21 @@ fun MainTopBar(
     val titleStyle = if (leadingBack != null) GlasmioTheme.textStyles.title2 else GlasmioTheme.textStyles.largeTitle
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
+    // Glasmio's search bar owns the expand/collapse animation, so it stays mounted
+    // while it collapses and the surrounding swap is instant.
+    var searchMounted by remember { mutableStateOf(searchOpen) }
+    var searchClosing by remember { mutableStateOf(false) }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            searchClosing = false
+            searchMounted = true
+        } else if (searchMounted) {
+            searchClosing = true
+            if (animations) delay(SEARCH_COLLAPSE_MILLIS)
+            searchMounted = false
+            searchClosing = false
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -501,10 +518,8 @@ fun MainTopBar(
             .padding(horizontal = 16.dp)
             .height(58.dp)
     ) {
-        // Glasmio's search bar owns the expand/collapse animation, so the
-        // surrounding swap is instant instead of the old hand-written slide.
         AnimatedContent(
-            targetState = searchOpen,
+            targetState = searchMounted,
             transitionSpec = { fadeIn(snap()) togetherWith fadeOut(snap()) },
             label = "topbar-search",
             modifier = Modifier.fillMaxSize(),
@@ -516,7 +531,8 @@ fun MainTopBar(
                     onQueryChange = onQueryChange,
                     onClose = onCloseSearch,
                     placeholder = "Search photos and albums",
-                    glasmioBackdrop = searchBackdrop
+                    glasmioBackdrop = searchBackdrop,
+                    closing = searchClosing
                 )
             } else {
                 Row(
@@ -564,19 +580,32 @@ fun MainTopBar(
     }
 }
 
+/** Matches GlasmioSearchBar's own expand/collapse tween. */
+private const val SEARCH_COLLAPSE_MILLIS = 300L
+
 @Composable
 private fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
     placeholder: String,
-    glasmioBackdrop: GlasmioBackdrop? = null
+    glasmioBackdrop: GlasmioBackdrop? = null,
+    closing: Boolean = false
 ) {
     if (glasmioBackdrop != null) {
         // Compose inactive for one frame so Glasmio animates the expansion
-        // instead of snapping to the open state on first composition.
+        // instead of snapping to the open state on first composition. While
+        // closing the bar stays mounted and collapses before it is removed.
         var active by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { active = true }
+        LaunchedEffect(closing) {
+            if (closing) {
+                active = false
+            } else {
+                active = false
+                withFrameNanos { }
+                active = true
+            }
+        }
         GlasmioSearchBar(
             query = androidx.compose.ui.text.input.TextFieldValue(query),
             onQueryChange = { onQueryChange(it.text) },
