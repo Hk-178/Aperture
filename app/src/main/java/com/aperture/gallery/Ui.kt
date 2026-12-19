@@ -128,6 +128,8 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
@@ -1393,14 +1395,15 @@ fun BoxScope.AlbumChooserDialog(
                 )
             }
         }
-        GlasmioTextField(
-            value = newAlbum,
-            onValueChange = { newAlbum = it },
-            placeholder = "New album name",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp)
-        )
+        GlasmioAlertFieldGroup(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+        ) {
+            GlasmioAlertTextField(
+                value = androidx.compose.ui.text.input.TextFieldValue(newAlbum),
+                onValueChange = { newAlbum = it.text },
+                placeholder = "New album name"
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

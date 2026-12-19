@@ -17,6 +17,9 @@ import androidx.compose.foundation.Image
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -710,45 +713,17 @@ private fun UpdateResultDialog(
             actionUrl = null
         }
     }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF171718))
-                .padding(20.dp)
-        ) {
-            Text(title, color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            Text(body, color = pal.muted, fontSize = 14.sp, lineHeight = 20.sp)
-            Spacer(Modifier.height(18.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text(
-                    text = "Close",
-                    color = pal.muted,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-                if (actionLabel != null && actionUrl != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = actionLabel,
-                        color = Blue,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onOpenUrl(actionUrl) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
+    GlasmioAlertDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        message = body,
+        buttons = buildList {
+            add(GlasmioAlertButtonSpec("Close", onDismiss, role = GlasmioAlertButtonRole.Cancel))
+            if (actionLabel != null && actionUrl != null) {
+                add(GlasmioAlertButtonSpec(actionLabel, { onOpenUrl(actionUrl) }))
             }
         }
-    }
+    )
 }
 
 @Composable
