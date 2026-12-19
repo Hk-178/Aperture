@@ -710,7 +710,7 @@ fun ViewerScreen(
                                         val p = chromeProgress.value.coerceIn(0f, 1f)
                                         val drag = transitionState.dragProgress.coerceIn(0f, 1f)
                                         val clipP = (p * (1f - drag)).coerceIn(0f, 1f)
-                                        val infoP = infoProgress.value.coerceIn(0f, 1f)
+                                        val infoP = 0f // info overlays without moving the photo
                                         val r = photoContainerRect(w, h, bandTopPx, bottomChromePx, clipP, infoP)
                                         clipRect(r.left, r.top, r.right, r.bottom) {
                                             this@drawWithContent.drawContent()
@@ -754,7 +754,7 @@ fun ViewerScreen(
                                             bandTopPx = bandTopPx,
                                             bottomChromePx = bottomChromePx,
                                             fitProgress = { chromeProgress.value },
-                                            infoProgress = { infoProgress.value },
+                                            infoProgress = { 0f },
                                             onToggleUi = { uiVisible = !uiVisible },
                                             onDismissInfo = { infoOpen = false },
                                             onSwipeUp = {
@@ -782,7 +782,7 @@ fun ViewerScreen(
                                             bandTopPx = bandTopPx,
                                             bottomChromePx = bottomChromePx,
                                             fitProgress = { chromeProgress.value },
-                                            infoProgress = { infoProgress.value },
+                                            infoProgress = { 0f },
                                             onZoomChanged = { zoomed -> if (isCurrent) isZoomed = zoomed },
                                             onTap = {
                                                 if (infoOpen) infoOpen = false else uiVisible = !uiVisible
@@ -1740,12 +1740,14 @@ private fun ViewerBottomBar(
     modifier: Modifier = Modifier
 ) {
     if (onRestore != null) {
-        val shape = RoundedCornerShape(50)
+        // Same Glasmio action glass as the Share and Info round buttons.
+        GlassSurface(
+            modifier = modifier.height(52.dp),
+            shape = com.kyant.shapes.Capsule(),
+            style = GlassSurfaceStyle.Navigation
+        ) {
         Row(
-            modifier = modifier
-                .height(52.dp)
-                .clip(shape)
-                .background(Color(0xE60C0C0E)),
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -1784,6 +1786,7 @@ private fun ViewerBottomBar(
                 )
             }
         }
+        }
         return
     }
     Row(
@@ -1796,13 +1799,13 @@ private fun ViewerBottomBar(
             onClick = onShare
         )
         Spacer(Modifier.width(10.dp))
-        val shape = RoundedCornerShape(50)
+        GlassSurface(
+            modifier = Modifier.weight(1f).height(52.dp),
+            shape = com.kyant.shapes.Capsule(),
+            style = GlassSurfaceStyle.Navigation
+        ) {
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(52.dp)
-                .background(Color(0xD90C0C0E), shape)
-                .clip(shape),
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ToolbarAction(
@@ -1820,6 +1823,7 @@ private fun ViewerBottomBar(
                     .onGloballyPositioned { onDeleteBounds(it.boundsInRoot()) },
                 onClick = onDelete
             )
+        }
         }
         Spacer(Modifier.width(10.dp))
         if (infoOpen) {
