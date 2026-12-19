@@ -1333,11 +1333,12 @@ private fun AppContent(
         if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT) {
             GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,) {
                 GlasmioActionSheetContent("View & select") {
-                  Column(
-                    Modifier
-                      .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
-                      .verticalScroll(rememberScrollState())
-                  ) {
+                  SolidActionGroup {
+                    Column(
+                      Modifier
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+                        .verticalScroll(rememberScrollState())
+                    ) {
                     GlasmioListRow(
                         title = "Select",
                         systemName = Icons.symbolFor[Icons.check],
@@ -1363,42 +1364,47 @@ private fun AppContent(
                             if (!state.immersive) AppIcon(Icons.check, Modifier.size(16.dp))
                         }
                     )
-                    GlasmioListRow("Cancel", onClick = { photosMenu = null })
-                  }
-                }
-            }
-        }
-        if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER) {
-            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,) {
-                GlasmioActionSheetContent("Filter") {
-                  Column(
-                    Modifier
-                      .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
-                      .verticalScroll(rememberScrollState())
-                  ) {
-                    MediaFilter.entries.forEachIndexed { index, filter ->
-                        GlasmioListRow(
-                            title = filter.label,
-                            leading = {
-                            AppIcon(
-                                id = filterIcon(filter),
-                                modifier = Modifier.size(20.dp),
-                                tint = Color.White
-                            )
-                        },
-                            showTopSeparator = index != 0,
-                            onClick = {
-                                state.filter = filter
-                                state.clearSelection()
-                                photosMenu = null
-                            },
-                            trailing = {
-                                if (state.filter == filter) AppIcon(Icons.check, Modifier.size(16.dp))
-                            }
-                        )
+                    }
                     }
                     GlasmioListRow("Cancel", onClick = { photosMenu = null })
                   }
+                }
+        }
+        if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true) {
+                GlasmioActionSheetContent("Filter") {
+                    SolidActionGroup {
+                        Column(
+                            Modifier
+                                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            MediaFilter.entries.forEachIndexed { index, filter ->
+                                GlasmioListRow(
+                                    title = filter.label,
+                                    leading = {
+                                        AppIcon(
+                                            id = filterIcon(filter),
+                                            modifier = Modifier.size(20.dp),
+                                            tint = Color.White
+                                        )
+                                    },
+                                    showTopSeparator = index != 0,
+                                    onClick = {
+                                        state.filter = filter
+                                        state.clearSelection()
+                                        photosMenu = null
+                                    },
+                                    trailing = {
+                                        if (state.filter == filter) {
+                                            AppIcon(Icons.check, Modifier.size(16.dp))
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                    }
                 }
             }
         }

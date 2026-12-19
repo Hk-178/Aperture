@@ -332,7 +332,15 @@ fun AlbumsScreen(
                             )
                         }
                     }
-                    GlasmioListRow("Done", onClick = { adjustOpen = false })
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(Color(0xF20A0A0B))
+                    ) {
+                        GlasmioListRow("Done", onClick = { adjustOpen = false })
+                    }
                 }
             }
         }
