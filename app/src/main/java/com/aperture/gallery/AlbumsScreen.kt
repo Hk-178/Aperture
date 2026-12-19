@@ -1,5 +1,10 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateBounds
@@ -960,113 +965,32 @@ fun NewAlbumDialog(
     onCreated: (String) -> Unit,
     anchor: Rect? = null
 ) {
-    val animations = LocalAnimationsEnabled.current
-    val scope = rememberCoroutineScope()
-    val progress = remember { Animatable(if (animations) 0f else 1f) }
-    var closing by remember { mutableStateOf(false) }
-    var cardBounds by remember { mutableStateOf(Rect.Zero) }
-    var scrimTarget by remember { mutableFloatStateOf(0f) }
-    val scrim by animateFloatAsState(
-        targetValue = scrimTarget,
-        animationSpec = if (animations) tween(durationMillis = 150) else snap(),
-        label = "new-album-scrim"
-    )
-    LaunchedEffect(Unit) {
-        scrimTarget = 1f
-        if (animations) progress.animateTo(1f, appPopSpringSpec(true))
-    }
-    fun closeThen(after: () -> Unit) {
-        if (closing) return
-        closing = true
-        scrimTarget = 0f
-        scope.launch {
-            if (animations) progress.animateTo(0f, tween(150))
-            after()
-        }
-    }
-    BackHandler(enabled = true) { closeThen(onDismiss) }
-    Box(modifier = Modifier.fillMaxSize().imePadding()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.55f * scrim.coerceIn(0f, 1f)))
-                .tap(role = null) { closeThen(onDismiss) }
+    var name by remember { mutableStateOf("") }
+    val cleaned = cleanAlbumName(name)
+    val valid = cleaned.isNotEmpty() && !state.albumNameExists(cleaned)
+    // Glasmio input alert.
+    GlasmioAlertDialog(
+        onDismissRequest = onDismiss,
+        title = "New album",
+        buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", onDismiss, role = GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec(
+                "Save",
+                {
+                    if (valid && state.addEmptyAlbum(cleaned)) {
+                        onCreated(cleaned)
+                    }
+                },
+                enabled = valid
+            )
         )
-        val shape = RoundedCornerShape(24.dp)
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth()
-                .onGloballyPositioned { cardBounds = it.boundsInRoot() }
-                .graphicsLayer {
-                    val w = size.width.coerceAtLeast(1f)
-                    val h = size.height.coerceAtLeast(1f)
-                    val a = anchor
-                    val bounds = cardBounds
-                    transformOrigin = if (a != null && a.width > 0f && a.height > 0f &&
-                        bounds.width > 0f && bounds.height > 0f
-                    ) {
-                        TransformOrigin(
-                            ((a.center.x - bounds.left) / w).coerceIn(0f, 1f),
-                            ((a.center.y - bounds.top) / h).coerceIn(0f, 1f)
-                        )
-                    } else {
-                        TransformOrigin(0.5f, 0.5f)
-                    }
-                    val p = progress.value
-                    scaleX = 0.68f + 0.32f * p
-                    scaleY = 0.68f + 0.32f * p
-                    alpha = p.coerceIn(0f, 1f)
-                }
-                .clip(shape)
-                .background(DialogColor)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
-                .tap(role = null) {}
-                .padding(horizontal = 22.dp, vertical = 22.dp)
-        ) {
-            var name by remember { mutableStateOf("") }
-            val cleaned = cleanAlbumName(name)
-            val valid = cleaned.isNotEmpty() && !state.albumNameExists(cleaned)
-            Text(
-                text = "New album",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(16.dp))
-            DarkInputField(
-                value = name,
-                onValueChange = { name = it },
-                placeholder = "Enter an album name",
-                underline = true
-            )
-            Spacer(Modifier.height(22.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PillButton(
-                    text = "Cancel",
-                    background = Color(0xFF3A3A3C),
-                    textColor = Color.White,
-                    onClick = { closeThen(onDismiss) }
-                )
-                Spacer(Modifier.width(10.dp))
-                PillButton(
-                    text = "Save",
-                    background = Blue,
-                    textColor = Color.White,
-                    enabled = valid,
-                    onClick = {
-                        if (valid && state.addEmptyAlbum(cleaned)) {
-                            closeThen { onCreated(cleaned) }
-                        }
-                    }
-                )
-            }
-        }
+    ) {
+        GlasmioTextField(
+            value = name,
+            onValueChange = { name = it },
+            placeholder = "Enter an album name",
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

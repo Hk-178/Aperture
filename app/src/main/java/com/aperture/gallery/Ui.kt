@@ -124,6 +124,15 @@ import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
@@ -1247,114 +1256,19 @@ fun BoxScope.ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val animations = LocalAnimationsEnabled.current
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val progress = remember { Animatable(if (animations) 0f else 1f) }
-    var closing by remember { mutableStateOf(false) }
-    var scrimTarget by remember { mutableFloatStateOf(0f) }
-    val scrim by animateFloatAsState(
-        targetValue = scrimTarget,
-        animationSpec = if (animations) tween(durationMillis = 150) else snap(),
-        label = "delete-scrim"
-    )
-    LaunchedEffect(Unit) {
-        scrimTarget = 1f
-        if (animations) progress.animateTo(1f, appPopSpringSpec(true))
-    }
-    fun closeThen(after: () -> Unit) {
-        if (closing) return
-        closing = true
-        scrimTarget = 0f
-        scope.launch {
-            if (animations) progress.animateTo(0f, tween(150))
-            after()
-        }
-    }
-    androidx.activity.compose.BackHandler(enabled = true) {
-        closeThen(onDismiss)
-    }
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .imePadding()
-    ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.55f * scrim.coerceIn(0f, 1f)))
-                .tap(role = null) { closeThen(onDismiss) }
+    // Glasmio alert: UIKit's 404 ms critical spring, scale 1.2 -> 1, fade out.
+    GlasmioAlertDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        message = message,
+        buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", onDismiss, role = GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec(confirmLabel, onConfirm)
         )
-        val shape = RoundedCornerShape(24.dp)
-        var cardBounds by remember { mutableStateOf(Rect.Zero) }
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth()
-                .onGloballyPositioned { cardBounds = it.boundsInRoot() }
-                .graphicsLayer {
-                    val width = size.width.coerceAtLeast(1f)
-                    val height = size.height.coerceAtLeast(1f)
-                    val ox = if (origin != null) origin.x - cardBounds.left else width / 2f
-                    val oy = if (origin != null) origin.y - cardBounds.top else height / 2f
-                    transformOrigin = TransformOrigin(
-                        (ox / width).coerceIn(0f, 1f),
-                        (oy / height).coerceIn(0f, 1f)
-                    )
-                    val p = progress.value
-                    scaleX = 0.68f + 0.32f * p
-                    scaleY = 0.68f + 0.32f * p
-                    alpha = p.coerceIn(0f, 1f)
-                }
-                .clip(shape)
-                .background(DialogColor)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
-                .tap(role = null) {}
-                .padding(horizontal = 22.dp, vertical = 22.dp)
-        ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = message,
-                color = MutedText,
-                fontSize = 14.sp,
-                lineHeight = 20.sp
-            )
-            Spacer(Modifier.height(20.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Cancel",
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .pressTap(role = Role.Button) { closeThen(onDismiss) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                PillButton(
-                    text = confirmLabel,
-                    background = Color.White,
-                    textColor = Color.Black,
-                    onClick = { closeThen(onConfirm) }
-                )
-            }
-        }
-    }
+    )
 }
 
-/** Solid album chooser used by Move to album from selection mode and the viewer. */
+/** Album chooser used by Move to album from selection mode and the viewer. */
 @Composable
 fun BoxScope.AlbumChooserDialog(
     title: String,
@@ -1366,101 +1280,74 @@ fun BoxScope.AlbumChooserDialog(
 ) {
     var newAlbum by remember { mutableStateOf("") }
     var handled by remember { mutableStateOf(false) }
-    val scroll = rememberScrollState()
-    SolidDialog(onDismiss = onDismiss, anchor = anchor) { close ->
-        fun chooseThenClose(name: String) {
-            if (!handled) {
-                handled = true
-                onChoose(name)
-                close()
-            }
+    fun chooseThenClose(name: String) {
+        if (!handled) {
+            handled = true
+            onChoose(name)
+            onDismiss()
         }
+    }
+    GlasmioBottomSheet(
+        onDismissRequest = onDismiss,
+        title = title,
+        fitContent = true,
+        skipPartiallyExpanded = true
+    ) {
         Text(
             text = title,
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
+            style = GlasmioTheme.typography.headlineSmall,
+            color = GlasmioTheme.colors.content,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         )
-        Spacer(Modifier.height(14.dp))
-        if (albums.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 210.dp)
-                    .verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                albums.forEach { album ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .pressTap(role = Role.Button) {
-                                chooseThenClose(album)
-                            }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+        if (albums.isEmpty()) {
+            GlasmioContentUnavailableView(
+                configuration = GlasmioContentUnavailableConfiguration.empty(
+                    text = "No albums yet",
+                    secondaryText = "Type a name below to make one."
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+            items(albums) { album ->
+                GlasmioListRow(
+                    title = album,
+                    onClick = { chooseThenClose(album) },
+                    leading = {
                         AppIcon(
                             id = Icons.folder,
                             modifier = Modifier.size(18.dp),
-                            tint = Color.White.copy(alpha = 0.8f)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = album,
-                            color = Color.White,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            tint = GlasmioTheme.colors.secondaryContent
                         )
                     }
-                }
+                )
             }
-            Spacer(Modifier.height(14.dp))
-        } else {
-            Text(
-                text = "No albums yet. Type a name to make one.",
-                color = MutedText,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.height(12.dp))
         }
-        DarkInputField(
+        GlasmioTextField(
             value = newAlbum,
             onValueChange = { newAlbum = it },
-            placeholder = "New album name"
+            placeholder = "New album name",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         )
-        Spacer(Modifier.height(18.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Cancel",
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .pressTap(role = Role.Button, onClick = { close() })
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            PillButton(
-                text = confirmLabel,
-                background = Blue,
-                textColor = Color.White,
-                enabled = newAlbum.isNotBlank(),
-                onClick = {
-                    if (newAlbum.isNotBlank()) chooseThenClose(newAlbum)
-                }
-            )
+            GlasmioButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+            Spacer(Modifier.width(10.dp))
+            GlasmioButton(
+                onClick = { if (newAlbum.isNotBlank()) chooseThenClose(newAlbum) },
+                enabled = newAlbum.isNotBlank()
+            ) {
+                Text(confirmLabel)
+            }
         }
     }
 }
