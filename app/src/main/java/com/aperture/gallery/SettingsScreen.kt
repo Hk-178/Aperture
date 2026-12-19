@@ -74,8 +74,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private enum class SettingsMenu { SORT, EDIT }
 
@@ -212,10 +210,6 @@ private fun SettingsMain(
     BackHandler(enabled = openMenu == null) { onBack() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
         // Page content recorded for Glasmio glass; the menus sample it from
         // outside the recording.
         val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
@@ -226,7 +220,6 @@ private fun SettingsMain(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop)
         ) {
@@ -368,7 +361,7 @@ private fun SettingsMain(
 
 
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 96.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -761,10 +754,6 @@ private fun AboutScreen(
     val version = remember { currentVersionName(context) }
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
-            drawContent()
-        }
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
@@ -773,7 +762,6 @@ private fun AboutScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop)
         ) {
@@ -853,7 +841,7 @@ private fun AboutScreen(
 
 
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 96.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -877,10 +865,6 @@ private fun AboutSubScreen(
     val navBottom = navBottomPadding()
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
-            drawContent()
-        }
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
@@ -889,7 +873,6 @@ private fun AboutSubScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop)
         ) {
@@ -924,7 +907,7 @@ private fun AboutSubScreen(
                     }
                     AboutSubPage.LICENCES -> {
                         Paragraph(
-                            "Jetpack Compose, Coil and Backdrop (AndroidLiquidGlass) are used under the Apache License 2.0.",
+                            "Jetpack Compose, Coil and Glasmio are used under the Apache License 2.0.",
                             body, bodyStyle
                         )
                         Paragraph(
@@ -938,7 +921,7 @@ private fun AboutSubScreen(
 
 
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 96.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)

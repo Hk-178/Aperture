@@ -127,10 +127,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
-import com.kyant.backdrop.Backdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -635,10 +632,6 @@ fun ViewerScreen(
                     drawRect(Color.Black.copy(alpha = (clip * (1f - drag)).coerceIn(0f, 1f)))
                 }
         ) {
-            val backdrop = rememberLayerBackdrop {
-                drawRect(Color.Black)
-                drawContent()
-            }
             // The media area records into Glasmio's backdrop; chrome and
             // menus draw outside it.
             val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
@@ -646,7 +639,6 @@ fun ViewerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(backdrop)
             ) {
                 Box(
                     modifier = Modifier

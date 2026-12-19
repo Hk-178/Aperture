@@ -123,10 +123,6 @@ import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -209,10 +205,6 @@ fun AlbumsScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
         // Page content recorded for Glasmio glass; the menus sample it from
         // outside the recording so they never sample themselves.
         val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
@@ -237,7 +229,6 @@ fun AlbumsScreen(
             contentScroll = contentScroll,
             onViewportHeight = { contentViewportHeight = it },
             coverBounds = coverBounds,
-            backdrop = backdrop,
             onAdjustClick = { rect ->
                 adjustRect = rect
                 adjustOpen = !adjustOpen
@@ -250,12 +241,6 @@ fun AlbumsScreen(
             onOpenQuickType = onOpenQuickType
         )
 
-        ProgressiveBlurHeader(
-            backdrop = backdrop,
-            height = statusTop + 104.dp,
-            visible = blurVisible,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -270,6 +255,14 @@ fun AlbumsScreen(
         )
 
         }
+
+        // Outside the recorded page: the progressive blur samples the albums, not itself.
+        ProgressiveBlurHeader(
+            backdrop = pageBackdrop,
+            height = statusTop + 104.dp,
+            visible = blurVisible,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         // Drawn outside the recorded page so its glass samples the albums below,
         // never itself.
@@ -364,7 +357,6 @@ private fun AlbumsContent(
     contentScroll: androidx.compose.foundation.ScrollState,
     onViewportHeight: (Int) -> Unit,
     coverBounds: MutableMap<String, Rect>,
-    backdrop: LayerBackdrop,
     onAdjustClick: (Rect) -> Unit,
     onOpenAlbum: (Album, Rect?) -> Unit,
     onOpenMoreAlbums: () -> Unit,
@@ -392,7 +384,6 @@ private fun AlbumsContent(
             .fillMaxSize()
             .onSizeChanged { onViewportHeight(it.height) }
             .onGloballyPositioned { containerRoot = it.boundsInRoot() }
-            .layerBackdrop(backdrop)
             .verticalScroll(contentScroll, enabled = !isDraggingAlbum)
             .padding(top = topPad, bottom = bottomPad)
             .graphicsLayer { alpha = contentFade.value }
@@ -1280,10 +1271,6 @@ fun MoreAlbumsScreen(
         )
     }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
         // Page content recorded for the Glasmio header glass; the header draws outside it.
         val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
@@ -1291,7 +1278,6 @@ fun MoreAlbumsScreen(
                 .fillMaxSize()
                 .onSizeChanged { viewportHeight = it.height }
                 .onGloballyPositioned { containerRoot = it.boundsInRoot() }
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop)
                 .verticalScroll(scrollState, enabled = !isDraggingAlbum)
@@ -1311,7 +1297,7 @@ fun MoreAlbumsScreen(
             )
         }
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 88.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -1355,16 +1341,11 @@ fun CleanupScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
         // Page content recorded for the Glasmio header glass; the header draws outside it.
         val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop)
                 .padding(top = statusTop + 88.dp)
@@ -1420,7 +1401,7 @@ fun CleanupScreen(
             }
         }
         GlassScrollPill(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             progress = { gridScrollProgress(gridState) },
             viewportFraction = { gridViewportFraction(gridState) },
             scrollable = suggestions.isNotEmpty() &&
@@ -1431,7 +1412,7 @@ fun CleanupScreen(
             endPadding = 4.dp
         )
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 88.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -1510,16 +1491,11 @@ fun TrashScreen(
     BackHandler(enabled = state.selecting) { state.clearSelection() }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
         // Page content recorded for the Glasmio header glass; the header draws outside it.
         val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop)
         ) {
@@ -1639,7 +1615,7 @@ fun TrashScreen(
             }
         }
         GlassScrollPill(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             progress = { gridScrollProgress(gridState) },
             viewportFraction = { gridViewportFraction(gridState) },
             scrollable = state.trashed.isNotEmpty() &&
@@ -1650,7 +1626,7 @@ fun TrashScreen(
             endPadding = 4.dp
         )
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 88.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)

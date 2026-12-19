@@ -122,14 +122,12 @@ import androidx.core.content.FileProvider
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.toBitmap
-import com.kyant.backdrop.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.CoroutineScope
@@ -1251,10 +1249,6 @@ private fun AppContent(
     val glasmioBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
     GlasmioBackdropProvider(glasmioBackdrop) {
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(Color.Black)
-            drawContent()
-        }
         // Tab content recorded separately for the bottom-bar action glass, so the
         // sort/filter/custom/new-album buttons never sample themselves.
         val barBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
@@ -1262,7 +1256,6 @@ private fun AppContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(glasmioBackdrop)
                 .trackBackdropPosition(glasmioBackdrop)
         ) {
@@ -2146,16 +2139,11 @@ private fun EmptyAlbumPage(
     val pal = LocalPalette.current
     val statusTop = statusTopPadding()
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
         // Page content recorded for the Glasmio header glass; the header draws outside it.
         val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .glassBackdropSource(pageBackdrop)
                 .trackBackdropPosition(pageBackdrop),
             contentAlignment = Alignment.Center

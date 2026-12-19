@@ -2,7 +2,6 @@ package com.aperture.gallery
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import android.os.Build
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
@@ -91,7 +90,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -103,26 +101,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.core.glasmioTypography
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
+import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
@@ -145,12 +139,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.drawPlainBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.runtimeShaderEffect
-import com.kyant.backdrop.effects.vibrancy
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -259,95 +247,20 @@ data class NavSideButton(
     val onClick: () -> Unit
 )
 
-fun Modifier.glass(
-    backdrop: Backdrop,
-    shape: Shape,
-    tint: Color = GlassTint,
-    blurRadius: Dp = 10.dp,
-    lensHeight: Dp = 8.dp,
-    lensAmount: Dp = 18.dp,
-    enabled: Boolean = true
-): Modifier {
-    val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val supportsLens = Build.VERSION.SDK_INT >= 33
-    return if (enabled && supportsBlur) {
-        drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                vibrancy()
-                blur(blurRadius.toPx())
-                if (supportsLens) lens(lensHeight.toPx(), lensAmount.toPx())
-            },
-            onDrawSurface = { drawRect(tint) }
-        )
-    } else {
-        // Flat tint fallback on old Android / while a transition is animating.
-        Modifier.background(tint, shape)
-    }
-}
-
-/**
- * Alpha mask for the progressive header (API 33+). The backdrop is blurred first, then this
- * shader fades the blurred result out towards the bottom. The unblurred page below therefore
- * shows through the lower half, giving a continuous blur instead of a hard glass edge.
- */
-private const val PROGRESSIVE_BLUR_MASK_SHADER = """
-uniform shader content;
-uniform float2 size;
-
-half4 main(float2 coord) {
-    float h = max(size.y, 1.0);
-    float t = clamp(1.0 - coord.y / h, 0.0, 1.0);
-    float m = t * t * (3.0 - 2.0 * t);
-    return content.eval(coord) * m;
-}
-"""
-
-private fun Modifier.progressiveBlurAgsL(backdrop: Backdrop, maxRadiusPx: Float): Modifier =
-    drawPlainBackdrop(
-        backdrop = backdrop,
-        shape = { RectangleShape },
-        effects = {
-            // Hardware blur first, then the eased alpha mask. This is both much cheaper and
-            // more reliable than a 28-tap loop inside a runtime shader.
-            blur(maxRadiusPx)
-            runtimeShaderEffect(
-                key = "aperture-progressive-mask-v2",
-                shaderString = PROGRESSIVE_BLUR_MASK_SHADER,
-                uniformShaderName = "content"
-            ) {
-                setFloatUniform("size", size.width, size.height)
-            }
-        }
-    )
-
-/** Blurred backdrop with no lens. Used by the layered fallback on Android 12 and older. */
-fun Modifier.progressiveBlurLayer(
-    backdrop: Backdrop,
-    radius: Dp
-): Modifier = drawPlainBackdrop(
-    backdrop = backdrop,
-    shape = { RectangleShape },
-    effects = { blur(radius.toPx()) }
-)
-
 /**
  * Continuous progressive blur header, strongest at the top edge and fully clear at the bottom.
- * Android 13+ uses an AGSL RuntimeShader blur; older versions stack 16 eased blur layers.
- * The black tint follows the same eased curve. Hidden at rest (visible <= 0).
+ * The blur comes from Glasmio's progressive backdrop effect, with the same eased black tint
+ * over it. Hidden at rest (visible <= 0).
  */
 @Composable
 fun ProgressiveBlurHeader(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     height: Dp,
     visible: Float,
     modifier: Modifier = Modifier
 ) {
     val v = visible.coerceIn(0f, 1f)
     if (v <= 0.001f) return
-    val density = LocalDensity.current
-    val maxRadius = with(density) { 30.dp.toPx() }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -355,30 +268,12 @@ fun ProgressiveBlurHeader(
             .clipToBounds()
             .graphicsLayer { alpha = v }
     ) {
-        if (Build.VERSION.SDK_INT >= 33) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .progressiveBlurAgsL(backdrop, maxRadius)
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // 16 small blur steps, each fading out toward its lower edge.
-            for (i in 0 until 16) {
-                val f = (i + 1) / 16f
-                val layerHeight = height * (1f - i / 16f * 0.94f)
-                val radius = (30f * f * 0.95f).dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(layerHeight)
-                        .graphicsLayer { alpha = 1f / (1f + i * 0.55f) }
-                        .progressiveBlurLayer(backdrop, radius)
-                )
-            }
-        }
-        // On API < 31 there is no supported blur; the gradient tint below still provides contrast.
-        // Black tint with the same smooth eased falloff as the blur mask. Kept light enough
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .progressiveBlurBackdrop(backdrop, progress = 1f, maxRadius = 30.dp)
+        )
+        // Black tint with the same smooth eased falloff as the blur. Kept light enough
         // that the blur itself is visible instead of reading as a solid slab.
         Box(
             modifier = Modifier
@@ -964,148 +859,6 @@ fun GlasmioGlassMenu(
     )
 }
 
-/**
- * Small glass popup menu: wrap content height, anchored to its trigger. It pops out of the
- * trigger's bounds with an underdamped spring bounce and shrinks back into it on dismiss.
- * Pass [visible] = false to play the exit transition; the host may keep it composed.
- */
-@Composable
-fun BoxScope.GlassMenu(
-    backdrop: Backdrop,
-    entries: List<MenuEntry>,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    visible: Boolean = true,
-    width: Dp = 200.dp,
-    rowHeight: Dp = 44.dp,
-    corner: Dp = 20.dp,
-    maxHeight: Dp = 480.dp,
-    origin: TransformOrigin = TransformOrigin(1f, 0f),
-    anchor: Rect? = null
-) {
-    val pal = LocalPalette.current
-    val animations = LocalAnimationsEnabled.current
-    val progress = remember { Animatable(if (animations) 0f else 1f) }
-    var mounted by remember { mutableStateOf(visible) }
-    var menuBounds by remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(visible) {
-        if (visible) {
-            mounted = true
-            if (animations) {
-                progress.snapTo(0f)
-                progress.animateTo(1f, appPopSpringSpec(true))
-            } else {
-                progress.snapTo(1f)
-            }
-        } else if (mounted) {
-            if (animations) progress.animateTo(0f, tween(durationMillis = 150))
-            else progress.snapTo(0f)
-            mounted = false
-        }
-    }
-    if (!mounted) return
-    if (visible) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .tap(role = null) { onDismiss() }
-        )
-    }
-    val shape = RoundedCornerShape(corner)
-    Column(
-        modifier = modifier
-            .width(width)
-            .onGloballyPositioned { menuBounds = it.boundsInRoot() }
-            .graphicsLayer {
-                val a = anchor
-                val bounds = menuBounds
-                transformOrigin = if (a != null && a.width > 0f && a.height > 0f &&
-                    bounds.width > 0f && bounds.height > 0f
-                ) {
-                    TransformOrigin(
-                        ((a.center.x - bounds.left) / bounds.width).coerceIn(0f, 1f),
-                        ((a.center.y - bounds.top) / bounds.height).coerceIn(0f, 1f)
-                    )
-                } else {
-                    origin
-                }
-                val p = progress.value
-                scaleX = 0.68f + 0.32f * p
-                scaleY = 0.68f + 0.32f * p
-                alpha = p.coerceIn(0f, 1f)
-            }
-            .glass(
-                backdrop = backdrop,
-                shape = shape,
-                tint = pal.panelTint,
-                blurRadius = 20.dp,
-                lensHeight = 10.dp,
-                lensAmount = 22.dp,
-                enabled = LocalGlassEnabled.current
-            )
-            .clip(shape)
-            .tap(role = null) {}
-            .padding(vertical = 5.dp)
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxHeight)
-        ) {
-            items(entries) { entry ->
-                if (entry.header) {
-                    Text(
-                        text = entry.label,
-                        color = pal.muted,
-                        style = GlasmioTheme.textStyles.caption2,
-                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(rowHeight)
-                            .pressTap(enabled = entry.enabled && visible, role = Role.Button) {
-                                entry.onClick?.invoke()
-                                onDismiss()
-                            }
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (entry.icon != null) {
-                            AppIcon(
-                                id = entry.icon,
-                                modifier = Modifier.size(17.dp),
-                                tint = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Text(
-                            text = entry.label,
-                            color = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f),
-                            style = GlasmioTheme.textStyles.subheadline,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (entry.checked != null) {
-                            Spacer(Modifier.width(6.dp))
-                            if (entry.checked) {
-                                AppIcon(
-                                    id = Icons.check,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = pal.text
-                                )
-                            } else {
-                                Spacer(Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** Solid dark bottom sheet (#1C1C1E, 32dp top radius). No glass. */
 @Composable
@@ -1464,7 +1217,7 @@ fun gridViewportFraction(state: LazyGridState): Float {
  */
 @Composable
 fun BoxScope.GlassScrollPill(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     progress: () -> Float,
     viewportFraction: () -> Float,
     scrollable: Boolean,
@@ -1521,17 +1274,27 @@ fun BoxScope.GlassScrollPill(
                     }
                 }
                 .graphicsLayer { this.alpha = alpha }
-                .glass(
+        ) {
+            if (glassEnabled) {
+                GlassSurface(
+                    modifier = Modifier.matchParentSize(),
                     backdrop = backdrop,
-                    shape = shape,
-                    tint = Color(0x66FFFFFF),
-                    blurRadius = 6.dp,
-                    lensHeight = 4.dp,
-                    lensAmount = 10.dp,
-                    enabled = glassEnabled
+                    shape = CircleShape,
+                    style = GlassSurfaceStyle.Navigation
+                ) {}
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color(0x66FFFFFF), shape)
                 )
-                .clip(shape)
-                .border(0.75.dp, Color.White.copy(alpha = 0.32f), shape)
-        )
+            }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(shape)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.32f), shape)
+            )
+        }
     }
 }

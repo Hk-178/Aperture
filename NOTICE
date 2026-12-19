@@ -20,10 +20,6 @@ This project includes or is inspired by:
   (https://developer.apple.com/design/resources/). No SF Pro font is bundled
   with this application.
 
-- AndroidLiquidGlass / Backdrop (Apache-2.0)
-  https://github.com/Kyant0/AndroidLiquidGlass
-  Used for backdrop/glass rendering in Compose (being replaced by Glasmio).
-
 - Phosphor Icons (MIT)
   https://phosphoricons.com/
   Icon design reference (being replaced by the Glasmio icon set).

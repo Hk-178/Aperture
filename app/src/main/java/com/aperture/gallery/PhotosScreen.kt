@@ -83,10 +83,7 @@ import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.kyant.backdrop.Backdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -265,10 +262,6 @@ fun PhotosScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val backdrop = rememberLayerBackdrop {
-            drawRect(pal.bg)
-            drawContent()
-        }
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -278,7 +271,6 @@ fun PhotosScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
         ) {
             Box(
                 modifier = Modifier
@@ -584,14 +576,15 @@ fun PhotosScreen(
             )
         }
 
+        }
+
+        // Outside the recorded page: the progressive blur samples the grid, not itself.
         ProgressiveBlurHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             height = statusTop + 104.dp,
             visible = blurVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         )
-
-        }
 
         val topMode = when {
             pickerMode -> PhotosTopMode.PICKER
@@ -653,7 +646,7 @@ fun PhotosScreen(
         ) {
             Box(modifier = Modifier.matchParentSize()) {
                 GlassScrollPill(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     progress = { gridScrollProgress(gridState) },
                     viewportFraction = { gridViewportFraction(gridState) },
                     scrollable = gridState.canScrollForward || gridState.canScrollBackward,

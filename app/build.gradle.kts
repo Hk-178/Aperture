@@ -115,10 +115,6 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-video:3.7.0")
 
-    // Liquid glass: https://github.com/Kyant0/AndroidLiquidGlass
-    // Kept until the Glasmio migration replaces it (removed in the last commit).
-    implementation("io.github.kyant0:backdrop:2.0.2")
-
     // Glasmio: https://github.com/NEORUAA/Glasmio (Apache-2.0)
     implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
     implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7")
