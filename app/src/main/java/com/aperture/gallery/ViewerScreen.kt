@@ -128,6 +128,7 @@ import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
@@ -1026,7 +1027,7 @@ fun ViewerScreen(
                     )
 
                     ViewerTopBar(
-                        backdrop = backdrop,
+                        backdrop = pageBackdrop,
                         statusTop = statusTop,
                         item = currentItem,
                         today = today,
@@ -1393,7 +1394,7 @@ private fun OverlayChip(
 
 @Composable
 private fun ViewerTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     statusTop: Dp,
     item: MediaItem,
     today: LocalDate,

@@ -136,7 +136,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
@@ -504,9 +506,13 @@ fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> 
     }
 }
 
+/**
+ * Round toolbar action backed by Glasmio's navigation material. [backdrop] must be a local
+ * backdrop recorded from content that excludes this button (see the per-screen page backdrops).
+ */
 @Composable
 fun GlassCircleButton(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     @DrawableRes icon: Int,
     contentDescription: String,
     onClick: () -> Unit,
@@ -519,22 +525,14 @@ fun GlassCircleButton(
 ) {
     val pal = LocalPalette.current
     val resolved = if (tint == Color.Unspecified) pal.text else tint
-    Box(
+    GlasmioIconButton(
+        onClick = onClick,
         modifier = modifier
             .size(size)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .pressTap(enabled = enabled, role = Role.Button, onClick = onClick)
-            .glass(
-                backdrop = backdrop,
-                shape = CircleShape,
-                tint = if (enabled) pal.glassTint else pal.glassTint.copy(alpha = 0.25f),
-                blurRadius = 8.dp,
-                lensHeight = 6.dp,
-                lensAmount = 14.dp,
-                enabled = LocalGlassEnabled.current
-            )
-            .clip(CircleShape),
-        contentAlignment = Alignment.Center
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) },
+        backdrop = backdrop,
+        enabled = enabled,
+        size = size
     ) {
         AppIcon(
             id = icon,
@@ -548,7 +546,7 @@ fun GlassCircleButton(
 /** Round page header: glass back button, title shifted right beside it. */
 @Composable
 fun PageHeader(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     title: String,
     statusTop: Dp,
     onBack: () -> Unit,
@@ -586,7 +584,7 @@ fun PageHeader(
 
 @Composable
 fun MainTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     title: String,
     statusTop: Dp,
     onMenuClick: () -> Unit,
@@ -599,7 +597,7 @@ fun MainTopBar(
     leadingBack: (() -> Unit)? = null,
     titleSize: TextUnit = 34.sp,
     onMenuBounds: (Rect) -> Unit = {},
-    searchBackdrop: io.github.neoruaa.glasmio.glass.render.Backdrop? = null
+    searchBackdrop: GlasmioBackdrop? = null
 ) {
     val pal = LocalPalette.current
     val animations = LocalAnimationsEnabled.current
@@ -621,7 +619,6 @@ fun MainTopBar(
         ) { searching ->
             if (searching) {
                 SearchField(
-                    backdrop = backdrop,
                     query = query,
                     onQueryChange = onQueryChange,
                     onClose = onCloseSearch,
@@ -677,12 +674,11 @@ fun MainTopBar(
 
 @Composable
 private fun SearchField(
-    backdrop: Backdrop,
     query: String,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
     placeholder: String,
-    glasmioBackdrop: io.github.neoruaa.glasmio.glass.render.Backdrop? = null
+    glasmioBackdrop: GlasmioBackdrop? = null
 ) {
     if (glasmioBackdrop != null) {
         // Compose inactive for one frame so Glasmio animates the expansion
@@ -776,7 +772,7 @@ private fun SearchField(
 
 @Composable
 fun AppBottomBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -807,7 +803,6 @@ fun AppBottomBar(
                 contentAlignment = Alignment.Center
             ) {
                 NavPill(
-                    backdrop = backdrop,
                     selected = selected,
                     onSelect = onSelect,
                     modifier = Modifier
@@ -825,7 +820,7 @@ fun AppBottomBar(
 }
 
 @Composable
-private fun SideButton(backdrop: Backdrop, button: NavSideButton, onBounds: (Rect) -> Unit) {
+private fun SideButton(backdrop: GlasmioBackdrop, button: NavSideButton, onBounds: (Rect) -> Unit) {
     val animations = LocalAnimationsEnabled.current
     val pop = remember { Animatable(1f) }
     LaunchedEffect(button.icon) {
@@ -869,7 +864,6 @@ private fun SideButton(backdrop: Backdrop, button: NavSideButton, onBounds: (Rec
 
 @Composable
 private fun NavPill(
-    backdrop: Backdrop,
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier

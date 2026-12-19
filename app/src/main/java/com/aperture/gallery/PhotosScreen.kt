@@ -84,6 +84,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.kyant.backdrop.Backdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.runtime.withFrameNanos
@@ -612,7 +613,7 @@ fun PhotosScreen(
         ) { mode ->
             when (mode) {
                 PhotosTopMode.PICKER -> PickerTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     statusTop = statusTop,
                     title = title,
                     count = pickerCount,
@@ -620,13 +621,13 @@ fun PhotosScreen(
                     onConfirm = onConfirmPick
                 )
                 PhotosTopMode.SELECTION -> SelectionTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     statusTop = statusTop,
                     count = state.selectedIds.size,
                     onClose = { state.clearSelection() }
                 )
                 PhotosTopMode.MAIN -> MainTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     title = title,
                     statusTop = statusTop,
                     onMenuClick = { menuOpen = true },
@@ -983,7 +984,7 @@ private fun EmptyGrid(
 
 @Composable
 private fun PickerTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     statusTop: androidx.compose.ui.unit.Dp,
     title: String,
     count: Int,
@@ -1008,7 +1009,7 @@ private fun PickerTopBar(
 
 @Composable
 private fun SelectionTopBar(
-    backdrop: Backdrop,
+    backdrop: GlasmioBackdrop,
     statusTop: androidx.compose.ui.unit.Dp,
     count: Int,
     onClose: () -> Unit

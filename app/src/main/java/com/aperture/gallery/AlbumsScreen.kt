@@ -269,8 +269,12 @@ fun AlbumsScreen(
                 )
         )
 
+        }
+
+        // Drawn outside the recorded page so its glass samples the albums below,
+        // never itself.
         MainTopBar(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "Albums",
             statusTop = statusTop,
             onMenuClick = { menuOpen = true },
@@ -281,8 +285,6 @@ fun AlbumsScreen(
             onCloseSearch = { state.closeSearch() },
             onMenuBounds = { menuAnchor = it }
         )
-
-        }
 
         GlasmioGlassMenu(
             entries = listOf(
@@ -1281,12 +1283,16 @@ fun MoreAlbumsScreen(
             drawRect(pal.bg)
             drawContent()
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { viewportHeight = it.height }
                 .onGloballyPositioned { containerRoot = it.boundsInRoot() }
                 .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
                 .verticalScroll(scrollState, enabled = !isDraggingAlbum)
                 .padding(top = statusTop + 84.dp, bottom = navBottom + 28.dp)
         ) {
@@ -1310,7 +1316,7 @@ fun MoreAlbumsScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "More albums",
             statusTop = statusTop,
             onBack = onBack
@@ -1352,10 +1358,14 @@ fun CleanupScreen(
             drawRect(pal.bg)
             drawContent()
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
                 .padding(top = statusTop + 88.dp)
         ) {
             Text(
@@ -1426,7 +1436,7 @@ fun CleanupScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "Cleanup suggestions",
             statusTop = statusTop,
             onBack = onBack
@@ -1503,10 +1513,14 @@ fun TrashScreen(
             drawRect(pal.bg)
             drawContent()
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             AnimatedVisibility(
                 visible = state.trashed.isEmpty(),
@@ -1642,7 +1656,7 @@ fun TrashScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = if (state.selecting) "${selected.size} selected" else "Recently deleted",
             statusTop = statusTop,
             onBack = {

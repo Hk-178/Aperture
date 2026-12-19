@@ -376,7 +376,7 @@ private fun SettingsMain(
         )
 
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "Settings",
             statusTop = statusTop,
             onBack = onBack
@@ -753,10 +753,14 @@ private fun AboutScreen(
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             Column(
                 modifier = Modifier
@@ -844,7 +848,7 @@ private fun AboutScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = "About Aperture",
             statusTop = statusTop,
             onBack = onBack
@@ -869,10 +873,14 @@ private fun AboutSubScreen(
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             Column(
                 modifier = Modifier
@@ -926,7 +934,7 @@ private fun AboutSubScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = page.title,
             statusTop = statusTop,
             onBack = onBack

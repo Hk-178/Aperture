@@ -184,7 +184,7 @@ fun CreateScreen(
         ) { tool ->
             if (tool == null) {
                 MainTopBar(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     title = "Create",
                     statusTop = statusTop,
                     onMenuClick = { menuOpen = true },
@@ -193,7 +193,7 @@ fun CreateScreen(
                 )
             } else {
                 PageHeader(
-                    backdrop = backdrop,
+                    backdrop = pageBackdrop,
                     title = tool.label,
                     statusTop = statusTop,
                     onBack = { openTool = null }

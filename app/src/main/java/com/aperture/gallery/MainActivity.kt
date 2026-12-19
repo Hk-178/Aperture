@@ -1249,6 +1249,9 @@ private fun AppContent(
             drawRect(Color.Black)
             drawContent()
         }
+        // Tab content recorded separately for the bottom-bar action glass, so the
+        // sort/filter/custom/new-album buttons never sample themselves.
+        val barBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
 
         Box(
             modifier = Modifier
@@ -1259,6 +1262,9 @@ private fun AppContent(
         ) {
             AnimatedContent(
                 targetState = tab,
+                modifier = Modifier
+                    .glassBackdropSource(barBackdrop)
+                    .trackBackdropPosition(barBackdrop),
                 transitionSpec = {
                     val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                     if (animations) {
@@ -1417,7 +1423,7 @@ private fun AppContent(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             AppBottomBar(
-                backdrop = backdrop,
+                backdrop = barBackdrop,
                 selected = tab,
                 onSelect = { selectTab(it) },
                 onLeftBounds = { leftNavBounds = it },
@@ -2138,10 +2144,14 @@ private fun EmptyAlbumPage(
             drawRect(pal.bg)
             drawContent()
         }
+        // Page content recorded for the Glasmio header glass; the header draws outside it.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop),
+                .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2184,7 +2194,7 @@ private fun EmptyAlbumPage(
             }
         }
         PageHeader(
-            backdrop = backdrop,
+            backdrop = pageBackdrop,
             title = title,
             statusTop = statusTop,
             onBack = onBack
