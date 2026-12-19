@@ -6,6 +6,9 @@ import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
@@ -290,36 +293,48 @@ fun AlbumsScreen(
             width = 190.dp
         )
 
-        // A constrained viewport lets Glasmio scroll the long checked list
-        // instead of growing it past the screen.
-        val cfg = LocalConfiguration.current
-        val adjustViewport = with(density) {
-            androidx.compose.ui.geometry.Rect(
-                0f, 0f,
-                cfg.screenWidthDp * this.density,
-                cfg.screenHeightDp * this.density
-            )
-        }
-        GlasmioGlassMenu(
-            entries = albums.all.map { album ->
-                val isPinned = album.key in albums.pinned.map { it.key }
-                MenuEntry(
-                    label = album.name,
-                    checked = isPinned,
-                    keepOpen = true,
-                    onClick = {
-                        state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
+        // A sheet handles the long pinned-albums list better than a popup,
+        // same as Move to album. It stays open while toggling.
+        if (adjustOpen) {
+            GlasmioBottomSheet(
+                onDismissRequest = { adjustOpen = false },
+                title = "Pinned albums",
+                fitContent = true
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxAdjustHeight)
+                ) {
+                    items(albums.all, key = { it.key }) { album ->
+                        val isPinned = album.key in albums.pinned.map { it.key }
+                        GlasmioListRow(
+                            title = album.name,
+                            onClick = {
+                                state.togglePinned(album.key, !isPinned, albums.defaultPinnedKeys)
+                            },
+                            trailing = {
+                                if (isPinned) {
+                                    AppIcon(
+                                        id = Icons.check,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = LocalPalette.current.text
+                                    )
+                                }
+                            }
+                        )
                     }
-                )
-            },
-            onDismiss = { adjustOpen = false },
-            visible = adjustOpen,
-            anchor = adjustRect,
-            backdrop = pageBackdrop,
-            width = 220.dp,
-            maxHeight = maxAdjustHeight,
-            viewport = adjustViewport
-        )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    GlasmioButton(onClick = { adjustOpen = false }) { Text("Done") }
+                }
+            }
+        }
     }
 }
 
