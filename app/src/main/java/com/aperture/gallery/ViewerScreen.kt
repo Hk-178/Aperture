@@ -1150,9 +1150,9 @@ fun ViewerScreen(
                 GlasmioBottomSheet(
                     onDismissRequest = { menuOpen = false },
                     fitContent = true,
-        sheetState = rememberCompactSheetState()
                 ) {
                     GlasmioActionSheetContent("Actions") {
+                      SolidActionGroup {
                         entries.forEachIndexed { index, entry ->
                             GlasmioListRow(
                                 title = entry.label,
@@ -1174,6 +1174,7 @@ fun ViewerScreen(
                             )
                         }
                         GlasmioListRow("Cancel", onClick = { menuOpen = false })
+                      }
                     }
                 }
             }

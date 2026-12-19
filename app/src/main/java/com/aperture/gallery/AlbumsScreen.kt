@@ -301,17 +301,19 @@ fun AlbumsScreen(
             GlasmioBottomSheet(
                 onDismissRequest = { adjustOpen = false },
                 fitContent = true,
-        sheetState = rememberCompactSheetState()
             ) {
                 // Action sheet without icons; the checkmark is the pinned state.
                 GlasmioActionSheetContent("Pinned albums") {
+                    val pinnedKeys = remember(albums.pinned) { albums.pinned.map { it.key }.toSet() }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = maxAdjustHeight)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(Color(0xF20A0A0B))
                     ) {
                         itemsIndexed(albums.all, key = { _, album -> album.key }) { index, album ->
-                            val isPinned = album.key in albums.pinned.map { it.key }
+                            val isPinned = album.key in pinnedKeys
                             GlasmioListRow(
                                 title = album.name,
                                 showTopSeparator = index != 0,
@@ -323,7 +325,7 @@ fun AlbumsScreen(
                                         AppIcon(
                                             id = Icons.check,
                                             modifier = Modifier.size(16.dp),
-                                            tint = LocalPalette.current.text
+                                            tint = Color.White
                                         )
                                     }
                                 }
@@ -1075,7 +1077,6 @@ fun AlbumsCustomSheet(
             onDismissRequest = { closeThen() },
             title = "Custom",
             fitContent = true,
-        sheetState = rememberCompactSheetState(),
             // Keep list swipes inside the list: the sheet only dismisses on
             // the grabber or an explicit downward drag from its top edge.
             prefersScrollingExpandsWhenScrolledToEdge = false

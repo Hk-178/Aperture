@@ -877,14 +877,6 @@ private fun NavPill(
     }
 }
 
-/** Sheet state that opens small and refuses to expand to the large detent. */
-@Composable
-fun rememberCompactSheetState(): io.github.neoruaa.glasmio.ui.GlasmioSheetState =
-    io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState(
-        skipPartiallyExpanded = false,
-        confirmValueChange = { it != io.github.neoruaa.glasmio.ui.GlasmioSheetValue.Large }
-    )
-
 data class MenuEntry(
     val label: String,
     @DrawableRes val icon: Int? = null,
@@ -900,6 +892,21 @@ data class MenuEntry(
  * Glasmio-native popup menu anchored to [anchor]'s window bounds. [backdrop]
  * must be recorded from content that excludes this menu.
  */
+/** Solid near-black grouped surface for action rows over any photo. */
+@Composable
+fun SolidActionGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xF20A0A0B)),
+        content = content
+    )
+}
+
 @Composable
 fun GlasmioGlassMenu(
     entries: List<MenuEntry>,
@@ -912,55 +919,40 @@ fun GlasmioGlassMenu(
     maxHeight: Dp? = null,
     viewport: androidx.compose.ui.geometry.Rect? = null
 ) {
-    if (!visible) return
-    // The action-sheet model: solid grouped rows on the sheet surface.
-    GlasmioBottomSheet(
-        onDismissRequest = onDismiss,
-        fitContent = true,
-        sheetState = rememberCompactSheetState()
-    ) {
-        GlasmioActionSheetContent("Options") {
-            entries.forEachIndexed { index, entry ->
+    // Small glass popup: wrap-content, morphs out of the trigger, no expansion.
+    val anchorBounds = anchor?.let {
+        androidx.compose.ui.geometry.Rect(it.left, it.top, it.right, it.bottom)
+    }
+    GlasmioMenu(
+        expanded = visible,
+        onExpandedChange = { if (!it) onDismiss() },
+        itemCount = entries.count { !it.header },
+        separatorCount = entries.count { it.header },
+        modifier = modifier,
+        backdrop = backdrop,
+        externalAnchorBounds = anchorBounds,
+        menuWidth = width,
+        anchor = {},
+        content = { menuBackdrop, close ->
+            entries.forEach { entry ->
                 if (entry.header) {
-                    Text(
-                        text = entry.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = GlasmioTheme.colors.secondaryContent,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp)
-                    )
+                    GlasmioMenuSeparator()
                 } else {
-                    GlasmioListRow(
+                    GlasmioMenuItem(
                         title = entry.label,
-                        leading = entry.icon?.let { icon ->
-                            {
-                                AppIcon(
-                                    id = icon,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = Color.White
-                                )
-                            }
-                        },
-                        enabled = entry.enabled,
-                        showTopSeparator = index != 0,
                         onClick = {
                             entry.onClick?.invoke()
-                            if (!entry.keepOpen) onDismiss()
+                            if (!entry.keepOpen) close()
                         },
-                        trailing = if (entry.checked == true) {
-                            {
-                                AppIcon(
-                                    id = Icons.check,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = LocalPalette.current.text
-                                )
-                            }
-                        } else null
+                        systemName = entry.icon?.let { Icons.symbolFor[it] },
+                        enabled = entry.enabled,
+                        backdrop = menuBackdrop,
+                        checked = entry.checked
                     )
                 }
             }
-            GlasmioListRow("Cancel", onClick = onDismiss)
         }
-    }
+    )
 }
 
 /**
@@ -1376,8 +1368,7 @@ fun BoxScope.AlbumChooserDialog(
     GlasmioBottomSheet(
         onDismissRequest = onDismiss,
         title = title,
-        fitContent = true,
-        sheetState = rememberCompactSheetState()
+        skipPartiallyExpanded = false
     ) {
         Text(
             text = title,
@@ -1395,7 +1386,7 @@ fun BoxScope.AlbumChooserDialog(
             )
         }
         LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
-            items(albums) { album ->
+            items(albums, key = { it }) { album ->
                 GlasmioListRow(
                     title = album,
                     onClick = { chooseThenClose(album) },

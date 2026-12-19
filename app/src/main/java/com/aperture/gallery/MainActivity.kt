@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -104,6 +105,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -1329,9 +1331,13 @@ private fun AppContent(
         // back into their trigger buttons; each pops out of the button bounds it belongs to.
         // Photos bottom popups as iOS action sheets.
         if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT) {
-            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,
-        sheetState = rememberCompactSheetState()) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,) {
                 GlasmioActionSheetContent("View & select") {
+                  Column(
+                    Modifier
+                      .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+                      .verticalScroll(rememberScrollState())
+                  ) {
                     GlasmioListRow(
                         title = "Select",
                         systemName = Icons.symbolFor[Icons.check],
@@ -1358,13 +1364,18 @@ private fun AppContent(
                         }
                     )
                     GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                  }
                 }
             }
         }
         if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER) {
-            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,
-        sheetState = rememberCompactSheetState()) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,) {
                 GlasmioActionSheetContent("Filter") {
+                  Column(
+                    Modifier
+                      .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+                      .verticalScroll(rememberScrollState())
+                  ) {
                     MediaFilter.entries.forEachIndexed { index, filter ->
                         GlasmioListRow(
                             title = filter.label,
@@ -1387,6 +1398,7 @@ private fun AppContent(
                         )
                     }
                     GlasmioListRow("Cancel", onClick = { photosMenu = null })
+                  }
                 }
             }
         }
