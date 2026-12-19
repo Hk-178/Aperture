@@ -9,6 +9,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.SurfaceTexture
@@ -38,6 +41,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -1137,14 +1142,37 @@ fun ViewerScreen(
                     add(privateEntry)
                 }
             }
-            GlasmioGlassMenu(
-                entries = entries,
-                onDismiss = { menuOpen = false },
-                visible = menuOpen,
-                anchor = menuAnchor,
-                backdrop = pageBackdrop,
-                width = 200.dp
-            )
+            // Actions as a sheet with icons: the popup's refraction over a
+            // photo looked wrong, and a sheet is the iOS pattern for this.
+            if (menuOpen) {
+                GlasmioBottomSheet(
+                    onDismissRequest = { menuOpen = false },
+                    title = "Actions",
+                    fitContent = true
+                ) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        items(entries) { entry ->
+                            GlasmioListRow(
+                                title = entry.label,
+                                systemName = entry.icon?.let { Icons.symbolFor[it] },
+                                enabled = entry.enabled,
+                                onClick = {
+                                    menuOpen = false
+                                    entry.onClick?.invoke()
+                                }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        GlasmioButton(onClick = { menuOpen = false }) { Text("Cancel") }
+                    }
+                }
+            }
 
             val speeds = listOf(2f, 1.5f, 1f, 0.5f, 0.25f)
             GlasmioGlassMenu(
