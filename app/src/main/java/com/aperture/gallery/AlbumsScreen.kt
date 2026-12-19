@@ -288,7 +288,8 @@ fun AlbumsScreen(
             width = 190.dp
         )
 
-        GlasmioGlassMenu(
+        GlassMenu(
+            backdrop = backdrop,
             entries = albums.all.map { album ->
                 val isPinned = album.key in albums.pinned.map { it.key }
                 MenuEntry(
@@ -302,8 +303,15 @@ fun AlbumsScreen(
             onDismiss = { adjustOpen = false },
             visible = adjustOpen,
             anchor = adjustRect,
-            backdrop = pageBackdrop,
-            width = 220.dp
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(
+                    top = with(density) { adjustRect.bottom.toDp() } + 6.dp,
+                    end = 16.dp
+                ),
+            width = 220.dp,
+            maxHeight = maxAdjustHeight,
+            origin = TransformOrigin(1f, 0f)
         )
     }
 }
