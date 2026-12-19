@@ -740,17 +740,13 @@ fun PhotosScreen(
             }
         }
 
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(label = "Settings", onClick = onOpenSettings)
             ),
             onDismiss = { menuOpen = false },
             visible = menuOpen,
             anchor = menuBounds,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = statusTop + 68.dp, end = 16.dp),
             width = 190.dp
         )
     }
