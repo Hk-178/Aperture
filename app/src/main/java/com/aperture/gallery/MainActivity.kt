@@ -1076,7 +1076,7 @@ private fun AppContent(
                     async {
                         val request = ImageRequest.Builder(context)
                             .data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri)
-                            .size(THUMB_PX)
+                            .size(ALBUM_COVER_PX)
                             .memoryCacheKey(mediaMemoryKey(item))
                             .build()
                         val bitmap = runCatching {

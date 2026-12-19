@@ -35,6 +35,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 const val THUMB_PX = 240
+/** Album covers are shown much larger than grid cells, so they load sharper. */
+const val ALBUM_COVER_PX = 512
 
 /** Shared Coil memory cache key so the grid thumbnail and the viewer handoff use one bitmap. */
 fun mediaMemoryKey(item: MediaItem): String = "aperture-media-${item.id}"

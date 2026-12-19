@@ -1649,14 +1649,14 @@ fun TrashScreen(
         ) {
             val targets = if (state.selecting) selected else state.trashed
             val enabled = targets.isNotEmpty()
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .onGloballyPositioned { actionBarRect = it.boundsInRoot() }
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 GlasmioButton(
                     onClick = {
@@ -1667,7 +1667,7 @@ fun TrashScreen(
                     },
                     enabled = enabled,
                     destructive = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(if (state.selecting) "Delete (${targets.size})" else "Delete all")
                 }
@@ -1680,7 +1680,7 @@ fun TrashScreen(
                     },
                     enabled = enabled,
                     emphasis = GlassEmphasis.Prominent,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(if (state.selecting) "Restore (${targets.size})" else "Restore all")
                 }
@@ -1722,7 +1722,7 @@ fun MediaGridTile(
 ) {
     val context = LocalContext.current
     val request = remember(item.id, item.uri) {
-        ImageRequest.Builder(context).data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri).size(THUMB_PX).build()
+        ImageRequest.Builder(context).data(if (item.uri.scheme == "file") java.io.File(item.uri.path ?: "") else item.uri).size(ALBUM_COVER_PX).build()
     }
     val gesture = if (onLongClick != null) {
         Modifier.longPressTap(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
