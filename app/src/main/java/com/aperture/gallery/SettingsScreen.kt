@@ -1,5 +1,8 @@
 package com.aperture.gallery
 
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -210,6 +213,9 @@ private fun SettingsMain(
             drawRect(pal.bg)
             drawContent()
         }
+        // Page content recorded for Glasmio glass; the menus sample it from
+        // outside the recording.
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
         val blurVisible by remember {
             derivedStateOf { (scrollState.value / 70f).coerceIn(0f, 1f) }
         }
@@ -218,6 +224,8 @@ private fun SettingsMain(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
+                .glassBackdropSource(pageBackdrop)
+                .trackBackdropPosition(pageBackdrop)
         ) {
             Column(
                 modifier = Modifier
@@ -378,8 +386,7 @@ private fun SettingsMain(
                 end = 16.dp
             )
 
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = listOf(
                 MenuEntry(
                     label = "Newest at bottom",
@@ -394,11 +401,10 @@ private fun SettingsMain(
             ),
             onDismiss = { openMenu = null },
             visible = openMenu == SettingsMenu.SORT,
-            modifier = menuModifier(sortRect),
-            origin = TransformOrigin(1f, 0f)
+            anchor = sortRect,
+            backdrop = pageBackdrop
         )
-        GlassMenu(
-            backdrop = backdrop,
+        GlasmioGlassMenu(
             entries = EditSaving.entries.map { option ->
                 MenuEntry(
                     label = option.label,
@@ -408,9 +414,9 @@ private fun SettingsMain(
             },
             onDismiss = { openMenu = null },
             visible = openMenu == SettingsMenu.EDIT,
-            modifier = menuModifier(editRect),
-            width = 220.dp,
-            origin = TransformOrigin(1f, 0f)
+            anchor = editRect,
+            backdrop = pageBackdrop,
+            width = 220.dp
         )
 
         val ur = updateResult
