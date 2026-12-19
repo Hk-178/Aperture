@@ -5,7 +5,7 @@
 <h1 align="center">Aperture</h1>
 
 <p align="center">
-  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-12.0%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 12.0+"></a>
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-12%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 12+"></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=for-the-badge&amp;logo=kotlin&amp;logoColor=white" alt="Kotlin"></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-2026.12-4285F4?style=for-the-badge&amp;logo=jetpackcompose&amp;logoColor=white" alt="Jetpack Compose"></a>
   <a href="https://m3.material.io"><img src="https://img.shields.io/badge/Material%203-dark-000000?style=for-the-badge&amp;logo=materialdesign&amp;logoColor=white" alt="Material 3"></a>
@@ -26,7 +26,7 @@ No account. No cloud uploads. No ads.
 
 - **Latest APK:** [`dist/aperture.apk`](dist/aperture.apk) — [direct download](https://github.com/Hk-178/Aperture/raw/main/dist/aperture.apk)
 - **GitHub release:** [Aperture releases](https://github.com/Hk-178/Aperture/releases/latest) — [download `aperture.apk`](https://github.com/Hk-178/Aperture/releases/latest/download/aperture.apk)
-- **Requires:** Android 12.0 or newer
+- **Requires:** Android 12 or newer
 - Signed release build includes all four common CPU architectures (arm64-v8a, armeabi-v7a, x86, x86_64).
 
 ## Screenshots
