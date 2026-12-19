@@ -91,15 +91,9 @@ fun CreateScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // Page content recorded for Glasmio glass; the menu draws outside.
-        val pageBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
+        val pageBackdrop = io.github.neoruaa.glasmio.glass.LocalGlassBackdrop.current
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .glassBackdropSource(pageBackdrop)
-                .trackBackdropPosition(pageBackdrop)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = openTool,
                 transitionSpec = {

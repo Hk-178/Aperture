@@ -403,8 +403,9 @@ fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> 
 }
 
 /**
- * Round toolbar action backed by Glasmio's navigation material. [backdrop] must be a local
- * backdrop recorded from content that excludes this button (see the per-screen page backdrops).
+ * Round toolbar action backed by Glasmio's navigation material. Sampling is off by
+ * default: the small button reads as glass without a per-button backdrop capture, which
+ * avoids self-sampling bleed and an extra full-screen record on every frame.
  */
 @Composable
 fun GlassCircleButton(
@@ -417,17 +418,18 @@ fun GlassCircleButton(
     iconSize: Dp = 20.dp,
     tint: Color = Color.Unspecified,
     enabled: Boolean = true,
+    sampleBackdrop: Boolean = false,
     onBounds: (Rect) -> Unit = {}
 ) {
     val pal = LocalPalette.current
     val resolved = if (tint == Color.Unspecified) pal.text else tint
     GlasmioIconButton(
         onClick = onClick,
-        modifier = modifier
-            .size(size)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) },
+        modifier = modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) },
         backdrop = backdrop,
+        style = GlassSurfaceStyle.Navigation,
         enabled = enabled,
+        sampleBackdrop = sampleBackdrop,
         size = size
     ) {
         AppIcon(

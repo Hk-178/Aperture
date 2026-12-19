@@ -1242,26 +1242,19 @@ private fun AppContent(
     }
     val supportsGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     CompositionLocalProvider(LocalGlassEnabled provides (!backgroundCovered && supportsGlass)) {
-    // Glasmio's own backdrop records the same content while the migration
-    // replaces the old glass engine.
+    // Single backdrop for tab content: default for Glasmio menus/sheets and for
+    // bottom-bar side buttons (which sit outside the AnimatedContent recording).
+    // Screens record their own local backdrops for top bars so buttons don't
+    // sample themselves.
     val glasmioBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
     GlasmioBackdropProvider(glasmioBackdrop) {
     Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
-        // Tab content recorded separately for the bottom-bar action glass, so the
-        // sort/filter/custom/new-album buttons never sample themselves.
-        val barBackdrop = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .glassBackdropSource(glasmioBackdrop)
-                .trackBackdropPosition(glasmioBackdrop)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = tab,
                 modifier = Modifier
-                    .glassBackdropSource(barBackdrop)
-                    .trackBackdropPosition(barBackdrop),
+                    .glassBackdropSource(glasmioBackdrop)
+                    .trackBackdropPosition(glasmioBackdrop),
                 transitionSpec = {
                     val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                     if (animations) {
@@ -1420,7 +1413,7 @@ private fun AppContent(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             AppBottomBar(
-                backdrop = barBackdrop,
+                backdrop = glasmioBackdrop,
                 selected = tab,
                 onSelect = { selectTab(it) },
                 onLeftBounds = { leftNavBounds = it },
