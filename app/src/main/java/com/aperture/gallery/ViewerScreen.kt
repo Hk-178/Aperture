@@ -1149,7 +1149,8 @@ fun ViewerScreen(
             if (menuOpen) {
                 GlasmioBottomSheet(
                     onDismissRequest = { menuOpen = false },
-                    fitContent = true
+                    fitContent = true,
+        skipPartiallyExpanded = false
                 ) {
                     GlasmioActionSheetContent("Actions") {
                         entries.forEachIndexed { index, entry ->

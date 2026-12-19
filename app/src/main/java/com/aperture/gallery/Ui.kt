@@ -908,7 +908,8 @@ fun GlasmioGlassMenu(
     // The action-sheet model: solid grouped rows on the sheet surface.
     GlasmioBottomSheet(
         onDismissRequest = onDismiss,
-        fitContent = true
+        fitContent = true,
+        skipPartiallyExpanded = false
     ) {
         GlasmioActionSheetContent("Options") {
             entries.forEachIndexed { index, entry ->
@@ -1360,7 +1361,7 @@ fun BoxScope.AlbumChooserDialog(
         onDismissRequest = onDismiss,
         title = title,
         fitContent = true,
-        skipPartiallyExpanded = true
+        skipPartiallyExpanded = false
     ) {
         Text(
             text = title,

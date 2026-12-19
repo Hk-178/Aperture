@@ -1329,7 +1329,8 @@ private fun AppContent(
         // back into their trigger buttons; each pops out of the button bounds it belongs to.
         // Photos bottom popups as iOS action sheets.
         if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.LAYOUT) {
-            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,
+        skipPartiallyExpanded = false) {
                 GlasmioActionSheetContent("View & select") {
                     GlasmioListRow(
                         title = "Select",
@@ -1361,7 +1362,8 @@ private fun AppContent(
             }
         }
         if (showBottomBar && tab == MainTab.PHOTOS && photosMenu == PhotosMenu.FILTER) {
-            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true) {
+            GlasmioBottomSheet(onDismissRequest = { photosMenu = null }, fitContent = true,
+        skipPartiallyExpanded = false) {
                 GlasmioActionSheetContent("Filter") {
                     MediaFilter.entries.forEachIndexed { index, filter ->
                         GlasmioListRow(
