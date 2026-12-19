@@ -1437,7 +1437,7 @@ private fun VideoControls(
                 .pressTap(role = Role.Button) { handle.toggle() },
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = if (handle.playing) Icons.pause else Icons.play,
                 modifier = Modifier.size(18.dp),
                 tint = Color.White,
@@ -1486,7 +1486,7 @@ private fun VideoControls(
                 .pressTap(role = Role.Button) { handle.changeMuted(!handle.muted) },
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = if (handle.muted) Icons.mute else Icons.volume,
                 modifier = Modifier.size(18.dp),
                 tint = Color.White,
@@ -1666,7 +1666,7 @@ private fun Filmstrip(
                                 .background(Color.Black.copy(alpha = 0.6f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Glyph(
+                            AppIcon(
                                 id = Icons.video,
                                 modifier = Modifier.size(9.dp),
                                 tint = Color.White
@@ -1783,7 +1783,7 @@ private fun ViewerBottomBar(
                     .pressTap(role = Role.Button, onClick = onInfo),
                 contentAlignment = Alignment.Center
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.info,
                     modifier = Modifier.size(20.dp),
                     tint = Color.Black,
@@ -1814,7 +1814,7 @@ private fun DarkCircleButton(
             .background(Color(0xD90C0C0E)),
         contentAlignment = Alignment.Center
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier.size(20.dp),
             tint = Color.White,
@@ -1850,7 +1850,7 @@ private fun androidx.compose.foundation.layout.RowScope.ToolbarAction(
             .pressTap(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier
                 .size(22.dp)
@@ -2772,7 +2772,7 @@ private fun BoxScope.InfoPanel(
                 .height(48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Glyph(
+            AppIcon(
                 id = Icons.folder,
                 modifier = Modifier.size(19.dp),
                 tint = Color.White
@@ -2786,7 +2786,7 @@ private fun BoxScope.InfoPanel(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Glyph(
+            AppIcon(
                 id = Icons.chevronRight,
                 modifier = Modifier.size(17.dp),
                 tint = MutedText
@@ -2805,7 +2805,7 @@ private fun BoxScope.InfoPanel(
                 },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Glyph(
+            AppIcon(
                 id = Icons.albums,
                 modifier = Modifier.size(19.dp),
                 tint = Color.White
@@ -2822,7 +2822,7 @@ private fun BoxScope.InfoPanel(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Glyph(
+            AppIcon(
                 id = Icons.chevronRight,
                 modifier = Modifier.size(17.dp),
                 tint = MutedText

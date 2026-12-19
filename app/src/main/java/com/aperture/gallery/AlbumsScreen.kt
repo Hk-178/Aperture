@@ -518,7 +518,7 @@ private fun SectionHeader(
             modifier = Modifier.weight(1f)
         )
         if (showChevron) {
-            Glyph(
+            AppIcon(
                 id = Icons.chevronRight,
                 modifier = Modifier.size(20.dp),
                 tint = pal.muted
@@ -580,7 +580,7 @@ private fun CardRow(
             .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier.size(20.dp),
             tint = pal.text
@@ -604,7 +604,7 @@ private fun CardRow(
             )
         }
         if (showChevron) {
-            Glyph(
+            AppIcon(
                 id = Icons.chevronRight,
                 modifier = Modifier
                     .padding(start = 4.dp)
@@ -660,7 +660,7 @@ fun AlbumCard(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Glyph(
+                    AppIcon(
                         id = albumIcon(album.key),
                         modifier = Modifier.size(34.dp),
                         tint = Color.White.copy(alpha = 0.42f)
@@ -1236,7 +1236,7 @@ fun AlbumsCustomSheet(
                                 },
                             contentAlignment = Alignment.CenterStart
                         ) {
-                            Glyph(
+                            AppIcon(
                                 id = Icons.dragHandle,
                                 modifier = Modifier.size(22.dp),
                                 tint = MutedText
@@ -1271,7 +1271,7 @@ fun AlbumsCustomSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!isHidden) {
-                                    Glyph(
+                                    AppIcon(
                                         id = Icons.check,
                                         modifier = Modifier.size(15.dp),
                                         tint = Color.White
@@ -1804,7 +1804,7 @@ fun MediaGridTile(
                     .background(Color.Black.copy(alpha = 0.6f)),
                 contentAlignment = Alignment.Center
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.play,
                     modifier = Modifier.size(11.dp),
                     tint = Color.White
@@ -1842,7 +1842,7 @@ fun MediaGridTile(
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
-                    Glyph(
+                    AppIcon(
                         id = Icons.check,
                         modifier = Modifier.size(14.dp),
                         tint = Color.Black

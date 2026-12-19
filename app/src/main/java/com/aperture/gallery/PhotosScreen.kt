@@ -803,7 +803,7 @@ private fun PhotoTile(
                     .padding(horizontal = 5.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.play,
                     modifier = Modifier.size(8.dp),
                     tint = Color.White
@@ -835,7 +835,7 @@ private fun PhotoTile(
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
-                    Glyph(
+                    AppIcon(
                         id = Icons.check,
                         modifier = Modifier.size(14.dp),
                         tint = Color.Black
@@ -906,7 +906,7 @@ private fun PhotoDeleteGhostTile(
                     .padding(horizontal = 5.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Glyph(
+                AppIcon(
                     id = Icons.play,
                     modifier = Modifier.size(8.dp),
                     tint = Color.White
@@ -936,7 +936,7 @@ private fun PhotoDeleteGhostTile(
                 .border(1.5.dp, Color.White, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = Icons.check,
                 modifier = Modifier.size(14.dp),
                 tint = Color.Black

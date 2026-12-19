@@ -1025,7 +1025,7 @@ private fun SettingsNavRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Glyph(
+            AppIcon(
                 id = icon,
                 modifier = Modifier.size(24.dp),
                 tint = if (untintedIcon) Color.Unspecified else pal.text
@@ -1055,7 +1055,7 @@ private fun SettingsNavRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Glyph(
+        AppIcon(
             id = trailingIcon,
             modifier = Modifier.size(18.dp),
             tint = pal.muted.copy(alpha = 0.75f)

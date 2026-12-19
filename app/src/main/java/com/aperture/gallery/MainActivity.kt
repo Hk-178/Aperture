@@ -1847,7 +1847,7 @@ private fun androidx.compose.foundation.layout.RowScope.SelectionAction(
             .pressTap(enabled = enabled, role = Role.Button) { onClick(bounds) },
         contentAlignment = Alignment.Center
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier.size(21.dp),
             tint = tint,
@@ -2082,7 +2082,7 @@ private fun EmptyAlbumPage(
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Glyph(
+                AppIcon(
                     id = Icons.folder,
                     modifier = Modifier.size(44.dp),
                     tint = Color.White.copy(alpha = 0.35f)
@@ -2111,7 +2111,7 @@ private fun EmptyAlbumPage(
                         .pressTap(role = Role.Button, onClick = onAdd),
                     contentAlignment = Alignment.Center
                 ) {
-                    Glyph(
+                    AppIcon(
                         id = Icons.plus,
                         modifier = Modifier.size(24.dp),
                         tint = Color.White,

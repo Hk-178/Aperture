@@ -1,15 +1,33 @@
 package com.aperture.gallery
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.icons.SfIcon
 
 /**
  * Single place for every icon the app uses.
- * Swap the drawable behind a name here to change the icon everywhere.
- * See ROADMAP: a custom icon set will replace these later.
+ *
+ * Screens never call an icon library directly: they pass one of these ids to
+ * [AppIcon]. Each id is backed by an SF Symbols name from glasmio-icons, or by
+ * a drawable for brand marks that have no SF Symbol. Swapping the icon source
+ * later is a change to this file only.
  */
 object Icons {
-    @DrawableRes val albums = R.drawable.ic_albums
+    // Brand / launcher artwork keeps its drawable.
     @DrawableRes val appIcon = R.drawable.ic_launcher_foreground
+    @DrawableRes val googlePhotos = R.drawable.ic_google_photos
+
+    // Aperture icons, still addressed by their drawable ids so every existing
+    // call site keeps working; [symbolFor] maps each to its SF Symbol.
+    @DrawableRes val albums = R.drawable.ic_albums
     @DrawableRes val back = R.drawable.ic_back
     @DrawableRes val broom = R.drawable.ic_broom
     @DrawableRes val camera = R.drawable.ic_camera
@@ -31,7 +49,6 @@ object Icons {
     @DrawableRes val folder = R.drawable.ic_folder
     @DrawableRes val folderArrow = R.drawable.ic_folder_arrow
     @DrawableRes val gif = R.drawable.ic_gif
-    @DrawableRes val googlePhotos = R.drawable.ic_google_photos
     @DrawableRes val hdr = R.drawable.ic_hdr
     @DrawableRes val heart = R.drawable.ic_heart
     @DrawableRes val heartFill = R.drawable.ic_heart_fill
@@ -60,4 +77,93 @@ object Icons {
     @DrawableRes val videoEditor = R.drawable.ic_video_editor
     @DrawableRes val volume = R.drawable.ic_volume
     @DrawableRes val wallpaper = R.drawable.ic_wallpaper
+
+    /**
+     * Drawable id -> SF Symbols name. Names must exist in the SFCompose
+     * catalog; the trimmed catalog in assets is packaged from the symbols
+     * referenced by this app and the Glasmio libraries.
+     */
+    val symbolFor: Map<Int, String> = mapOf(
+        albums to "rectangle.stack",
+        back to "chevron.left",
+        broom to "sparkles",
+        camera to "camera",
+        check to "checkmark",
+        chevronDown to "chevron.down",
+        chevronRight to "chevron.right",
+        chevronUpDown to "chevron.up.chevron.down",
+        close to "xmark",
+        collage to "rectangle.3.group",
+        contact to "person.crop.circle",
+        copy to "document.on.document",
+        create to "wand.and.sparkles",
+        delete to "trash",
+        restore to "arrow.uturn.backward",
+        dragHandle to "line.3.horizontal",
+        edit to "pencil",
+        eraser to "eraser",
+        filter to "line.3.horizontal.decrease",
+        folder to "folder",
+        folderArrow to "folder.badge.plus",
+        gif to "rectangle.stack.badge.play",
+        hdr to "sun.max",
+        heart to "heart",
+        heartFill to "heart.fill",
+        help to "questionmark.circle",
+        info to "info.circle",
+        layout to "square.grid.2x2",
+        lock to "lock",
+        more to "ellipsis",
+        motionPhoto to "livephoto",
+        move to "arrow.up.and.down.and.arrow.left.and.right",
+        mute to "speaker.slash",
+        panorama to "pano",
+        pause to "pause.fill",
+        pdf to "richtext.page",
+        photos to "photo.on.rectangle",
+        play to "play.fill",
+        plus to "plus",
+        portrait to "person.crop.rectangle",
+        screenRecord to "record.circle",
+        search to "magnifyingglass",
+        share to "square.and.arrow.up",
+        sliders to "slider.horizontal.3",
+        sparkles to "sparkles",
+        stickers to "square.on.square",
+        video to "video",
+        videoEditor to "film",
+        volume to "speaker.wave.2",
+        wallpaper to "photo"
+    )
+}
+
+/**
+ * The only icon entry point in the app. Renders an SF Symbol through
+ * glasmio-icons when the id has one, otherwise the original drawable.
+ */
+@Composable
+fun AppIcon(
+    @DrawableRes id: Int,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalPalette.current.text,
+    contentDescription: String? = null,
+    size: Dp? = null
+) {
+    val symbol = Icons.symbolFor[id]
+    if (symbol != null) {
+        SfIcon(
+            systemName = symbol,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            tint = if (tint == Color.Unspecified) LocalContentColor.current else tint,
+            size = size ?: 24.dp
+        )
+    } else {
+        Image(
+            painter = painterResource(id),
+            contentDescription = contentDescription,
+            modifier = modifier,
+            colorFilter = if (tint == Color.Unspecified) null else ColorFilter.tint(tint)
+        )
+    }
 }

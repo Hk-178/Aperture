@@ -228,7 +228,7 @@ private fun ComingSoonPage(tool: CreateTool) {
                     .background(Color.White.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                Glyph(
+                AppIcon(
                     id = tool.icon,
                     modifier = Modifier.size(38.dp),
                     tint = Color.White
@@ -281,7 +281,7 @@ private fun CreateTile(
                 .background(Color.White.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = tool.icon,
                 modifier = Modifier.size(28.dp),
                 tint = Color.White
@@ -306,7 +306,7 @@ private fun CreateTile(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Glyph(
+        AppIcon(
             id = Icons.chevronRight,
             modifier = Modifier.size(20.dp),
             tint = Color.White.copy(alpha = 0.55f)

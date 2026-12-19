@@ -70,6 +70,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -113,6 +114,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.defaultGlassColors
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
@@ -431,21 +434,6 @@ fun Modifier.longPressTap(
 }
 
 @Composable
-fun Glyph(
-    @DrawableRes id: Int,
-    modifier: Modifier = Modifier,
-    tint: Color = LocalPalette.current.text,
-    contentDescription: String? = null
-) {
-    Image(
-        painter = painterResource(id),
-        contentDescription = contentDescription,
-        modifier = modifier,
-        colorFilter = if (tint == Color.Unspecified) null else ColorFilter.tint(tint)
-    )
-}
-
-@Composable
 fun statusTopPadding(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
 @Composable
@@ -453,17 +441,34 @@ fun navBottomPadding(): Dp = WindowInsets.navigationBars.asPaddingValues().calcu
 
 @Composable
 fun ApertureTheme(palette: AppPalette = DarkPalette, content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color.White,
-            onPrimary = Color.Black,
-            background = PureBlack,
-            onBackground = Color.White,
-            surface = DialogColor,
-            onSurface = Color.White
-        ),
-        content = content
-    )
+    GlasmioTheme(
+        isDark = !palette.isLight,
+        colors = defaultGlassColors(isDark = !palette.isLight, accent = Blue)
+    ) {
+        // Bridge Aperture's palette onto Glasmio's semantic colors so screens
+        // read one source and no screen hard-codes a color.
+        val glasmioColors = GlasmioTheme.colors
+        val bridged = palette.copy(
+            bg = glasmioColors.groupedBackground,
+            text = glasmioColors.content,
+            muted = glasmioColors.secondaryContent,
+            card = glasmioColors.elevatedBackground,
+            divider = glasmioColors.separator
+        )
+        CompositionLocalProvider(LocalPalette provides bridged) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = glasmioColors.accent,
+                    onPrimary = Color.White,
+                    background = bridged.bg,
+                    onBackground = bridged.text,
+                    surface = bridged.card,
+                    onSurface = bridged.text
+                ),
+                content = content
+            )
+        }
+    }
 }
 
 @Composable
@@ -498,7 +503,7 @@ fun GlassCircleButton(
             .clip(CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Glyph(
+        AppIcon(
             id = icon,
             modifier = Modifier.size(iconSize),
             tint = if (enabled) resolved else resolved.copy(alpha = 0.35f),
@@ -672,7 +677,7 @@ private fun SearchField(
             .padding(start = 15.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Glyph(
+        AppIcon(
             id = Icons.search,
             modifier = Modifier.size(18.dp),
             tint = pal.text.copy(alpha = 0.75f)
@@ -713,7 +718,7 @@ private fun SearchField(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Glyph(
+            AppIcon(
                 id = Icons.close,
                 modifier = Modifier.size(16.dp),
                 tint = pal.text.copy(alpha = 0.85f),
@@ -872,7 +877,7 @@ private fun NavPill(
                         .pressTap(role = Role.Tab) { onSelect(tab) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Glyph(
+                    AppIcon(
                         id = tab.icon,
                         modifier = Modifier.size(22.dp),
                         tint = tint,
@@ -1003,7 +1008,7 @@ fun BoxScope.GlassMenu(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (entry.icon != null) {
-                            Glyph(
+                            AppIcon(
                                 id = entry.icon,
                                 modifier = Modifier.size(17.dp),
                                 tint = if (entry.enabled) pal.text else pal.text.copy(alpha = 0.35f)
@@ -1022,7 +1027,7 @@ fun BoxScope.GlassMenu(
                         if (entry.checked != null) {
                             Spacer(Modifier.width(6.dp))
                             if (entry.checked) {
-                                Glyph(
+                                AppIcon(
                                     id = Icons.check,
                                     modifier = Modifier.size(16.dp),
                                     tint = pal.text
@@ -1444,7 +1449,7 @@ fun BoxScope.AlbumChooserDialog(
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Glyph(
+                        AppIcon(
                             id = Icons.folder,
                             modifier = Modifier.size(18.dp),
                             tint = Color.White.copy(alpha = 0.8f)
