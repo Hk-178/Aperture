@@ -2,6 +2,8 @@ package com.aperture.gallery
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -151,13 +153,27 @@ fun AppIcon(
 ) {
     val symbol = Icons.symbolFor[id]
     if (symbol != null) {
-        SfIcon(
-            systemName = symbol,
-            contentDescription = contentDescription,
-            modifier = modifier,
-            tint = if (tint == Color.Unspecified) LocalContentColor.current else tint,
-            size = size ?: 24.dp
-        )
+        // Measure the glyph at the slot the caller actually gave us. SfIcon
+        // fits the ink to its `size` parameter, so passing the default 24 dp
+        // inside a 14 dp box made checkmarks overflow their column.
+        BoxWithConstraints(modifier = modifier) {
+            val slot = size ?: when {
+                constraints.hasBoundedWidth -> maxWidth
+                constraints.hasBoundedHeight -> maxHeight
+                else -> 24.dp
+            }
+            SfIcon(
+                systemName = symbol,
+                contentDescription = contentDescription,
+                modifier = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+                    Modifier.matchParentSize()
+                } else {
+                    Modifier.size(slot)
+                },
+                tint = if (tint == Color.Unspecified) LocalContentColor.current else tint,
+                size = slot
+            )
+        }
     } else {
         Image(
             painter = painterResource(id),

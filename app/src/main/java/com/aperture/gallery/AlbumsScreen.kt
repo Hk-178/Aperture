@@ -1108,6 +1108,7 @@ fun AlbumsCustomSheet(
                 )
             }
             Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = "Sort albums by custom order or hide albums",
                 color = MutedText,
@@ -1119,6 +1120,7 @@ fun AlbumsCustomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
+                    .padding(bottom = 20.dp)
                     .height((working.size * 56 + 8).dp)
                     .clip(cardShape)
                     .background(Color(0xFF111113)),
