@@ -905,11 +905,15 @@ private fun AboutSubScreen(
                     }
                     AboutSubPage.LICENCES -> {
                         Paragraph(
-                            "Jetpack Compose, Coil and Glasmio are used under the Apache License 2.0.",
+                            "Jetpack Compose, Coil and Glasmio (UI/glass components) are used under the Apache License 2.0.",
                             body, bodyStyle
                         )
                         Paragraph(
-                            "UI icons from Phosphor Icons (MIT License). The Aperture launcher mark and Google Photos brand mark are original vectors.",
+                            "UI icons use SF Symbols via Glasmio/SFCompose (Apache License 2.0). SF Symbols are provided by Apple Inc. under Apple's terms; no SF Pro font is bundled.",
+                            body, bodyStyle
+                        )
+                        Paragraph(
+                            "The Aperture launcher mark and Google Photos brand mark are original vectors.",
                             body, bodyStyle
                         )
                     }

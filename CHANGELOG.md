@@ -4,32 +4,31 @@ This file contains Aperture's release history, implementation details, build ins
 
 ## Current release
 
-- **Version/date:** 1.0.6 / 2026-12-18
+- **Version/date:** 2.0.0 / 2026-12-20
 - **Important:** Builds from 1.0.4+ use the rotated release signing key. If you still have an old-key (pre-1.0.4) build installed, uninstall it before installing this APK.
-- **APK (Android 11+):** `dist/aperture.apk` (release asset `aperture.apk`)
-  - **Size:** 1,538,026 bytes (~1.47 MiB)
-  - **SHA-256:** `1d825d593858e9aa46309cf8729ad5f41fdd29ac823620cf5d4ebd7c194c157b`
-  - **Package:** `com.aperture.gallery`, minSdk 30, targetSdk 37
+- **APK (Android 12+):** `dist/aperture.apk` (release asset `aperture.apk`)
+  - **Size:** 3,789,870 bytes (~3.61 MiB)
+  - **SHA-256:** `d87a715d0fe4c9dea0477d0da4881a97a628c0667c409bfe7d035911bd1f076a`
+  - **Package:** `com.aperture.gallery`, minSdk 31, targetSdk 37
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
-- **What's new:** Private folder (storage-level app-private vault) with lock options (device lock or PIN/password, 4/6-digit PIN, optional biometric unlock), private selection restore/delete, and fixes for private viewing/restore. Manual "Check for updates" plus optional automatic update checks (off by default, once/day). Selection bar now includes Move to private. PDF export now uses image-sized pages (no A4 downscale) to preserve quality.
+- **What's new (major UI update):** The interface was rebuilt around Glasmio's liquid-glass materials and components — navigation bar, menus, dialogs, sheets, search, grouped lists and action buttons now use Glasmio. Icons moved to SF Symbols via Glasmio/SFCompose. The viewer info sheet uses grouped rows, typography was aligned to Glasmio text styles, and the search bar keeps its collapse animation. The old Backdrop/Phosphor rendering path was removed, minSdk is now 31 (Android 12+), and backdrop captures were reduced to cut frame drops.
 - **Signing certificate SHA-256:** `ED:EF:C8:20:1E:31:DB:A5:A6:ED:31:0B:E2:48:B0:B3:99:0D:6E:EB:55:18:1D:4C:8C:E0:5B:F9:13:90:E5:5C`
 
 ## Version history
 
+- **2.0.0 (2026-12-20)** - Major UI update: Glasmio glass materials/components across the app, SF Symbols icons, grouped viewer info, typography alignment, minSdk 31 (Android 12+), and backdrop/rendering performance fixes.
 - **1.0.6 (2026-12-18)** - Private folder vault + lock (PIN/password/biometric), private restore/delete fixes, update checks, PDF export quality fix, Move to private action.
 - **1.0.5 (2026-12-17)** - Video swipe-to-close, app lock, album reorder fixes, settings transition fix, Android 11+ only cleanup.
 - **1.0.4 (2026-12-17)** - Signing key rotation and release packaging updates.
 
 ## Build and toolchain
 
-Aperture uses the same current Android toolchain as Backdrop:
-
 - JDK 21
 - Gradle 9.9.3 (wrapper included)
 - Android Gradle Plugin 9.5.3
 - Kotlin 2.5.0
 - `compileSdk` 37.2
-- `minSdk` 30 (Android 11+), `targetSdk` 37
+- `minSdk` 31 (Android 12+), `targetSdk` 37
 - Android SDK Platform 37.2 and Build-Tools 37.0.0
 
 ```bash
@@ -61,7 +60,7 @@ This is a self-signed app key for personal distribution, not a Play Store key.
 - No ABI filter: all four `libandroidx.graphics.path.so` variants are kept so the APK installs on ARM and x86 devices, including 32-bit devices.
 - `androidResources.localeFilters += arrayOf("en")` (the AGP 9 form of `resConfigs "en"`).
 - No unused fonts, assets, mipmaps or XML menus; the launcher icon is a vector adaptive icon.
-- Icons are small vector drawables, not an icon library.
+- Icons are rendered as SF Symbols via Glasmio/SFCompose (the app keeps drawable id keys for stable call sites).
 - Small Coil memory cache (14 MB), 240 px thumbnail requests.
 - Packaging excludes Kotlin metadata, license files and debug probes; dependencies info is excluded from the APK.
 
@@ -70,9 +69,9 @@ This is a self-signed app key for personal distribution, not a Play Store key.
 - Compose BOM `2026.12.00`: `ui`, `foundation`, `material3`
 - `androidx.activity:activity-compose:1.13.0`
 - Coil `3.7.0`: `coil-compose`, `coil-video`
-- Backdrop `io.github.kyant0:backdrop:2.0.2` from Maven Central
+- Glasmio `0.1.7`: `glasmio-ui`, `glasmio-scaffold`, `glasmio-icons` (liquid glass materials, components, SF Symbols)
 
-The app does not use a database, navigation library, image-loading network stack or icon library. Backdrop uses `RenderEffect` for blur on Android 12+ and lens refraction on Android 13+; older versions fall back to dark translucent surfaces.
+The app does not use a database, navigation library, or image-loading network stack. Glasmio handles glass rendering and blur on supported Android versions.
 
 ## Permissions
 
@@ -100,18 +99,16 @@ See [`architecture.md`](architecture.md) and [`agent.md`](agent.md) for the deta
   - **Rearrangements:** Photos grid tiles use `animateItem` placement plus a short fade when columns, filter, edited state, search or sort changes; the empty/loading state fades/scales. Album pinned grids keep `animateBounds`, the More albums row uses `animateItem`, and album search results fade; Cleanup and Trash grids use `animateItem` placement and fade. The album Custom layout sheet still slides down to close, and the existing album open/close and viewer open/close container transforms were not modified.
   - **Remove animations:** with system animation scale at zero, all menus, dialogs, page slides, grid fades and scrim animations snap directly to their end state.
 - **Album rows and cards:** Media type / More card rows use plain clickable without press-scale so starting a scroll over the card no longer wiggles it. Create uses large strictly black-and-white gradient cards with white monochrome icons and descriptions that route to the existing Coming soon page. All UI icons are monochrome white/black; the viewer favourite heart stays white in both outline and filled states. The viewer bottom toolbar has share, favourite, info and delete (no edit action); the Settings UI only exposes implemented options (sharing toggles and Private album toggle are hidden while their internal preferences remain readable).
-- **Glass and blur:** liquid glass is used for the bottom nav bar, round top buttons, small popup menus and the floating scroll pill in the right-edge scroll lane (Photos, Albums, More albums, Cleanup, Recently deleted, Settings and About). Backdrop uses `RenderEffect` blur on Android 12+ and lens refraction on Android 13+; on Android 11 surfaces fall back to dark translucent/solid tints without blur, and the app still runs normally. The progressive blur header uses AGSL on Android 13+ with a 16-layer fallback on Android 12 and older. Viewer transitions skip the underlying glass blur to avoid flicker.
+- **Glass and blur:** liquid glass is rendered by Glasmio for the bottom nav bar, round top buttons, menus/dialogs/sheets, search and the floating scroll pill. Progressive blur headers use Glasmio's progressive blur backdrop. Backdrop captures are kept to the minimum needed (page content recorded for headers/scroll pills; toolbar buttons render without sampling) to limit frame drops.
 - **Themes:** dark-only palette; settings and hidden-item lists are stored in `SharedPreferences`.
 - **Hidden items:** app-level filtering only; files are not encrypted or removed from other apps.
 
 ## Icon sources
 
-All 49 UI glyphs are 24dp Android vector drawables generated from [Phosphor Icons](https://github.com/phosphor-icons/core) (MIT License):
-
-- Bold weight for standard icons; Fill weight for play, pause and the filled favourite heart.
-- `Icons.kt` remains the single semantic mapping from app names to drawable resources.
+- UI icons are SF Symbols rendered through Glasmio/SFCompose (`glasmio-icons`). `Icons.kt` remains the single semantic mapping from app icon ids to SF Symbol names.
+- SF Symbols are provided by Apple Inc. under Apple's terms; no SF Pro font is bundled.
 - Custom vectors are retained only for the Aperture launcher mark and the Google Photos brand mark.
-- Backdrop is licensed under Apache 2.0.
+- Glasmio and SFCompose are licensed under Apache 2.0.
 
 ## Notes and yet-to-implement features
 
