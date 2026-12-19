@@ -968,27 +968,35 @@ fun ViewerScreen(
             }
 
             if (infoMounted) {
-                InfoPanel(
-                    item = currentItem,
-                    open = infoOpen,
-                    onDismiss = { infoOpen = false },
-                    onOpenAlbum = { bucket ->
-                        infoOpen = false
-                        onOpenAlbum(bucket)
-                        onClose()
-                        transitionState.phase = ViewerPhase.Closed
-                        scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(INFO_PANEL_HEIGHT_FRACTION)
-                        .graphicsLayer {
-                            // Slide the whole 55% sheet in/out from the bottom edge. Its own
-                            // drag offset is applied inside InfoPanel.
-                            translationY = (1f - infoProgress.value.coerceIn(0f, 1f)) * size.height
-                        }
+                // The native medium detent is ~56% of the height, matching
+                // INFO_PANEL_HEIGHT_FRACTION; 0.1.7 has no custom medium height.
+                val infoSheetState = io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState(
+                    skipPartiallyExpanded = false,
+                    confirmValueChange = { it != io.github.neoruaa.glasmio.ui.GlasmioSheetValue.Large }
                 )
+                var info by remember(currentItem.id) { mutableStateOf<PhotoInfo?>(null) }
+                LaunchedEffect(currentItem.id) {
+                    info = withContext(Dispatchers.IO) {
+                        runCatching { loadPhotoInfo(context, currentItem) }.getOrNull()
+                    }
+                }
+                GlasmioBottomSheet(
+                    visible = infoOpen,
+                    onDismissRequest = { infoOpen = false },
+                    sheetState = infoSheetState
+                ) {
+                    InfoContent(
+                        item = currentItem,
+                        loaded = info,
+                        onOpenAlbum = { bucket ->
+                            infoOpen = false
+                            onOpenAlbum(bucket)
+                            onClose()
+                            transitionState.phase = ViewerPhase.Closed
+                            scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
+                        }
+                    )
+                }
             }
 
             if (chromeMounted) {
@@ -2653,109 +2661,19 @@ private fun VideoPage(
 }
 
 @Composable
-private fun BoxScope.InfoPanel(
+private fun InfoContent(
     item: MediaItem,
-    open: Boolean,
-    onDismiss: () -> Unit,
+    loaded: PhotoInfo?,
     onOpenAlbum: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val animations = LocalAnimationsEnabled.current
-    val density = LocalDensity.current
     val scrollState = rememberScrollState()
-    val settle = remember { Animatable(0f) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    var closing by remember { mutableStateOf(false) }
-    val closeThreshold = with(density) { 84.dp.toPx() }
-    val flingThreshold = with(density) { 900.dp.toPx() }
-    var info by remember(item.id) { mutableStateOf<PhotoInfo?>(null) }
-    LaunchedEffect(item.id) {
-        info = withContext(Dispatchers.IO) { runCatching { loadPhotoInfo(context, item) }.getOrNull() }
-    }
-    LaunchedEffect(item.id, open) {
-        if (open) {
-            settle.snapTo(0f)
-            dragY = 0f
-            closing = false
-            scrollState.scrollTo(0)
-        }
-    }
-    fun springBack() {
-        if (!animations) {
-            dragY = 0f
-            return
-        }
-        scope.launch {
-            settle.snapTo(dragY)
-            settle.animateTo(0f, appSpringSpec(true)) { dragY = settle.value }
-            dragY = 0f
-        }
-    }
-    fun closePanel() {
-        if (closing) return
-        closing = true
-        // The parent's info progress slides the whole sheet down from here; dragging a bit
-        // first keeps the motion continuous with the finger.
-        onDismiss()
-    }
-    val atTop = { !scrollState.canScrollBackward }
-    val nested = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && dragY > 0f) {
-                    scope.launch { settle.stop() }
-                    val consumed = available.y.coerceAtLeast(-dragY)
-                    dragY = (dragY + consumed).coerceAtLeast(0f)
-                    return Offset(0f, consumed)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (available.y > 0f && atTop() && !closing) {
-                    scope.launch { settle.stop() }
-                    dragY += available.y
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    val loaded = info
     Column(
         modifier = modifier
-            .background(Color.Black)
-            .graphicsLayer { translationY = dragY }
-            .nestedScroll(nested)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-                    val tracker = VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        if (!change.pressed) break
-                    }
-                    val vy = tracker.calculateVelocity().y
-                    if (closing) return@awaitEachGesture
-                    val pullingDown = dragY > 0f
-                    if (pullingDown || (atTop() && vy > flingThreshold)) {
-                        val dismiss = dragY > closeThreshold || vy > flingThreshold
-                        if (dismiss) closePanel() else springBack()
-                    }
-                }
-            }
+            .fillMaxWidth()
             .verticalScroll(scrollState)
             .padding(horizontal = 22.dp)
-            .padding(top = 18.dp, bottom = navBottomPadding() + 84.dp)
+            .padding(top = 6.dp, bottom = 24.dp)
     ) {
         Text(
             text = formatInfoDate(item.dateMillis),
