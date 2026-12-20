@@ -5,7 +5,9 @@ import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,6 +16,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
@@ -192,6 +196,7 @@ private fun SettingsMain(
     val scope = rememberCoroutineScope()
     var checkingUpdates by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var downloadState by remember { mutableStateOf<UpdateDownloadState>(UpdateDownloadState.Idle) }
 
     fun checkUpdates() {
         if (checkingUpdates) return
@@ -414,14 +419,57 @@ private fun SettingsMain(
 
         val ur = updateResult
         if (ur != null) {
-            UpdateResultDialog(
-                result = ur,
-                onDismiss = { updateResult = null },
-                onOpenUrl = { url ->
-                    updateResult = null
-                    onOpenUrl(url)
+            when (ur) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    UpdateAvailableSheet(
+                        info = ur.info,
+                        downloadState = downloadState,
+                        onDismiss = {
+                            updateResult = null
+                            downloadState = UpdateDownloadState.Idle
+                        },
+                        onDownload = {
+                            val url = ur.info.downloadUrl ?: ur.info.releaseUrl
+                            if (ur.info.downloadUrl == null) {
+                                onOpenUrl(url)
+                            } else {
+                                downloadState = UpdateDownloadState.Downloading(0f)
+                                scope.launch {
+                                    runCatching {
+                                        downloadUpdateApk(context, url, ur.info.latestVersion) { p ->
+                                            downloadState = UpdateDownloadState.Downloading(p)
+                                        }
+                                    }.onSuccess { file ->
+                                        downloadState = UpdateDownloadState.Ready(file)
+                                    }.onFailure { e ->
+                                        downloadState = UpdateDownloadState.Failed(e.message ?: "Download failed")
+                                    }
+                                }
+                            }
+                        },
+                        onInstall = { file ->
+                            if (canInstallPackages(context)) {
+                                runCatching { installApk(context, file) }
+                                    .onFailure {
+                                        downloadState = UpdateDownloadState.Failed(it.message ?: "Couldn't open installer")
+                                    }
+                            } else {
+                                openInstallPermissionSettings(context)
+                            }
+                        }
+                    )
                 }
-            )
+                else -> {
+                    UpdateResultDialog(
+                        result = ur,
+                        onDismiss = { updateResult = null },
+                        onOpenUrl = { url ->
+                            updateResult = null
+                            onOpenUrl(url)
+                        }
+                    )
+                }
+            }
         }
     }
 }
@@ -738,6 +786,120 @@ private fun UpdateResultDialog(
             }
         }
     )
+}
+
+@Composable
+private fun UpdateAvailableSheet(
+    info: UpdateInfo,
+    downloadState: UpdateDownloadState,
+    onDismiss: () -> Unit,
+    onDownload: () -> Unit,
+    onInstall: (java.io.File) -> Unit
+) {
+    val pal = LocalPalette.current
+    GlasmioBottomSheet(onDismissRequest = onDismiss, fitContent = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .animateContentSize()
+        ) {
+            Text(
+                text = "Update available",
+                color = pal.text,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title1
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Aperture ${info.latestVersion}",
+                color = pal.muted,
+                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.body
+            )
+            Spacer(Modifier.height(20.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                SimpleMarkdown(
+                    text = info.releaseNotes.ifBlank { "A new version is available." },
+                    color = pal.text
+                )
+            }
+
+            AnimatedVisibility(visible = downloadState is UpdateDownloadState.Downloading || downloadState is UpdateDownloadState.Failed) {
+                Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                    when (downloadState) {
+                        is UpdateDownloadState.Downloading -> {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { downloadState.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(50)),
+                                color = io.github.neoruaa.glasmio.core.GlasmioTheme.colors.accent,
+                                trackColor = Color.White.copy(alpha = 0.12f)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "${(downloadState.progress * 100).toInt().coerceIn(0, 100)}%",
+                                color = pal.muted,
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
+                            )
+                        }
+                        is UpdateDownloadState.Failed -> {
+                            Text(
+                                text = downloadState.message,
+                                color = Color(0xFFFF6B6B),
+                                style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.footnote
+                            )
+                        }
+                        else -> {}
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                io.github.neoruaa.glasmio.ui.GlasmioButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
+                }
+                when (downloadState) {
+                    is UpdateDownloadState.Ready -> {
+                        io.github.neoruaa.glasmio.ui.GlasmioButton(
+                            onClick = { onInstall(downloadState.file) },
+                            emphasis = GlassEmphasis.Prominent,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Install") }
+                    }
+                    is UpdateDownloadState.Downloading -> {
+                        io.github.neoruaa.glasmio.ui.GlasmioButton(
+                            onClick = {},
+                            enabled = false,
+                            emphasis = GlassEmphasis.Prominent,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Downloading...") }
+                    }
+                    else -> {
+                        io.github.neoruaa.glasmio.ui.GlasmioButton(
+                            onClick = onDownload,
+                            emphasis = GlassEmphasis.Prominent,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Download") }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
 }
 
 @Composable

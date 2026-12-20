@@ -4,18 +4,19 @@ This file contains Aperture's release history, implementation details, build ins
 
 ## Current release
 
-- **Version/date:** 2.0.0 / 2026-12-20
+- **Version/date:** 2.0.1 / 2026-12-20
 - **Important:** Builds from 1.0.4+ use the rotated release signing key. If you still have an old-key (pre-1.0.4) build installed, uninstall it before installing this APK.
 - **APK (Android 12+):** `dist/aperture.apk` (release asset `aperture.apk`)
-  - **Size:** 3,788,802 bytes (~3.61 MiB)
-  - **SHA-256:** `4c4e18928beefa8f8ff460251414e9abd3036a7917824f157e0a61679daf762c`
-  - **Package:** `com.aperture.gallery`, minSdk 31, targetSdk 37, versionCode 9
+  - **Size:** 3,812,534 bytes (~3.64 MiB)
+  - **SHA-256:** `b14a1c2057485b46a9b1f7f621adf0b20c660f42b622e747cb2e9aa8b7144a8d`
+  - **Package:** `com.aperture.gallery`, minSdk 31, targetSdk 37, versionCode 10
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
-- **What's new (major UI update):** The interface was rebuilt around Glasmio's liquid-glass materials and components — navigation bar, menus, dialogs, sheets, search, grouped lists and action buttons now use Glasmio. Icons moved to SF Symbols via Glasmio/SFCompose. The viewer info sheet uses grouped rows, typography was aligned to Glasmio text styles, and the search bar keeps its collapse animation. The old Backdrop/Phosphor rendering path was removed, minSdk is now 31 (Android 12+), and backdrop captures were reduced to cut frame drops.
+- **What's new:** Major Glasmio UI redesign (glass materials/components, SF Symbols, grouped viewer info, typography alignment, minSdk 31). In-app updater now shows release notes and can download/install the update APK directly (with install-from-this-source permission).
 - **Signing certificate SHA-256:** `ED:EF:C8:20:1E:31:DB:A5:A6:ED:31:0B:E2:48:B0:B3:99:0D:6E:EB:55:18:1D:4C:8C:E0:5B:F9:13:90:E5:5C`
 
 ## Version history
 
+- **2.0.1 (2026-12-20)** - Major UI update (Glasmio glass/components, SF Symbols, grouped viewer info, minSdk 31) plus in-app update download/install with release notes.
 - **2.0.0 (2026-12-20)** - Major UI update: Glasmio glass materials/components across the app, SF Symbols icons, grouped viewer info, typography alignment, minSdk 31 (Android 12+), and backdrop/rendering performance fixes.
 - **1.0.6 (2026-12-18)** - Private folder vault + lock (PIN/password/biometric), private restore/delete fixes, update checks, PDF export quality fix, Move to private action.
 - **1.0.5 (2026-12-17)** - Video swipe-to-close, app lock, album reorder fixes, settings transition fix, Android 11+ only cleanup.
