@@ -39,7 +39,6 @@ No account. No cloud uploads. No ads.
 <p align="center">
   <img src="screenshots/04-video-player.jpg" width="240" alt="Video player">
   <img src="screenshots/05-create.jpg" width="240" alt="Create">
-  <img src="screenshots/06-photo-info.png" width="240" alt="Photo info">
 </p>
 
 Store-ready 1080 × 1920 PNGs are in [`screenshots/`](screenshots/).
