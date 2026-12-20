@@ -32,7 +32,7 @@ No account. No cloud uploads. No ads.
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/01-photos.jpg" width="240" alt="Photos grid">
+  <img src="screenshots/01-photo-info.jpg" width="240" alt="Photo info">
   <img src="screenshots/02-albums.jpg" width="240" alt="Albums">
   <img src="screenshots/03-photo-viewer.jpg" width="240" alt="Photo viewer">
 </p>
