@@ -976,17 +976,21 @@ fun ViewerScreen(
                     onDismissRequest = { infoOpen = false },
                     sheetState = infoSheetState
                 ) {
-                    InfoContent(
-                        item = currentItem,
-                        loaded = info,
-                        onOpenAlbum = { bucket ->
-                            infoOpen = false
-                            onOpenAlbum(bucket)
-                            onClose()
-                            transitionState.phase = ViewerPhase.Closed
-                            scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        SolidActionGroup {
+                            InfoContent(
+                                item = currentItem,
+                                loaded = info,
+                                onOpenAlbum = { bucket ->
+                                    infoOpen = false
+                                    onOpenAlbum(bucket)
+                                    onClose()
+                                    transitionState.phase = ViewerPhase.Closed
+                                    scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             }
 
@@ -1198,7 +1202,9 @@ fun ViewerScreen(
             )
 
             if (renameOpen) {
-                var name by remember(currentItem.id) { mutableStateOf(currentItem.name) }
+                var name by remember(currentItem.id) {
+                    mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(currentItem.name))
+                }
                 var submitted by remember(currentItem.id) { mutableStateOf(false) }
                 // Glasmio input alert.
                 GlasmioAlertDialog(
@@ -1209,19 +1215,20 @@ fun ViewerScreen(
                         GlasmioAlertButtonSpec(
                             "Rename",
                             {
-                                if (name.isNotBlank() && !submitted) {
+                                val value = name.text
+                                if (value.isNotBlank() && !submitted) {
                                     submitted = true
-                                    onRename(currentItem, name)
+                                    onRename(currentItem, value)
                                 }
                             },
-                            enabled = name.isNotBlank()
+                            enabled = name.text.isNotBlank()
                         )
                     )
                 ) {
                     GlasmioAlertFieldGroup {
                         GlasmioAlertTextField(
-                            value = androidx.compose.ui.text.input.TextFieldValue(name),
-                            onValueChange = { name = it.text },
+                            value = name,
+                            onValueChange = { name = it },
                             placeholder = "File name"
                         )
                     }
@@ -2679,7 +2686,7 @@ private fun InfoContent(
                 title = item.name,
                 subtitle = loaded?.resolutionLine
                     ?: "${item.width} × ${item.height} · ${formatSize(item.size)}",
-                systemName = Icons.symbolFor[Icons.photos],
+                leading = { AppIcon(id = Icons.photos, modifier = Modifier.size(20.dp), tint = Color.White) },
                 showTopSeparator = false
             )
             GlasmioListRow(
@@ -2688,20 +2695,20 @@ private fun InfoContent(
             GlasmioListRow(
                 title = loaded?.cameraTitle ?: "No camera information",
                 subtitle = loaded?.cameraDetails,
-                systemName = Icons.symbolFor[Icons.camera]
+                leading = { AppIcon(id = Icons.camera, modifier = Modifier.size(20.dp), tint = Color.White) }
             )
         }
         Spacer(Modifier.height(24.dp))
         io.github.neoruaa.glasmio.ui.GlasmioGroupedList {
             GlasmioListRow(
                 title = shortenPath(item.path),
-                systemName = Icons.symbolFor[Icons.folder],
+                leading = { AppIcon(id = Icons.folder, modifier = Modifier.size(20.dp), tint = Color.White) },
                 showTopSeparator = false
             )
             GlasmioListRow(
                 title = bucket.ifBlank { "Album" },
                 subtitle = "Album",
-                systemName = Icons.symbolFor[Icons.albums],
+                leading = { AppIcon(id = Icons.albums, modifier = Modifier.size(20.dp), tint = Color.White) },
                 onClick = if (bucket.isNotBlank()) ({ onOpenAlbum(bucket) }) else null
             )
         }

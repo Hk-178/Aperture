@@ -608,9 +608,18 @@ private fun SearchField(
                 active = true
             }
         }
+        var fieldValue by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query)) }
+        LaunchedEffect(query) {
+            if (query != fieldValue.text) {
+                fieldValue = fieldValue.copy(text = query, selection = androidx.compose.ui.text.TextRange(query.length))
+            }
+        }
         GlasmioSearchBar(
-            query = androidx.compose.ui.text.input.TextFieldValue(query),
-            onQueryChange = { onQueryChange(it.text) },
+            query = fieldValue,
+            onQueryChange = {
+                fieldValue = it
+                onQueryChange(it.text)
+            },
             active = active,
             onActiveChange = { if (!it) onClose() },
             onClose = onClose,
@@ -1148,7 +1157,7 @@ fun BoxScope.AlbumChooserDialog(
     onDismiss: () -> Unit,
     anchor: Rect? = null
 ) {
-    var newAlbum by remember { mutableStateOf("") }
+    var newAlbum by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
     var handled by remember { mutableStateOf(false) }
     fun chooseThenClose(name: String) {
         if (!handled) {
@@ -1196,8 +1205,8 @@ fun BoxScope.AlbumChooserDialog(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
             GlasmioAlertTextField(
-                value = androidx.compose.ui.text.input.TextFieldValue(newAlbum),
-                onValueChange = { newAlbum = it.text },
+                value = newAlbum,
+                onValueChange = { newAlbum = it },
                 placeholder = "New album name"
             )
         }
@@ -1213,8 +1222,8 @@ fun BoxScope.AlbumChooserDialog(
             }
             Spacer(Modifier.width(10.dp))
             GlasmioButton(
-                onClick = { if (newAlbum.isNotBlank()) chooseThenClose(newAlbum) },
-                enabled = newAlbum.isNotBlank()
+                onClick = { if (newAlbum.text.isNotBlank()) chooseThenClose(newAlbum.text) },
+                enabled = newAlbum.text.isNotBlank()
             ) {
                 Text(confirmLabel)
             }

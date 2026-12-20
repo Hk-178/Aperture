@@ -1001,8 +1001,8 @@ fun NewAlbumDialog(
     onCreated: (String) -> Unit,
     anchor: Rect? = null
 ) {
-    var name by remember { mutableStateOf("") }
-    val cleaned = cleanAlbumName(name)
+    var name by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+    val cleaned = cleanAlbumName(name.text)
     val valid = cleaned.isNotEmpty() && !state.albumNameExists(cleaned)
     // Glasmio input alert.
     GlasmioAlertDialog(
@@ -1023,8 +1023,8 @@ fun NewAlbumDialog(
     ) {
         GlasmioAlertFieldGroup {
             GlasmioAlertTextField(
-                value = androidx.compose.ui.text.input.TextFieldValue(name),
-                onValueChange = { name = it.text },
+                value = name,
+                onValueChange = { name = it },
                 placeholder = "Enter an album name"
             )
         }
@@ -1654,31 +1654,18 @@ fun TrashScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Destructive: solid red capsule with white text.
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (enabled) Color(0xFFFF453A) else Color(0xFFFF453A).copy(alpha = 0.30f)
-                        )
-                        .pressTap(enabled = enabled, role = Role.Button) {
-                            if (targets.isNotEmpty()) {
-                                pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
-                                pendingDelete = targets
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                GlasmioButton(
+                    onClick = {
+                        if (targets.isNotEmpty()) {
+                            pendingDeleteOrigin = actionBarRect.takeIf { it.width > 0f }?.center
+                            pendingDelete = targets
+                        }
+                    },
+                    enabled = enabled,
+                    destructive = true,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = if (state.selecting) "Delete (${targets.size})" else "Delete all",
-                        color = Color.White,
-                        style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles[
-                            io.github.neoruaa.glasmio.core.IosTextStyle.Subheadline,
-                            io.github.neoruaa.glasmio.core.IosTextVariant.Emphasized
-                        ]
-                    )
+                    Text(if (state.selecting) "Delete (${targets.size})" else "Delete all")
                 }
                 GlasmioButton(
                     onClick = {
