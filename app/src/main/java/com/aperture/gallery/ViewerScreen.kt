@@ -976,21 +976,17 @@ fun ViewerScreen(
                     onDismissRequest = { infoOpen = false },
                     sheetState = infoSheetState
                 ) {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        SolidActionGroup {
-                            InfoContent(
-                                item = currentItem,
-                                loaded = info,
-                                onOpenAlbum = { bucket ->
-                                    infoOpen = false
-                                    onOpenAlbum(bucket)
-                                    onClose()
-                                    transitionState.phase = ViewerPhase.Closed
-                                    scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
-                                }
-                            )
+                    InfoContent(
+                        item = currentItem,
+                        loaded = info,
+                        onOpenAlbum = { bucket ->
+                            infoOpen = false
+                            onOpenAlbum(bucket)
+                            onClose()
+                            transitionState.phase = ViewerPhase.Closed
+                            scope.launch { withContext(NonCancellable) { transitionState.mutex.withLock { transitionState.resetHidden() } } }
                         }
-                    }
+                    )
                 }
             }
 
@@ -2673,13 +2669,14 @@ private fun InfoContent(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(scrollState)
-            .padding(bottom = 24.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp)
     ) {
         Text(
             text = formatInfoDate(item.dateMillis),
             color = Color.White,
             style = io.github.neoruaa.glasmio.core.GlasmioTheme.textStyles.title3,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp)
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 18.dp)
         )
         io.github.neoruaa.glasmio.ui.GlasmioGroupedList {
             GlasmioListRow(
@@ -2698,7 +2695,7 @@ private fun InfoContent(
                 leading = { AppIcon(id = Icons.camera, modifier = Modifier.size(20.dp), tint = Color.White) }
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(28.dp))
         io.github.neoruaa.glasmio.ui.GlasmioGroupedList {
             GlasmioListRow(
                 title = shortenPath(item.path),

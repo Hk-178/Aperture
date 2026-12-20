@@ -7,8 +7,8 @@ This file contains Aperture's release history, implementation details, build ins
 - **Version/date:** 2.0.0 / 2026-12-20
 - **Important:** Builds from 1.0.4+ use the rotated release signing key. If you still have an old-key (pre-1.0.4) build installed, uninstall it before installing this APK.
 - **APK (Android 12+):** `dist/aperture.apk` (release asset `aperture.apk`)
-  - **Size:** 3,789,446 bytes (~3.61 MiB)
-  - **SHA-256:** `6f453a40418d85421d8fea44749749598a7eb5d46c6d79a89fcf7c2e69eb28a4`
+  - **Size:** 3,788,802 bytes (~3.61 MiB)
+  - **SHA-256:** `85e00fc5efc8bca54d7307f424a8c755390c5a337e2e4f6fdb61abd3ea62c7ba`
   - **Package:** `com.aperture.gallery`, minSdk 31, targetSdk 37
 - **Native libraries:** all four small `libandroidx.graphics.path.so` variants are included (arm64-v8a, armeabi-v7a, x86 and x86_64).
 - **What's new (major UI update):** The interface was rebuilt around Glasmio's liquid-glass materials and components — navigation bar, menus, dialogs, sheets, search, grouped lists and action buttons now use Glasmio. Icons moved to SF Symbols via Glasmio/SFCompose. The viewer info sheet uses grouped rows, typography was aligned to Glasmio text styles, and the search bar keeps its collapse animation. The old Backdrop/Phosphor rendering path was removed, minSdk is now 31 (Android 12+), and backdrop captures were reduced to cut frame drops.
