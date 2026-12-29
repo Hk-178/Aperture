@@ -118,3 +118,12 @@ See [`CONTRIBUTORS.md`](CONTRIBUTORS.md) for the people and AI coding agents who
 ## Changelog and technical details
 
 See [`CHANGELOG.md`](CHANGELOG.md) for release history, build instructions, signing details, technical notes and dependency versions.
+## Star History
+
+<a href="https://www.star-history.com/?repos=hk-178%2Faperture&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=hk-178/aperture&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=hk-178/aperture&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=hk-178/aperture&type=date&legend=top-left" />
+ </picture>
+</a>
